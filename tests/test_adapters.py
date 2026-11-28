@@ -13,6 +13,7 @@ from seasoningway.adapters import GENERATED, adapter_files
 from seasoningway.config import FORMAT
 from seasoningway.guides import TOPICS, guide
 from seasoningway.trips import load_trips
+from fixture_project import INSTALL_ENV, TEST_SOURCE, fake_engine
 from test_cli import run
 
 DEMO = Path(__file__).parent / "fixtures/demo"
@@ -26,12 +27,14 @@ class DataRepoTest(unittest.TestCase):
         self.root.mkdir()
         self.env = {**os.environ, "PATH": os.pathsep.join((str(Path(sys.executable).parent), os.environ["PATH"])),
                     "GIT_AUTHOR_NAME": "Example Test", "GIT_AUTHOR_EMAIL": "example@example.invalid",
-                    "GIT_COMMITTER_NAME": "Example Test", "GIT_COMMITTER_EMAIL": "example@example.invalid"}
+                    "GIT_COMMITTER_NAME": "Example Test", "GIT_COMMITTER_EMAIL": "example@example.invalid",
+                    INSTALL_ENV: TEST_SOURCE}
         self.env.pop("CLAUDE_PROJECT_DIR", None)
+        fake_engine(self.root)  # git hooks 透過 sw.py 執行測試中的引擎
 
-    def process(self, args, *, input=None, cwd=None):
+    def process(self, args, *, input=None, cwd=None, timeout=30):
         return subprocess.run(args, cwd=cwd or self.root, input=input, capture_output=True,
-                              encoding="utf-8", env=self.env, timeout=30)
+                              encoding="utf-8", env=self.env, timeout=timeout)
 
     def ok(self, result):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
@@ -90,9 +93,9 @@ class AdapterTest(DataRepoTest):
             for name, description in TOPICS.items():
                 skill = (self.root / folder / name / "SKILL.md").read_text(encoding="utf-8")
                 self.assertIn(f"description: {description}\n", skill)
-                self.assertIn(f"seasoningway guide {name}", skill)
+                self.assertIn(f"`python3 sw.py guide {name}`", skill)
         claude_settings = json.loads((self.root / ".claude/settings.json").read_text(encoding="utf-8"))
-        self.assertEqual(claude_settings["permissions"]["allow"], ["Bash(seasoningway:*)"])
+        self.assertEqual(claude_settings["permissions"]["allow"], ["Bash(python3 sw.py:*)", "Bash(py sw.py:*)"])
         for agent, topic in (("spot-scout", "scout"), ("fact-checker", "recheck")):
             claude = (self.root / f".claude/agents/{agent}.md").read_text(encoding="utf-8")
             codex = tomllib.loads((self.root / f".codex/agents/{agent}.toml").read_text(encoding="utf-8"))
@@ -179,6 +182,24 @@ class AdapterTest(DataRepoTest):
         deleted = self.ok(self.git("diff-tree", "--no-commit-id", "--name-only", "--diff-filter=D", "-r", "HEAD"))
         self.assertEqual(set(deleted.splitlines()), set(obsolete))
         self.assertEqual(self.ok(self.git("status", "--porcelain")), "")
+
+    def test_init_and_upgrade_add_missing_ignore_rules(self):
+        self.ok(self.git("init", "--initial-branch=main"))
+        self.write(".gitignore", "/notes/\n/out/")
+        self.ok(self.git("add", ".gitignore"))
+        self.ok(self.git("commit", "-m", "既有的 Git 設定"))
+        self.initialize()
+        self.assertEqual((self.root / ".gitignore").read_text(encoding="utf-8"), "/notes/\n/out/\n/.venv/\n")
+        self.write(".gitignore", "/notes/\n/out/\n")  # 0.4 以前產生的資料 repo
+        self.ok(self.cli("upgrade"))
+        self.assertEqual((self.root / ".gitignore").read_text(encoding="utf-8"), "/notes/\n/out/\n/.venv/\n")
+        self.ok(self.cli("save"))
+        self.assertEqual(self.ok(self.git("status", "--porcelain", "--ignored")), "!! .venv/\n")
+        (self.root / ".gitignore").unlink()  # 使用者自己刪掉
+        self.ok(self.cli("upgrade"))
+        self.assertEqual((self.root / ".gitignore").read_text(encoding="utf-8"), "/out/\n/.venv/\n")
+        self.ok(self.cli("save"))
+        self.assertEqual(self.ok(self.git("status", "--porcelain", "--ignored")), "!! .venv/\n")
 
     def test_refuses_to_overwrite_custom_file_and_avoids_initializing_nested_repo(self):
         self.write("AGENTS.md", "# 自訂規則\n")
@@ -274,6 +295,23 @@ class GitHooksTest(DataRepoTest):
         result = self.git("commit", "-m", "初次保存")
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("護照號碼", result.stdout + result.stderr)
+        self.ok(self.git("add", "--all"))
+        self.ok(self.git("commit", "-m", "初次保存"))
+
+    def test_hook_skips_python_that_cannot_run(self):
+        """Windows 的 python3 可能是執行別名空殼（結束代碼 9009），hook 要改用下一個。"""
+        bin_dir = self.root.parent / "bin"
+        bin_dir.mkdir()
+        (bin_dir / "python3").write_text("#!/bin/sh\necho 'Python was not found' >&2\nexit 9009\n", encoding="utf-8")
+        (bin_dir / "python3").chmod(0o755)
+        (bin_dir / "py").symlink_to(sys.executable)
+        self.env["PATH"] = os.pathsep.join((str(bin_dir), self.env["PATH"]))
+        self.write("profile/notes.md", SYNTHETIC_PII + "\n")
+        self.ok(self.git("add", "--all"))
+        result = self.git("commit", "-m", "初次保存")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("護照號碼", result.stdout + result.stderr)  # 經 py 執行到 check
+        self.write("profile/notes.md", "筆記\n")
         self.ok(self.git("add", "--all"))
         self.ok(self.git("commit", "-m", "初次保存"))
 

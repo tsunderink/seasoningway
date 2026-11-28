@@ -6,7 +6,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-from .common import OUT, Problem
+from .common import OUT, VENV, Problem
 
 
 def files_to_scan(root: Path) -> list[Path]:
@@ -17,7 +17,8 @@ def files_to_scan(root: Path) -> list[Path]:
         ).stdout.decode("utf-8")
         names = [n for n in out.split("\0") if n]
     except (OSError, subprocess.CalledProcessError):
-        names = [p.relative_to(root).as_posix() for p in root.rglob("*") if p.is_file() and ".git" not in p.parts]
+        names = [p.relative_to(root).as_posix() for p in root.rglob("*")
+                 if p.is_file() and not {".git", VENV} & set(p.relative_to(root).parts)]
     names = sorted(set(names))
     return [root / n for n in names if n.split("/")[0] != OUT and (root / n).is_file()]
 

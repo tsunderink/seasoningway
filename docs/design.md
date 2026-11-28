@@ -28,6 +28,7 @@ seasoningway.toml      設定：engine 版本、git.mode、people.roles 等
 profile/               偏好、心得
 trips/<旅程代號>/      README.md、budget.json、bookings.json、itinerary.json、places/、research/、map/config.json、cache/
 out/                   render 的產物（.gitignore）
+.venv/                 sw.py 安裝的引擎（.gitignore，2026-11-28）
 AGENTS.md 等轉接檔     由 init、upgrade 產生（第 6 節）
 ```
 
@@ -93,11 +94,12 @@ AGENTS.md 等轉接檔     由 init、upgrade 產生（第 6 節）
 
 | 檔案 | 內容 |
 |---|---|
-| `AGENTS.md`、`CLAUDE.md` | 硬性規則（個資、只做規劃）、`render` 和 `save` 什麼時候用、`guide` 有哪些主題 |
-| `.claude/settings.json`、`.codex/hooks.json` | hook 都只呼叫 `seasoningway hook …`。2026-11-27 起，Claude 預先允許執行 `seasoningway` 指令。 |
+| `AGENTS.md`、`CLAUDE.md` | 硬性規則（個資、只做規劃）、`render` 和 `save` 什麼時候用、`guide` 有哪些主題。2026-11-28 起開場一律執行 `status`、每完成一件事執行 `save`，指令都寫成 `python3 sw.py <指令>`（原本有「hook 未執行時」的條件句） |
+| `sw.py` | 啟動器（2026-11-28），只用標準庫：把 `engine` 指定的版本從 GitHub Release 的 ZIP 裝進 `.venv/`；`status` 時改取最新正式版和 `engine` 中較新的，交給上面的自動升級。`.venv/seasoningway-install.txt` 記錄裝的來源，不同才重裝。每次設定 `core.hooksPath`，參數、stdin 和結束代碼原樣傳給 `.venv` 裡的 `seasoningway`。環境變數 `SEASONINGWAY_INSTALL` 給測試和開發用，以任意 pip 安裝來源取代 Release 的 ZIP |
+| `.claude/settings.json`、`.codex/hooks.json` | hook 都只呼叫 `seasoningway hook …`。2026-11-28 起，Claude 預先允許執行 `python3 sw.py`、`py sw.py`（原本是 `seasoningway`）。 |
 | `.claude/skills/`、`.agents/skills/` | 薄入口：什麼時候用，以及執行 `seasoningway guide <主題>` |
 | `.claude/agents/`、`.codex/agents/` | subagent 定義。讀網頁的 subagent 沒有 shell，執行不了 `guide`，所以完整的做法要寫進定義檔 |
-| `.githooks/` | 呼叫 `seasoningway hook git <事件>`；`init`、`upgrade`、`status`、`save` 會設定 `core.hooksPath` |
+| `.githooks/` | 依序試 `python3`、`py`、`python`，用第一個能執行且是 3.13 以上的執行 `sw.py hook git <事件>`（2026-11-28，原本直接呼叫 `seasoningway`）；`init`、`upgrade`、`status`、`save` 會設定 `core.hooksPath` |
 | `.github/workflows/check.yml` | `uses: tsunderink/seasoningway@<版本>` |
 
 使用者自己的規則寫在 `profile/`。若同名轉接檔已有自訂內容，先備份並移出產生路徑，再執行 `init` 或 `upgrade`。工具設定和 hooks 的啟用方式見 [建立資料 repo](../README.md#建立資料-repo)。
@@ -108,7 +110,7 @@ AGENTS.md 等轉接檔     由 init、upgrade 產生（第 6 節）
 - 資料格式另用 `format` 記版本。改紀錄 schema 或旅程 README 的欄位時，更新 `config.FORMAT`、在 `project.MIGRATIONS` 新增從前一版升級的步驟，並用虛構資料測試。`migrate` 支援從第 3 版起升級。
 - 資料 repo 的 `seasoningway.toml` 寫 `engine = "X.Y.Z"`。`upgrade` 一起改這個版本、CI 的 `uses:` 版本，並重寫轉接檔。
 - 安裝的引擎和 `engine` 的 major.minor 不同時：`status` 提醒，`save` 拒絕保存，避免用錯的格式寫資料。
-- 自動升級（2026-11-27）：安裝的引擎是已發布的版本（不是可編輯安裝）且比 `engine` 新時，`status`（也就是 SessionStart hook）在快轉同步後執行 `upgrade` 和 `save`。工作區不乾淨或設定有格式以外的問題就不升級，只提醒。安裝的引擎比較舊時照上一條處理。要跟上新版，只要讓環境安裝最新發布版，例如雲端環境的設定腳本。
+- 自動升級（2026-11-27）：安裝的引擎是已發布的版本（不是可編輯安裝）且比 `engine` 新時，`status`（也就是 SessionStart hook）在快轉同步後執行 `upgrade` 和 `save`。工作區不乾淨或設定有格式以外的問題就不升級，只提醒。安裝的引擎比較舊時照上一條處理。要跟上新版，只要用 `python3 sw.py status` 開場，`sw.py` 會安裝最新發布版（2026-11-28，原本要靠環境自行安裝，例如雲端環境的設定腳本）。
 
 ## 8. 從舊引擎拿掉的
 

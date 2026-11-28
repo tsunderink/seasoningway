@@ -1,15 +1,17 @@
 <!-- {{generated}} -->
 # 旅程規劃
 
-旅程資料留在私人 repo。以檔案為事實來源。開場 hook 未執行時用 `seasoningway status`。先讀 `profile/preferences.md`、`profile/lessons.md` 和這次旅程的 README。使用者的規則寫在 `profile/`。
+旅程資料留在私人 repo。以檔案為事實來源。每個 session 先執行 `python3 sw.py status`，再讀 `profile/preferences.md`、`profile/lessons.md` 和這次旅程的 README。使用者的規則寫在 `profile/`。
+
+引擎一律用 `python3 sw.py <指令>` 執行，它會把 `seasoningway.toml` 指定的版本裝進 `.venv/`。Windows 上 `python3` 不能用時，改用 `py sw.py`。
 
 ## 工作流程
 
-執行 `seasoningway guide <主題>` 讀完整做法。讀大量公開網頁時依流程交給有對應角色的 subagent，主 session 整合與保存。
+執行 `python3 sw.py guide <主題>` 讀完整做法。讀大量公開網頁時依流程交給有對應角色的 subagent，主 session 整合與保存。
 
 {{topics}}
 
-給使用者看的頁面用 `seasoningway render` 產生。產物在 `out/`，要修改時回到來源；路線、底圖、地點 ID 快取用 `seasoningway fetch` 更新。改完執行 `seasoningway save`。收尾 hook 未執行時用 `seasoningway save --check` 確認保存結果。
+給使用者看的頁面用 `python3 sw.py render` 產生。產物在 `out/`，要修改時回到來源；路線、底圖、地點 ID 快取用 `python3 sw.py fetch` 更新。每完成一件事就執行 `python3 sw.py save`。
 
 ## 事實來源
 
@@ -32,7 +34,7 @@
 
 ## 金額與預算
 
-金額和匯率寫在 `budget.json` 的 `items` 與 `rates`，附來源和查詢日期；預算目標寫在旅程 README 開頭的 `budget_target`。回答採用 `seasoningway budget <旅程>` 的合計、每人與換算金額。
+金額和匯率寫在 `budget.json` 的 `items` 與 `rates`，附來源和查詢日期；預算目標寫在旅程 README 開頭的 `budget_target`。回答採用 `python3 sw.py budget <旅程>` 的合計、每人與換算金額。
 
 ## 偏好與心得
 

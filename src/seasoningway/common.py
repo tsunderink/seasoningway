@@ -10,6 +10,7 @@ TRIPS = "trips"
 PROFILE = "profile"
 WISHLIST = "wishlist.md"
 OUT = "out"
+VENV = ".venv"  # sw.py 安裝引擎的位置，不進 git
 DATA_FILES = (CONFIG, WISHLIST)  # 資料 repo 根目錄裡由使用者和 agent 維護的檔案
 DATA_DIRS = (TRIPS, PROFILE)  # 底下的新檔 save 會直接加入
 
