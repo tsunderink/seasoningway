@@ -73,7 +73,13 @@
 
 切換時在資料 repo 確認：地圖頁、道路快取、底圖圖磚和照片逐位元組相同，Markdown 頁面只差連結目標。之後的改動照一般流程開 PR，發版照 [AGENTS.md](../AGENTS.md)「改動流程」。
 
-## 第 6 階段：不依賴工具專屬功能
+## 第 6 階段：移除舊模板遷移
+
+舊模板 repo 都已轉換完成（第 5 階段），`migrate --from-template` 不會再有人用（使用者 2026-11-28 決定）。先做這階段，第 7 階段改 `init` 和轉接檔時就不用顧慮它。
+
+- [ ] 刪掉 `src/seasoningway/legacy.py`、`tests/test_legacy.py`、`tests/fixtures/legacy-template/`、`tests/fixtures/legacy-template-map.sha256`、`cli.py` 的 `--from-template` 和 `tests/test_cli.py` 的對應測試，清掉只剩它們在用的函式。改 README（拿掉「從舊模板遷移」一節）、design.md 第 3 節指令表的 `migrate`（換上日期）。資料格式的 `migrate` 保留。第 4 階段的打勾紀錄保留，加註已在第 6 階段移除。
+
+## 第 7 階段：不依賴工具專屬功能
 
 完成時：從空的資料 repo 貼本 repo 網址開始，Claude Code 和 Codex 都只靠 `AGENTS.md`、`sw.py` 和 git hooks 運作；雲端新開的 session 不需要預先安裝引擎；不會產生 Claude、Codex 的 hooks。做法和理由見[計劃](plan-agent-neutral.md)，照順序一項一個 PR，中間的 PR 不改版本。
 

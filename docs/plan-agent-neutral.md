@@ -1,6 +1,6 @@
 # 計劃：資料 repo 不依賴工具專屬功能（2026-11-28 定案）
 
-待辦清單與完成狀態見 [migration.md 第 6 階段](migration.md#第-6-階段不依賴工具專屬功能)。這份檔案寫為什麼這樣做和實作細節。全部完成後，把結論改進 [design.md](design.md) 對應條目，再刪掉這份檔案。
+待辦清單與完成狀態見 [migration.md 第 7 階段](migration.md#第-7-階段不依賴工具專屬功能)。這份檔案寫為什麼這樣做和實作細節。全部完成後，把結論改進 [design.md](design.md) 對應條目，再刪掉這份檔案。
 
 ## 1. 目標情境
 
@@ -89,7 +89,7 @@ design.md 第 1 條原則規定工具專屬的功能只用來加速，不能是�
 
 - README「建立資料 repo」：
   - 寫明「不要 clone 本 repo」；已經 clone 到子目錄時，刪掉那個目錄，回到 workspace 根目錄。
-  - 根目錄有檔案但沒有 `seasoningway.toml`：舊模板走「從舊模板遷移」，其他情況直接 `init`。
+  - 根目錄有檔案但沒有 `seasoningway.toml` 時，直接 `init`（會保留既有檔案）。
   - 措辭不針對特定工具；拿掉 Codex `/hooks` 那段。
   - 第一個 session 結束前要執行 `save`。
 - 引擎 repo 的 `AGENTS.md` 開頭加一行：「本檔寫給開發引擎的 agent；要用 seasoningway 規劃旅程，照 README『建立資料 repo』做。」
