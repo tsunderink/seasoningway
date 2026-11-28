@@ -21,7 +21,6 @@ from .config import FORMAT, find_root, load_config
 from .fetch import cmd_fetch, configure_fetch
 from .guides import TOPICS, cmd_guide
 from .hooks import cmd_hook
-from .legacy import cmd_from_template, find_template
 from .project import cmd_migrate, cmd_new
 from .published import cmd_published
 from .render import cmd_render
@@ -46,7 +45,6 @@ class Command:
     handler: Handler
     needs: Needs = Needs.REPO
     configure: Callable[[argparse.ArgumentParser], None] = lambda parser: None
-    locate: Callable[[argparse.Namespace, Path], Path | None] | None = None  # 取代預設的找法
 
 
 def configure_new(p: argparse.ArgumentParser) -> None:
@@ -77,19 +75,6 @@ def slug_argument(help_text: str, optional: bool = False) -> Callable[[argparse.
     return lambda p: p.add_argument("slug", nargs="?" if optional else None, help=help_text)
 
 
-def migrate(args: argparse.Namespace, root: Path, today: date) -> int:
-    return (cmd_from_template if args.from_template else cmd_migrate)(args, root, today)
-
-
-def migrate_root(args: argparse.Namespace, cwd: Path) -> Path | None:
-    if not args.from_template:
-        return find_root(cwd)
-    root = find_template(cwd) or find_root(cwd)
-    if root is None:
-        raise Problem("找不到舊模板 repo 的 data/trips.toml")
-    return root
-
-
 COMMANDS = (
     Command("status", "開場：列出旅程、下一步和要處理的問題，工作區乾淨時快轉同步", cmd_status),
     Command("render", "驗證資料再產生頁面到 out/；驗不過就不產出，逐項列出問題", cmd_render,
@@ -101,10 +86,7 @@ COMMANDS = (
     Command("new", "從範本開一趟新旅程", cmd_new, Needs.CURRENT, configure_new),
     Command("budget", "計算預算並印出合計", cmd_budget, Needs.CURRENT, slug_argument("旅程代號")),
     Command("published", "發布頁面後記下狀態", cmd_published, Needs.CURRENT, configure_published),
-    Command("migrate", "把資料升級到目前引擎的格式", migrate,
-            configure=lambda p: p.add_argument("--from-template", action="store_true",
-                                               help="從舊模板 repo 搬出 data/ 並初始化"),
-            locate=migrate_root),
+    Command("migrate", "把資料升級到目前引擎的格式", cmd_migrate),
     Command("guide", "印出流程說明（給讀不到 skill 的 agent）", cmd_guide, Needs.NOTHING,
             lambda p: p.add_argument("topic", choices=TOPICS, help="流程主題")),
     Command("init", "在目前目錄建立資料 repo，寫入各 agent 的轉接檔", cmd_init, Needs.HERE),
@@ -136,14 +118,11 @@ def require_current_format(root: Path) -> None:
         raise Problem(f"{CONFIG} 的資料格式是第 {version} 版：請先{action}")
 
 
-def resolve_root(command: Command, args: argparse.Namespace, root: Path | None) -> Path | None:
+def resolve_root(command: Command, root: Path | None) -> Path | None:
     """依指令的宣告找出資料 repo 的根目錄。"""
     if root is None and command.needs is not Needs.NOTHING:
         cwd = Path.cwd()
-        if command.locate:
-            root = command.locate(args, cwd)
-        else:
-            root = cwd if command.needs is Needs.HERE else find_root(cwd)
+        root = cwd if command.needs is Needs.HERE else find_root(cwd)
         if root is None:
             raise Problem(f"找不到 {CONFIG}：請用 --root 指定已建立的資料 repo")
     root = root.resolve() if root is not None else None
@@ -165,7 +144,7 @@ def main(argv: list[str] | None = None, *, root: Path | None = None, today: date
     try:
         if args.root is not None:
             root = Path(args.root)
-        return command.handler(args, resolve_root(command, args, root), today or date.today())
+        return command.handler(args, resolve_root(command, root), today or date.today())
     except (Problem, OSError, UnicodeError) as error:
         print(f"錯誤：{error}", file=sys.stderr)
         return 1

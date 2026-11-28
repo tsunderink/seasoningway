@@ -30,14 +30,6 @@ pip install --upgrade "https://github.com/tsunderink/seasoningway/releases/lates
 pip install "git+https://github.com/tsunderink/seasoningway@v0.4.0"
 ```
 
-## 從舊模板遷移
-
-安裝 `v0.1.0` 後，在舊模板的 Git repo 根目錄執行 `seasoningway migrate --from-template`。指令會先在暫存副本遷移並驗證，完成後才搬移資料、移除舊引擎和啟用新 hooks。Git 歷史與遙端設定會保留。舊引擎或索引有未保存的變動時，先把它們保存。
-
-接著執行 `seasoningway render`，檢查 `out/` 頁面，確認後用 `seasoningway save` 保存。
-
-舊模板的遷移與版本發布進度見[遷移清單](docs/migration.md)。
-
 ## 指令
 
 | 指令 | 做什麼 |

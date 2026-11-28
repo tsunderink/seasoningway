@@ -56,8 +56,8 @@
 
 完成時：舊的模板 repo 可以一個指令變成新的資料 repo，而且頁面和舊引擎產生的一樣。
 
-- [x] `migrate --from-template`：`data/*` 搬到根目錄、`data/trips.toml` 改成 `seasoningway.toml` 並加上 `engine`、地圖快取搬進 `cache/`、刪掉舊的引擎檔案、執行 `init`。用虛構的舊目錄 fixture 驗證。
-- [x] 對照測試：同一份 demo 以舊引擎 `build` 和新版 `render` 產生頁面，差異見下表。測試使用舊引擎的 Markdown 產物和地圖 SHA-256；有舊引擎時可設定 `SEASONINGWAY_LEGACY_CORE` 指向舊 `core/`，跑 `python3 -m unittest discover -s tests -p test_legacy.py` 當場重建舊頁面。
+- [x] `migrate --from-template`：`data/*` 搬到根目錄、`data/trips.toml` 改成 `seasoningway.toml` 並加上 `engine`、地圖快取搬進 `cache/`、刪掉舊的引擎檔案、執行 `init`。用虛構的舊目錄 fixture 驗證。（已在第 6 階段移除）
+- [x] 對照測試：同一份 demo 以舊引擎 `build` 和新版 `render` 產生頁面，差異見下表。測試使用舊引擎的 Markdown 產物和地圖 SHA-256；有舊引擎時可設定 `SEASONINGWAY_LEGACY_CORE` 指向舊 `core/`，跑 `python3 -m unittest discover -s tests -p test_legacy.py` 當場重建舊頁面。（已在第 6 階段移除）
 - [x] 發布 [`v0.1.0`](https://github.com/tsunderink/seasoningway/releases/tag/v0.1.0)。
 
 | 產物 | 差異 |
@@ -77,7 +77,7 @@
 
 舊模板 repo 都已轉換完成（第 5 階段），`migrate --from-template` 不會再有人用（使用者 2026-11-28 決定）。先做這階段，第 7 階段改 `init` 和轉接檔時就不用顧慮它。
 
-- [ ] 刪掉 `src/seasoningway/legacy.py`、`tests/test_legacy.py`、`tests/fixtures/legacy-template/`、`tests/fixtures/legacy-template-map.sha256`、`cli.py` 的 `--from-template` 和 `tests/test_cli.py` 的對應測試，清掉只剩它們在用的函式。改 README（拿掉「從舊模板遷移」一節）、design.md 第 3 節指令表的 `migrate`（換上日期）。資料格式的 `migrate` 保留。第 4 階段的打勾紀錄保留，加註已在第 6 階段移除。
+- [x] 刪掉 `src/seasoningway/legacy.py`、`tests/test_legacy.py`、`tests/fixtures/legacy-template/`、`tests/fixtures/legacy-template-map.sha256`、`cli.py` 的 `--from-template` 和 `tests/test_cli.py` 的對應測試，清掉只剩它們在用的函式。改 README（拿掉「從舊模板遷移」一節）、design.md 第 3 節指令表的 `migrate`（換上日期）。資料格式的 `migrate` 保留。第 4 階段的打勾紀錄保留，加註已在第 6 階段移除。
 
 ## 第 7 階段：不依賴工具專屬功能
 
