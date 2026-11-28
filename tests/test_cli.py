@@ -91,9 +91,6 @@ class CliTest(unittest.TestCase):
         code, _, err = run("check")
         self.assertEqual(code, 1)
         self.assertIn("找不到 seasoningway.toml", err)
-        code, _, err = run("migrate", "--from-template")
-        self.assertEqual(code, 1)
-        self.assertIn("data/trips.toml", err)
         code, out, _ = run("guide", "decide")
         self.assertEqual(code, 0)
         self.assertTrue(out)
@@ -105,9 +102,9 @@ class CliTest(unittest.TestCase):
         code, _, err = run("budget", "2099-01-example")
         self.assertEqual(code, 1)
         self.assertIn("第 3 版：請先執行 seasoningway migrate", err)
-        self.assertEqual(cli.resolve_root(cli.BY_NAME["check"], None, None), empty.resolve())
-        self.assertEqual(cli.resolve_root(cli.BY_NAME["init"], None, None), nested.resolve())
-        self.assertIsNone(cli.resolve_root(cli.BY_NAME["hook"], None, None))
+        self.assertEqual(cli.resolve_root(cli.BY_NAME["check"], None), empty.resolve())
+        self.assertEqual(cli.resolve_root(cli.BY_NAME["init"], None), nested.resolve())
+        self.assertIsNone(cli.resolve_root(cli.BY_NAME["hook"], None))
 
 
 if __name__ == "__main__":
