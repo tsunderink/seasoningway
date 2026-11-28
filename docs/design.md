@@ -46,7 +46,7 @@ AGENTS.md 等轉接檔     由 init、upgrade 產生（第 6 節）
 |---|---|---|
 | `status` | 列出旅程、下一步、check 的問題；main、branch 模式下工作區乾淨時 `pull --ff-only`，不乾淨只提醒；有 `.githooks/` 時啟用 git hooks；2026-11-27 起依第 7 節自動升級引擎版本 | `start`、`list` |
 | `render [旅程]` | 驗證（同 `check`），通過才把頁面產生到 `out/<旅程>/`；不通過就不產出，逐項列出問題 | `build`、`index` |
-| `check` | 只驗證：schema、跨檔案規則、引用、過期、個資 | `check` |
+| `check` | 只驗證：schema、跨檔案規則、引用、過期、個資；2026-11-28 起也比對轉接檔（第 6 節） | `check` |
 | `save [-m 說明]` | 見下 | 回合結束前的手動流程、`finish` |
 | `save --check` | 不改任何東西，回報沒通過的驗證、沒保存的改動、沒 push 的 commit | `finish` |
 | `fetch <旅程> <種類>` | 抓要連網的資料（路線、底圖、地點 ID）寫進 `cache/` | `core/tripmap/` 的各個腳本 |
@@ -90,7 +90,7 @@ AGENTS.md 等轉接檔     由 init、upgrade 產生（第 6 節）
 
 ## 6. 各 agent 的轉接檔
 
-由 `init` 寫入資料 repo、`upgrade` 更新。檔頭標明「由 seasoningway 產生，不要手改」，`hook pre-edit` 擋直接修改。2026-11-27 起，`upgrade` 移除轉接檔路徑內有產生標記且新版不再產生的檔案和留下的空目錄，列出刪除的檔案與保留的自訂檔案。
+由 `init` 寫入資料 repo、`upgrade` 更新。檔頭標明「由 seasoningway 產生，不要手改」，`hook pre-edit` 擋直接修改。2026-11-28 起，`check` 要求轉接檔和這版引擎產生的內容逐位元組相同，被改過、不見了或換成自訂檔案都算問題，所以 `save` 和 pre-commit hook 不會保存；`engine` 不是這版時不比對。repo 裡還沒有任何產生的轉接檔時也不比對。2026-11-27 起，`upgrade` 移除轉接檔路徑內有產生標記且新版不再產生的檔案和留下的空目錄，列出刪除的檔案與保留的自訂檔案。
 
 | 檔案 | 內容 |
 |---|---|
