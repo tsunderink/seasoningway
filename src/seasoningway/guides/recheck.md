@@ -2,9 +2,9 @@
 
 ## 主 session
 
-1. 從 `seasoningway check`、`seasoningway budget <旅程代號>` 的提醒和使用者正要做的決定，列出要重查的檔案和範圍，例如「`trips/<旅程>/research/transport.md` 查詢日期超過 30 天的行」，或一串具體項目。只重查拿來做決定的（`AGENTS.md`「研究與引用」）。
+1. 從 `python3 sw.py check`、`python3 sw.py budget <旅程代號>` 的提醒和使用者正要做的決定，列出要重查的檔案和範圍，例如「`trips/<旅程>/research/transport.md` 查詢日期超過 30 天的行」，或一串具體項目。只重查拿來做決定的（`AGENTS.md`「研究與引用」）。
 2. 照下面「重查做法」逐項重查。有讀網頁的 subagent 時交給它（Claude 的 `fact-checker`、Codex 的 `.codex/agents/fact-checker.toml`），給它第 1 步的範圍；範圍不重疊時可以同時派好幾個。沒有 subagent 時，要讀的頁面多就請使用者交給有 subagent 的工具，自己只查少數可信的來源（理由見 `scout` 第 2 步）。
-3. 收尾：照回報改旅程 README、推薦度等 subagent 不能改的檔，需要預覽時執行 `seasoningway render`，改完執行 `seasoningway save`。向使用者說明變了的事和受影響的決定。
+3. 收尾：照回報改旅程 README、推薦度等 subagent 不能改的檔，需要預覽時執行 `python3 sw.py render`，改完執行 `python3 sw.py save`。向使用者說明變了的事和受影響的決定。
 
 ## 重查做法
 
@@ -20,7 +20,7 @@
      - 停留時間 `visit` 有自己的 `as_of`。
      - 電話、地址只放 `contact`。
    - `budget.json`：改 `items` 那一筆的金額或 `rates` 的匯率，連同 `as_of`、`source`，格式照該檔的 `$schema`。
-5. 同一段重複引用同一來源時，改成段首「來源：」一行。每改完一個檔就檢查（有 hook 的自動檢查並回報問題，沒有 hook、有 shell 時執行 `seasoningway check`），修到沒有問題；兩者都沒有就在回報寫明沒檢查。
+5. 同一段重複引用同一來源時，改成段首「來源：」一行。每改完一個檔就檢查（有 hook 的自動檢查並回報問題，沒有 hook、有 shell 時執行 `python3 sw.py check`），修到沒有問題；兩者都沒有就在回報寫明沒檢查。
 
 完成條件：範圍內每一行都落在第 3 步其中一種結果，最後一次修改每個檔後的檢查都沒有問題。
 

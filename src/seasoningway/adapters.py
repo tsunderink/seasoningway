@@ -36,13 +36,14 @@ AGENTS = {
         "在手機、平板和桌面尺寸操作產生的網頁，截圖並回報。",
         "Bash, Read, Write, Glob, Grep",
         "check-page",
-        "執行 seasoningway guide check-page，照其中的「檢查做法」「分工」「回報」執行。"
+        "執行 python3 sw.py guide check-page，照其中的「檢查做法」「分工」「回報」執行。"
         "腳本與截圖放在 repo 外的暫存目錄。",
     ),
 }
 SKILL_DIRS = (".agents/skills", ".claude/skills")
 ADAPTER_DIRS = (".claude/agents", ".codex/agents", ".githooks", *SKILL_DIRS)
-ADAPTER_FILES = ("AGENTS.md", "CLAUDE.md", ".github/workflows/check.yml", *HOOK_FILES.values())
+LAUNCHER = "sw.py"
+ADAPTER_FILES = ("AGENTS.md", "CLAUDE.md", LAUNCHER, ".github/workflows/check.yml", *HOOK_FILES.values())
 ENGINE_LINE = re.compile(
     r"""(?m)^([ \t]*(?:engine|"engine"|'engine')[ \t]*=[ \t]*)(?:"(?:\\.|[^"\\\n])*"|'[^'\n]*')(?=[ \t]*(?:#|$))"""
 )
@@ -67,7 +68,7 @@ def hook_settings(tool: str) -> dict:
     if tool == "codex":
         return {"description": GENERATED, "hooks": hooks}
     return {"permissions": {
-        "allow": ["Bash(seasoningway:*)"],
+        "allow": ["Bash(python3 sw.py:*)", "Bash(py sw.py:*)"],
         "deny": [
             "mcp__claude-in-chrome__*",
             "mcp__Claude_Browser__*",
@@ -89,6 +90,7 @@ def adapter_files(engine: str) -> dict[str, str]:
     result = {
         "AGENTS.md": template("AGENTS.md", topics=topics),
         "CLAUDE.md": template("CLAUDE.md"),
+        LAUNCHER: template(LAUNCHER),
         ".github/workflows/check.yml": template("check.yml", engine=engine),
     }
     for tool, path in HOOK_FILES.items():
@@ -133,6 +135,17 @@ def project_files() -> dict[str, str]:
             text = text.replace("{{engine}}", __version__).replace("format = 0", f"format = {config.FORMAT}")
         result[path] = text
     return result
+
+
+def gitignore_update(root: Path) -> str | None:
+    """既有 .gitignore 缺少範本的規則時，回傳補上後的內容。"""
+    path = safe_destination(root, ".gitignore")
+    if not path.is_file():
+        return None
+    previous = path.read_text(encoding="utf-8")
+    lines = previous.splitlines()
+    missing = [line for line in project_files()[".gitignore"].splitlines() if line not in lines]
+    return previous.rstrip("\n") + "\n" + "".join(f"{line}\n" for line in missing) if missing else None
 
 
 def safe_destination(root: Path, name: str) -> Path:
@@ -239,10 +252,8 @@ def cmd_init(args, root: Path, today) -> int:
         path = safe_destination(root, name)
         if not path.is_file():
             updates[name] = text
-        elif name == ".gitignore":
-            previous = path.read_text(encoding="utf-8")
-            if "/out/" not in previous.splitlines():
-                updates[name] = previous.rstrip("\n") + "\n/out/\n"
+        elif name == ".gitignore" and (text := gitignore_update(root)):
+            updates[name] = text
     trips = root / TRIPS
     if trips.is_symlink() or (trips.exists() and not trips.is_dir()):
         raise Problem(f"{TRIPS}/：需要一般目錄")
@@ -250,7 +261,8 @@ def cmd_init(args, root: Path, today) -> int:
     write_files(root, updates)
     trips.mkdir(exist_ok=True)
     configure_git(root)
-    print(f"資料 repo 已備妥（引擎 {__version__}）。請用 seasoningway guide plan-trip 設定偏好。")
+    print(f"資料 repo 已備妥（引擎 {__version__}）。之後用 python3 {LAUNCHER} <指令> 執行引擎，"
+          f"先執行 python3 {LAUNCHER} guide plan-trip 設定偏好。")
     return 0
 
 
@@ -281,6 +293,8 @@ def upgrade_repo(args, root: Path, today) -> None:
     updates = adapter_updates(root)
     obsolete, custom = obsolete_adapters(root, updates)
     updates[CONFIG] = upgrade_config(path.read_text(encoding="utf-8"))
+    if ignore := gitignore_update(root):
+        updates[".gitignore"] = ignore
     write_files(root, updates, remove=tuple(obsolete))
     for name in obsolete:
         print(f"已刪除舊轉接檔：{name}")
@@ -293,5 +307,5 @@ def upgrade_repo(args, root: Path, today) -> None:
 
 def cmd_upgrade(args, root: Path, today) -> int:
     upgrade_repo(args, root, today)
-    print(f"已更新為引擎 {__version__}，請執行 seasoningway save 保存。")
+    print(f"已更新為引擎 {__version__}，請執行 python3 {LAUNCHER} save 保存。")
     return 0
