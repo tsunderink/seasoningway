@@ -12,8 +12,6 @@
 2. 如果根目錄已有 `seasoningway.toml`，讀取同一目錄的 `AGENTS.md`，執行 `seasoningway status` 後接續規劃。如果 workspace 是新的空目錄，直接在根目錄執行 `seasoningway init`。
 3. 初始化後，在這個 session 讀取根目錄剛產生的 `AGENTS.md`，再執行 `seasoningway guide plan-trip` 並依照指引開始規劃。之後也從同一個 workspace 開新 session，讓 Codex 自動載入這份 `AGENTS.md`。
 
-在 Codex 信任專案後到 `/hooks` 核准 hooks。需要手動執行時，開場用 `seasoningway status`，收尾用 `seasoningway save --check`。
-
 換用新版引擎時，安裝目標版本即可。下次開 session（或執行 `seasoningway status`）時，若安裝的版本比 `seasoningway.toml` 的 `engine` 新，會自動升級並保存（[設計第 7 節](docs/design.md#7-版本)）。也可以手動執行 `seasoningway upgrade` 和 `seasoningway save`。
 
 ## 安裝

@@ -55,7 +55,7 @@ AGENTS.md 等轉接檔     由 init、upgrade 產生（第 6 節）
 | `published <旅程> <版本>` | 發布後記錄來源和快取雜湊，第一次加 `--slug` | `published` |
 | `guide <主題>` | 印出流程說明（規劃、蒐集景點、重查、檢查頁面、定案、檢討） | `.agents/skills/` |
 | `init`、`upgrade` | 建立資料 repo；換版本後更新轉接檔並跑 `migrate` | 從模板建立、合併上游 |
-| `hook <claude\|codex\|git> <事件>` | 給各工具的 hook 和 git hooks 呼叫 | `core/hooks.py`、`core/githooks/` |
+| `hook git <事件>` | 給 git hooks 呼叫。2026-11-28 起不再產生 Claude、Codex 的 hooks；`hook claude\|codex <事件>` 只留給還沒 `upgrade` 的資料 repo，`session-start` 執行 `status`（會自動升級並移除 hooks），其他事件不做事、正常結束，0.6.0 移除（原本 pre-edit、post-edit 檢查寫入，stop 執行 `save --check`） | `core/hooks.py`、`core/githooks/` |
 
 **`save` 的行為：**
 
@@ -81,7 +81,7 @@ AGENTS.md 等轉接檔     由 init、upgrade 產生（第 6 節）
 由前到後：
 
 1. **schema**：盡量嚴格（列舉值、格式、必填、不准多的欄位）。每個 JSON 用 `$schema` 指向引擎 repo 公開的對應 schema，任何 agent 都能自己驗證。本機使用當前安裝版本隨附的 schema。
-2. **寫入時**（有 hook 的工具）：`hook <工具> pre-edit` 擋下改產物、新出現的個資、不符合 schema 的紀錄；`post-edit` 把問題回給剛寫的 agent。沒有 shell 的 subagent 只能靠這一層得到回饋。
+2. **寫完一個檔**（2026-11-28，原本是有 hook 的工具在寫入時由 `hook <工具> pre-edit`、`post-edit` 擋下並回饋）：寫檔的 agent 執行 `check` 自己修。讀網頁的 subagent 不寫檔，成果放在回報裡，由主 session 寫入、檢查。
 3. **`render`、`save`**：驗不過就不產出、不保存。這一層對任何 agent 都成立。
 4. **截圖檢查**：用無頭瀏覽器在手機、平板、桌面尺寸看頁面。
 5. **CI**：資料 repo 用 `action.yml` 跑 `check`。這是最後一道防線，不是主要關卡。
@@ -90,19 +90,19 @@ AGENTS.md 等轉接檔     由 init、upgrade 產生（第 6 節）
 
 ## 6. 各 agent 的轉接檔
 
-由 `init` 寫入資料 repo、`upgrade` 更新。檔頭標明「由 seasoningway 產生，不要手改」，`hook pre-edit` 擋直接修改。2026-11-28 起，`check` 要求轉接檔和這版引擎產生的內容逐位元組相同，被改過、不見了或換成自訂檔案都算問題，所以 `save` 和 pre-commit hook 不會保存；`engine` 不是這版時不比對。repo 裡還沒有任何產生的轉接檔時也不比對。2026-11-27 起，`upgrade` 移除轉接檔路徑內有產生標記且新版不再產生的檔案和留下的空目錄，列出刪除的檔案與保留的自訂檔案。
+由 `init` 寫入資料 repo、`upgrade` 更新。檔頭標明「由 seasoningway 產生，不要手改」（`.claude/settings.json` 寫在 `$comment`，2026-11-28）。2026-11-28 起，`check` 要求轉接檔和這版引擎產生的內容逐位元組相同，被改過、不見了或換成自訂檔案都算問題，所以 `save` 和 pre-commit hook 不會保存；`engine` 不是這版時不比對。repo 裡還沒有任何產生的轉接檔時也不比對。2026-11-27 起，`upgrade` 移除轉接檔路徑內有產生標記且新版不再產生的檔案和留下的空目錄，列出刪除的檔案與保留的自訂檔案。
 
 | 檔案 | 內容 |
 |---|---|
 | `AGENTS.md`、`CLAUDE.md` | 硬性規則（個資、只做規劃）、`render` 和 `save` 什麼時候用、`guide` 有哪些主題。2026-11-28 起開場一律執行 `status`、每完成一件事執行 `save`，指令都寫成 `python3 sw.py <指令>`（原本有「hook 未執行時」的條件句） |
 | `sw.py` | 啟動器（2026-11-28），只用標準庫：把 `engine` 指定的版本從 GitHub Release 的 ZIP 裝進 `.venv/`；`status` 時改取最新正式版和 `engine` 中較新的，交給上面的自動升級。`.venv/seasoningway-install.txt` 記錄裝的來源，不同才重裝。每次設定 `core.hooksPath`，參數、stdin 和結束代碼原樣傳給 `.venv` 裡的 `seasoningway`。環境變數 `SEASONINGWAY_INSTALL` 給測試和開發用，以任意 pip 安裝來源取代 Release 的 ZIP |
-| `.claude/settings.json`、`.codex/hooks.json` | hook 都只呼叫 `seasoningway hook …`。2026-11-28 起，Claude 預先允許執行 `python3 sw.py`、`py sw.py`（原本是 `seasoningway`）。 |
+| `.claude/settings.json` | 只有 `permissions`：預先允許執行 `python3 sw.py`、`py sw.py`，拒絕操作瀏覽器和電腦的 MCP 工具。2026-11-28 起不含 hooks，也不再產生 `.codex/hooks.json`，`upgrade` 刪掉舊的（原本兩者的 hook 都呼叫 `seasoningway hook …`，Claude 預先允許的是 `seasoningway`） |
 | `.claude/skills/`、`.agents/skills/` | 薄入口：什麼時候用，以及執行 `seasoningway guide <主題>` |
-| `.claude/agents/`、`.codex/agents/` | subagent 定義。讀網頁的 subagent 沒有 shell，執行不了 `guide`，所以完整的做法要寫進定義檔 |
+| `.claude/agents/`、`.codex/agents/` | subagent 定義。讀網頁的 subagent 沒有 shell，執行不了 `guide`，所以完整的做法要寫進定義檔。2026-11-28 起它們也不寫檔，地點檔或逐行修改放在回報裡交給主 session：Claude 的定義拿掉 `Write`、`Edit`；Codex 的定義檔不能單獨關掉寫檔（`sandbox_mode` 沿用主 session），只靠指示，轉接檔仍由 `check` 保護 |
 | `.githooks/` | 依序試 `python3`、`py`、`python`，用第一個能執行且是 3.13 以上的執行 `sw.py hook git <事件>`（2026-11-28，原本直接呼叫 `seasoningway`）；`init`、`upgrade`、`status`、`save` 會設定 `core.hooksPath` |
 | `.github/workflows/check.yml` | `uses: tsunderink/seasoningway@<版本>` |
 
-使用者自己的規則寫在 `profile/`。若同名轉接檔已有自訂內容，先備份並移出產生路徑，再執行 `init` 或 `upgrade`。工具設定和 hooks 的啟用方式見 [建立資料 repo](../README.md#建立資料-repo)。
+使用者自己的規則寫在 `profile/`。若同名轉接檔已有自訂內容，先備份並移出產生路徑，再執行 `init` 或 `upgrade`。
 
 ## 7. 版本
 
@@ -110,7 +110,7 @@ AGENTS.md 等轉接檔     由 init、upgrade 產生（第 6 節）
 - 資料格式另用 `format` 記版本。改紀錄 schema 或旅程 README 的欄位時，更新 `config.FORMAT`、在 `project.MIGRATIONS` 新增從前一版升級的步驟，並用虛構資料測試。`migrate` 支援從第 3 版起升級。
 - 資料 repo 的 `seasoningway.toml` 寫 `engine = "X.Y.Z"`。`upgrade` 一起改這個版本、CI 的 `uses:` 版本，並重寫轉接檔。
 - 安裝的引擎和 `engine` 的 major.minor 不同時：`status` 提醒，`save` 拒絕保存，避免用錯的格式寫資料。
-- 自動升級（2026-11-27）：安裝的引擎是已發布的版本（不是可編輯安裝）且比 `engine` 新時，`status`（也就是 SessionStart hook）在快轉同步後執行 `upgrade` 和 `save`。工作區不乾淨或設定有格式以外的問題就不升級，只提醒。安裝的引擎比較舊時照上一條處理。要跟上新版，只要用 `python3 sw.py status` 開場，`sw.py` 會安裝最新發布版（2026-11-28，原本要靠環境自行安裝，例如雲端環境的設定腳本）。
+- 自動升級（2026-11-27）：安裝的引擎是已發布的版本（不是可編輯安裝）且比 `engine` 新時，`status` 在快轉同步後執行 `upgrade` 和 `save`。工作區不乾淨或設定有格式以外的問題就不升級，只提醒。安裝的引擎比較舊時照上一條處理。要跟上新版，只要用 `python3 sw.py status` 開場，`sw.py` 會安裝最新發布版（2026-11-28，原本要靠環境自行安裝，例如雲端環境的設定腳本）。
 
 ## 8. 從舊引擎拿掉的
 

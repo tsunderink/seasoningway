@@ -60,7 +60,7 @@ def configure_save(p: argparse.ArgumentParser) -> None:
 
 
 def configure_hook(p: argparse.ArgumentParser) -> None:
-    p.add_argument("tool", choices=("claude", "codex", "git"), help="執行 hook 的工具")
+    p.add_argument("tool", choices=("claude", "codex", "git"), help="執行 hook 的工具（claude、codex 到 0.6.0 移除）")
     p.add_argument("event", help="hook 事件")
     p.add_argument("hook_args", nargs=argparse.REMAINDER, help=argparse.SUPPRESS)
 
@@ -91,7 +91,7 @@ COMMANDS = (
             lambda p: p.add_argument("topic", choices=TOPICS, help="流程主題")),
     Command("init", "在目前目錄建立資料 repo，寫入各 agent 的轉接檔", cmd_init, Needs.HERE),
     Command("upgrade", "換引擎版本後更新轉接檔並遷移資料", cmd_upgrade),
-    Command("hook", "給各工具的 hook 和 git hooks 呼叫：hook <claude|codex|git> <事件>", cmd_hook, Needs.NOTHING,
+    Command("hook", "給 git hooks 呼叫：hook git <事件>（claude、codex 只留給舊版 hooks 相容）", cmd_hook, Needs.NOTHING,
             configure_hook),
 )
 BY_NAME = {command.name: command for command in COMMANDS}

@@ -85,6 +85,6 @@
 
 - [x] `sw.py` 啟動器：`init`、`upgrade` 產生；產生的指令文字、`.githooks/`、Claude 的預先允許規則改用它；`.venv/` 加進 `.gitignore`；`status` 時取最新正式版安裝（[計劃 4 節「`sw.py`」「指令的寫法」](plan-agent-neutral.md#4-實作細節)）。資料 repo `AGENTS.md` 改成不帶條件的開場和保存指示。
 - [x] `check` 比對轉接檔，被改過就不准保存。
-- [ ] 不再產生 Claude、Codex 的 hooks，舊事件保留一個 minor 版本的相容處理；讀網頁的 subagent 不寫檔。
+- [x] 不再產生 Claude、Codex 的 hooks，舊事件保留一個 minor 版本的相容處理；讀網頁的 subagent 不寫檔。
 - [ ] 入口：README 寫明不要 clone 及各種起始狀態的做法，引擎 `AGENTS.md` 開頭說明寫給誰，`init` 在引擎 repo 裡給出正確的錯誤。
 - [ ] design.md 照計劃改寫、刪掉計劃檔，版本升到 `0.5.0`。
