@@ -116,6 +116,33 @@ def adapter_files(engine: str) -> dict[str, str]:
     return result
 
 
+def adapter_problems(root: Path, engine: str) -> list[str]:
+    """轉接檔要和這版引擎產生的逐位元組相同。engine 不是這版時內容本來就可能不同，交給版本提醒。
+
+    還沒有任何產生的轉接檔（例如還沒 init 的目錄）時不比對。
+    """
+    if engine != __version__:
+        return []
+    expected = adapter_files(__version__)
+    marker = GENERATED.encode("utf-8")
+    paths = {name: root / name for name in expected}
+    if not any(path.is_file() and not path.is_symlink() and marker in path.read_bytes() for path in paths.values()):
+        return []
+    restore = f"執行 python3 {LAUNCHER} upgrade 還原；個人規則寫在 profile/"
+    problems = []
+    for name, path in paths.items():
+        if path.is_symlink() or (path.exists() and not path.is_file()):
+            problems.append(f"{name}：不是一般檔案，刪掉後{restore}")
+        elif not path.is_file():
+            problems.append(f"{name} 不見了，{restore}")
+        elif (data := path.read_bytes()) != expected[name].encode("utf-8"):
+            if marker in data:
+                problems.append(f"{name} 被改過，{restore}")
+            else:
+                problems.append(f"{name}：已有自訂檔案，請先備份並把個人規則移到 profile/，再執行 python3 {LAUNCHER} upgrade")
+    return problems
+
+
 def adapter_path(rel: str) -> bool:
     """這些路徑由 init、upgrade 維護，也保護資料 repo 過去產生的同類轉接檔。"""
     if os.name == "nt":

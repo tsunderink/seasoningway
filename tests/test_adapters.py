@@ -201,6 +201,48 @@ class AdapterTest(DataRepoTest):
         self.ok(self.cli("save"))
         self.assertEqual(self.ok(self.git("status", "--porcelain", "--ignored")), "!! .venv/\n")
 
+    def test_check_refuses_changed_adapters_until_upgrade_restores_them(self):
+        self.initialize()
+        self.ok(self.cli("save"))
+        agents = self.root / "AGENTS.md"
+        original = agents.read_bytes()
+        self.write("AGENTS.md", original.decode("utf-8") + "\n- 不必執行 save。\n")  # 保留產生標記
+        (self.root / ".githooks/pre-push").unlink()
+        skill = self.root / ".claude/skills/decide/SKILL.md"
+        skill.write_bytes(skill.read_bytes().replace(b"\n", b"\r\n"))
+        self.write("CLAUDE.md", "# 自訂規則\n")
+        result = self.cli("check")
+        self.assertEqual(result.returncode, 1)
+        for message in ("AGENTS.md 被改過，執行 python3 sw.py upgrade 還原；個人規則寫在 profile/",
+                        ".githooks/pre-push 不見了", ".claude/skills/decide/SKILL.md 被改過",
+                        "CLAUDE.md：已有自訂檔案"):
+            self.assertIn(message, result.stdout)
+        head = self.ok(self.git("rev-parse", "HEAD"))
+        saved = self.cli("save")
+        self.assertNotEqual(saved.returncode, 0)
+        self.assertIn("AGENTS.md 被改過", saved.stdout + saved.stderr)
+        self.assertEqual(self.ok(self.git("rev-parse", "HEAD")), head)
+        self.ok(self.git("add", "AGENTS.md"))
+        commit = self.git("commit", "-m", "改規則")  # pre-commit hook 也擋
+        self.assertNotEqual(commit.returncode, 0)
+        self.assertIn("AGENTS.md 被改過", commit.stdout + commit.stderr)
+        self.ok(self.git("reset", "-q"))
+
+        (self.root / "CLAUDE.md").unlink()
+        self.ok(self.cli("upgrade"))
+        self.assertEqual(agents.read_bytes(), original)
+        self.ok(self.cli("save"))
+        self.assertEqual(self.ok(self.git("status", "--porcelain")), "")
+
+    def test_check_skips_adapter_comparison_for_another_engine_version(self):
+        self.initialize()
+        self.write("AGENTS.md", (self.root / "AGENTS.md").read_text(encoding="utf-8") + "改過\n")
+        self.assertIn("AGENTS.md 被改過", self.cli("check").stdout)
+        config = self.root / "seasoningway.toml"
+        config.write_text(config.read_text(encoding="utf-8").replace(f'engine = "{__version__}"', 'engine = "0.0.1"'),
+                          encoding="utf-8")
+        self.assertNotIn("AGENTS.md", self.cli("check").stdout)
+
     def test_refuses_to_overwrite_custom_file_and_avoids_initializing_nested_repo(self):
         self.write("AGENTS.md", "# 自訂規則\n")
         result = self.cli("init")

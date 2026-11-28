@@ -9,6 +9,7 @@ from datetime import date, timedelta
 from pathlib import Path, PurePosixPath
 from urllib.parse import unquote
 
+from .adapters import adapter_problems
 from .common import CONFIG, ENGINE_DOCS, TRIPS, Problem, real_date
 from .config import ASSISTANTS, Config, config_problems
 from .gitops import files_to_scan
@@ -330,6 +331,7 @@ def inspect_data(root: Path, today: date) -> CheckReport:
     if not cfg.git_mode:
         warnings.append(f"{CONFIG} 還沒設定 git.mode：問使用者回合結束怎麼保存（main：直接 push 到 main；branch：push 到目前分支；"
                         "local：只 commit），寫進 [git] mode。設定前照 local 做，雲端 session 沒 push 的改動會隨容器消失")
+    problems += adapter_problems(root, cfg.engine)
     trips_dir = root / TRIPS
     if trips_dir.is_dir():
         problems += [
