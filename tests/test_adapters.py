@@ -195,6 +195,11 @@ class AdapterTest(DataRepoTest):
         self.assertEqual((self.root / ".gitignore").read_text(encoding="utf-8"), "/notes/\n/out/\n/.venv/\n")
         self.ok(self.cli("save"))
         self.assertEqual(self.ok(self.git("status", "--porcelain", "--ignored")), "!! .venv/\n")
+        (self.root / ".gitignore").unlink()  # 使用者自己刪掉
+        self.ok(self.cli("upgrade"))
+        self.assertEqual((self.root / ".gitignore").read_text(encoding="utf-8"), "/out/\n/.venv/\n")
+        self.ok(self.cli("save"))
+        self.assertEqual(self.ok(self.git("status", "--porcelain", "--ignored")), "!! .venv/\n")
 
     def test_refuses_to_overwrite_custom_file_and_avoids_initializing_nested_repo(self):
         self.write("AGENTS.md", "# 自訂規則\n")
@@ -290,6 +295,23 @@ class GitHooksTest(DataRepoTest):
         result = self.git("commit", "-m", "初次保存")
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("護照號碼", result.stdout + result.stderr)
+        self.ok(self.git("add", "--all"))
+        self.ok(self.git("commit", "-m", "初次保存"))
+
+    def test_hook_skips_python_that_cannot_run(self):
+        """Windows 的 python3 可能是執行別名空殼（結束代碼 9009），hook 要改用下一個。"""
+        bin_dir = self.root.parent / "bin"
+        bin_dir.mkdir()
+        (bin_dir / "python3").write_text("#!/bin/sh\necho 'Python was not found' >&2\nexit 9009\n", encoding="utf-8")
+        (bin_dir / "python3").chmod(0o755)
+        (bin_dir / "py").symlink_to(sys.executable)
+        self.env["PATH"] = os.pathsep.join((str(bin_dir), self.env["PATH"]))
+        self.write("profile/notes.md", SYNTHETIC_PII + "\n")
+        self.ok(self.git("add", "--all"))
+        result = self.git("commit", "-m", "初次保存")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("護照號碼", result.stdout + result.stderr)  # 經 py 執行到 check
+        self.write("profile/notes.md", "筆記\n")
         self.ok(self.git("add", "--all"))
         self.ok(self.git("commit", "-m", "初次保存"))
 

@@ -99,7 +99,7 @@ AGENTS.md 等轉接檔     由 init、upgrade 產生（第 6 節）
 | `.claude/settings.json`、`.codex/hooks.json` | hook 都只呼叫 `seasoningway hook …`。2026-11-28 起，Claude 預先允許執行 `python3 sw.py`、`py sw.py`（原本是 `seasoningway`）。 |
 | `.claude/skills/`、`.agents/skills/` | 薄入口：什麼時候用，以及執行 `seasoningway guide <主題>` |
 | `.claude/agents/`、`.codex/agents/` | subagent 定義。讀網頁的 subagent 沒有 shell，執行不了 `guide`，所以完整的做法要寫進定義檔 |
-| `.githooks/` | 依序找 `python3`、`py`、`python` 執行 `sw.py hook git <事件>`（2026-11-28，原本直接呼叫 `seasoningway`）；`init`、`upgrade`、`status`、`save` 會設定 `core.hooksPath` |
+| `.githooks/` | 依序試 `python3`、`py`、`python`，用第一個能執行且是 3.13 以上的執行 `sw.py hook git <事件>`（2026-11-28，原本直接呼叫 `seasoningway`）；`init`、`upgrade`、`status`、`save` 會設定 `core.hooksPath` |
 | `.github/workflows/check.yml` | `uses: tsunderink/seasoningway@<版本>` |
 
 使用者自己的規則寫在 `profile/`。若同名轉接檔已有自訂內容，先備份並移出產生路徑，再執行 `init` 或 `upgrade`。工具設定和 hooks 的啟用方式見 [建立資料 repo](../README.md#建立資料-repo)。

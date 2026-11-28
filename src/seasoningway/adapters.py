@@ -138,10 +138,10 @@ def project_files() -> dict[str, str]:
 
 
 def gitignore_update(root: Path) -> str | None:
-    """既有 .gitignore 缺少範本的規則時，回傳補上後的內容。"""
+    """缺 .gitignore 或缺少範本的規則時，回傳補上後的內容。"""
     path = safe_destination(root, ".gitignore")
     if not path.is_file():
-        return None
+        return project_files()[".gitignore"]
     previous = path.read_text(encoding="utf-8")
     lines = previous.splitlines()
     missing = [line for line in project_files()[".gitignore"].splitlines() if line not in lines]
