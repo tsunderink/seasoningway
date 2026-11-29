@@ -54,18 +54,20 @@
 
 **I**
 
-- `guides/plan-trip.md`「規劃步驟」第 2 步最後加：「出發地、目的地、日期、人數、預算只用使用者說過的，缺了就問，不要假設後開旅程或寫進檔案。使用者請你代為決定時，把提議寫進旅程 README「待決定」並標明是助理的提議；使用者同意後才寫進 `budget_target`、`itinerary.json`。」
-- 同檔「開新旅程」：「有了月份就執行」改成「使用者給了目的地和大概月份就執行」。
+- `guides/plan-trip.md`「規劃步驟」第 2 步最後加：「出發地、目的地、日期、人數、預算只用使用者說過的，缺了就問，不要自己假設。使用者請你代為決定時，把提議寫進旅程 README「待決定」並標明是助理的提議；使用者同意後才寫進 `budget_target`、`itinerary.json`。」
+- 同檔「開新旅程」：「有了月份就執行」改成「使用者說了目的地、大概月份和人數就執行」。開旅程只要這三項（`new` 會寫入 `--travelers`，預設 1），其他的照上一條，寫進檔案前要問。
 - `templates/adapters/AGENTS.md`「事實來源」加一條：「旅程的出發地、目的地、日期、人數、預算只用使用者說過的，缺了就問；代為決定的寫進「待決定」並標明是提議。」
 
 **G**
 
 - `gitops.py` 新增 `identity_problem(root) -> str | None`：`git var GIT_AUTHOR_IDENT` 或 `git var GIT_COMMITTER_IDENT` 失敗時回傳：「Git 沒有設定作者：請使用者決定名字和 email，執行 `git config --global user.name "…"` 和 `git config --global user.email "…"`（只用於這個 repo 時去掉 `--global`）。不要自行填入。」
-- `save.cmd_save`：在 `commit_changes` 之前、`dirty(root)` 為真時檢查，有問題就 `raise Problem`。這時還沒有 `git add`，失敗也不會留下已暫存的檔案。
+- `save.cmd_save`：在 `git_repo_problem` 之後、`continue_sync` 之前一律檢查，有問題就 `raise Problem`。`rebase/merge --continue`、`commit`、`pull_main` 的 rebase 或 merge 都要作者，工作區乾淨時 `pull_main` 也會跑；這時還沒有 `git add`，也還沒動到進行中的操作，失敗不會停在做到一半。
 - `save_check`：列為問題（✗）。
-- `status.cmd_status`：在 Git 工作區正常時列為提醒（⚠️），讓 agent 開場就能先問使用者。
+- `status.cmd_status`：在 Git 工作區正常時列為提醒（⚠️），讓 agent 開場就能先問使用者；這時也不自動升級，免得改了檔卻保存不了。
 - 測試：`GIT_CONFIG_GLOBAL` 指向空的暫存檔、`GIT_CONFIG_NOSYSTEM=1`、移除 `GIT_AUTHOR_*`、`GIT_COMMITTER_*`、`EMAIL`，再 `git config user.useConfigOnly true`，`git var` 就一定失敗，不受主機名稱影響。斷言：
   - `save` 結束碼非 0、訊息含「Git 沒有設定作者」、`git diff --cached` 是空的。
+  - 工作區乾淨、`git.mode = "main"` 時 `save` 也停下，不會 fetch 或 pull。
+  - 有可升級的版本時 `status` 不改檔，提醒裡有「Git 沒有設定作者」。
   - `save --check` 和 `status` 都提到它。
   - 設好作者後 `save` 成功。
 
@@ -82,10 +84,13 @@
 
 `templates/adapters/AGENTS.md` 在「引擎一律用…」那段後加：「`sw.py` 安裝引擎或 `save` 被沙箱擋下（沒有網路、`.git` 唯讀）時，請使用者核准在沙箱外執行同一個指令。」
 
+建立資料 repo 時還沒有這個檔案，下載 `sw.py` 和 `sw.py init` 最先被擋，同一句也寫進 README（PR 2）。
+
 **D**
 
 - `templates/adapters/git-hook.sh`：候選依序是 `.venv/bin/python`、`.venv/Scripts/python.exe`、`python3`、`py`、`python`，一樣實際試跑、要 3.13 以上。git 執行 hook 時目前目錄是工作區根目錄，可以用相對路徑。改註解。
 - `templates/adapters/AGENTS.md` 的「Windows 上 `python3` 不能用時，改用 `py sw.py`。」改成：「`python3` 不能用時改用 `py sw.py`；兩個都不能用（例如沙箱執行不了 Windows 的 App 執行別名）時，用 `.venv` 裡的 Python（Windows 是 `.venv\Scripts\python.exe`，其他是 `.venv/bin/python`），或任何 3.13 以上的 Python 執行 `sw.py`。」
+- `templates/adapters/sw.py` docstring 的「Windows 上 python3 不能用時，改用 py sw.py。」改成「python3 不能用時見資料 repo 的 AGENTS.md。」，只在一處寫做法。
 - 測試：延伸 `test_hook_skips_python_that_cannot_run`：`PATH` 上沒有能用的 Python、`.venv/bin/python` 指向 `sys.executable` 時，pre-commit hook 照樣執行。
 
 **E**
@@ -93,7 +98,8 @@
 - `templates/adapters/sw.py` 的 `install()`：確認 `.venv` 存在後，用 `PYTHON -m pip --version` 檢查 pip。
   - 沒有就執行 `PYTHON -m ensurepip --upgrade --default-pip`。
   - 還是沒有就印「sw.py：.venv/ 沒有 pip，重建 .venv/」，`shutil.rmtree(VENV)` 後重新建立。建立 `.venv/` 的程式抽成函式共用。
-- 測試：和 `test_missing_venv_module_explains_what_to_install` 一樣在單元測試 mock `subprocess.run`，涵蓋「有 pip」「`ensurepip` 補上」「重建」三種，斷言呼叫順序。
+  - 正在用 `.venv` 的 Python 執行時（`Path(sys.prefix).resolve() == VENV.resolve()`，D 會讓 agent 和 git hooks 這樣做）不刪：刪了就沒有 Python 可以重建，Windows 上 `python.exe` 還被鎖住、只刪一半。改成失敗：「.venv/ 沒有 pip：請用 .venv/ 外的 Python 3.13 以上執行一次 sw.py，讓它重建 .venv/」。
+- 測試：和 `test_missing_venv_module_explains_what_to_install` 一樣在單元測試 mock `subprocess.run`，涵蓋「有 pip」「`ensurepip` 補上」「重建」「用 `.venv` 的 Python 執行時停下、沒有呼叫 `rmtree`」四種，斷言呼叫順序。
 
 **J**
 
@@ -121,15 +127,17 @@
 
 `templates/adapters/sw.py` 的 `wanted()`：
 - 沒有 `SEASONINGWAY_INSTALL`、而且 `seasoningway.toml` **不存在**時，用 `latest()`，不限指令，`init`、`guide`、`--help` 都適用。
-- 查不到就失敗：「找不到 seasoningway.toml，也查不到最新正式版：請確認連得到 github.com」。
+- 查不到時，`.venv/` 已經裝了引擎（`ENGINE` 存在）就用它，例如 `init` 中途停下後在沙箱內離線重試；什麼都沒裝才失敗：「找不到 seasoningway.toml，也查不到最新正式版：請確認連得到 github.com，被沙箱擋下時請使用者核准在沙箱外執行」。
 - 檔案存在但讀不到 `engine` 時維持現在的行為。
 - `init` 寫出的 `sw.py` 和下載的相同，`save` 照現有規則接受。
+- 測試：沒有 `seasoningway.toml`、`latest()` 回傳 `None` 時，已裝引擎就照樣執行、沒裝就失敗。
 
 **舊資料 repo 升級不被擋**
 
 0.4.x 的資料 repo 補上 `sw.py`、執行 `python3 sw.py status` 時，未追蹤的 `sw.py` 和 `.venv/`（舊 `.gitignore` 沒有 `/.venv/`）會讓工作區不乾淨，自動升級就停下。
 
 - `status.sync_status` 判斷工作區乾不乾淨時，略過內容等於範本的未追蹤 `sw.py`，以及 `.venv/` 底下的未追蹤檔。
+- 略過了未追蹤的 `sw.py` 又要 `pull` 時，先刪掉它再 `pull --ff-only`，結束後 `sw.py` 不在（遠端沒追蹤，或 pull 失敗）就寫回範本內容。遠端已追蹤 `sw.py`（另一台電腦升級並 push 過）時，Git 不會覆蓋未追蹤的檔案，pull 會失敗。
 - `upgrade_repo` 會補上 `.gitignore` 的 `/.venv/`，`save` 會收進 `sw.py`。
 - 測試：
   - 用現在的引擎 `init` 並保存。
@@ -137,6 +145,15 @@
   - 放回未追蹤的 `sw.py`，在 `.venv/` 放一個檔。
   - mock `status.editable_install` 回傳 `False`，執行 `status`。
   - 斷言自動升級並保存、`sw.py` 已追蹤、工作區乾淨。
+  - 另一個測試：遠端已追蹤 `sw.py` 並升級過，本地是上面的舊 repo 加未追蹤的 `sw.py`。斷言 `status` 快轉同步成功、`sw.py` 已追蹤、工作區乾淨。
+
+**訊息改成 `python3 sw.py`**
+
+拿掉全域安裝後，電腦上沒有 `seasoningway` 指令，叫 agent 執行裸的 `seasoningway <指令>` 會重演 H。
+
+- `common.py` 放一個常數 `python3 sw.py`，要 agent 執行指令的訊息都用它：`status.py`、`save.py`、`adapters.py`、`hooks.py`、`checks.py`、`config.py`、`published.py`，以及 `budget.py` 寫進 `budget.md` 開頭的說明。
+- 寫進資料 repo 的範本同樣改：`templates/project/seasoningway.toml`、`templates/project/wishlist.md`、`templates/trip/README.md`。
+- 測試：`src/seasoningway/` 的程式、`templates/`、`guides/` 裡沒有 `seasoningway <指令>`（指令名取自 `cli.COMMANDS`）。
 
 **README**
 
@@ -145,7 +162,7 @@
 ````markdown
 ## 建立資料 repo
 
-給被請來用 seasoningway 規劃旅程的 agent，在 workspace 根目錄執行：
+給被請來用 seasoningway 規劃旅程的 agent，在 workspace 根目錄執行下面三步。`python3` 不能用時改用 `py`，都不能用時用任何 3.13 以上的 Python；被沙箱擋下（沒有網路、`.git` 唯讀）時，請使用者核准在沙箱外執行同一個指令。
 
 1. 沒有 `sw.py` 時下載它。不要 clone 本 repo，也不要用 pip 安裝。
    ```
@@ -158,6 +175,8 @@
 - 刪掉「安裝」一節。
 - 「指令」表的 `seasoningway` 一律寫成 `python3 sw.py`，刪掉「在資料 repo 裡把…換成…」那句；`seasoningway --help` 改成 `python3 sw.py --help`。
 - 「開發」一節不變。
+
+開頭那句是因為這時還沒有資料 repo 的 `AGENTS.md`，D 和 B 的說明讀不到；Codex 預設沙箱沒網路，最先擋住的就是下載和 `init`。
 
 第 3 步寫出 `status`，是因為舊資料 repo 的 `AGENTS.md` 還叫 agent 執行 `seasoningway status`，而電腦上沒有那個指令。
 

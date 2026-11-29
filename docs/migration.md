@@ -95,7 +95,7 @@
 完成時：建立資料 repo 只要下載 `sw.py` 再執行 `python3 sw.py init`，流程裡沒有全域安裝；實測發現的問題都修好。發現了什麼、做法和理由見[計劃](plan-field-fixes.md)，照順序一項一個 PR。
 
 - [ ] 小修正，版本升到 `0.5.1`：旅程硬條件只用使用者說過的（I）、`save` 先檢查 Git 作者（G）、`core.hooksPath` 一樣就不寫（A）、被沙箱擋下時請使用者核准（B）、git hooks 先試 `.venv` 的 Python（D）、`.venv/` 沒有 pip 時補上或重建（E）、不能指定 subagent 角色時的派法（J）；「0.6.0 移除」改成「0.7.0 移除」。
-- [ ] 建立資料 repo 不用全域安裝，版本升到 `0.6.0`：Release 附 `sw.py`、`sw.py` 沒有設定檔時取最新正式版、舊資料 repo 升級不被未追蹤的 `sw.py` 和 `.venv/` 擋住、README 精簡成三步（F、C、H）；結論併入 design.md、刪掉計劃檔。
+- [ ] 建立資料 repo 不用全域安裝，版本升到 `0.6.0`：Release 附 `sw.py`、`sw.py` 沒有設定檔時取最新正式版、舊資料 repo 升級不被未追蹤的 `sw.py` 和 `.venv/` 擋住、引擎訊息改成 `python3 sw.py`、README 精簡成三步（F、C、H）；結論併入 design.md、刪掉計劃檔。
 - [ ] 發布 `0.6.0` 後實測（使用者或其授權的 session 做，引擎 repo 的 agent 跳過）：照計劃第 6 節，包括雲端 session 和使用者 0.4.x 資料 repo 的升級。
 
 ## 第 9 階段：`0.7.0`
