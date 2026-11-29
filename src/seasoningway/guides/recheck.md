@@ -3,7 +3,7 @@
 ## 主 session
 
 1. 從 `python3 sw.py check`、`python3 sw.py budget <旅程代號>` 的提醒和使用者正要做的決定，列出要重查的檔案和範圍，例如「`trips/<旅程>/research/transport.md` 查詢日期超過 30 天的行」，或一串具體項目。只重查拿來做決定的（`AGENTS.md`「研究與引用」）。
-2. 照下面「重查做法」逐項重查。有讀網頁的 subagent 時交給它（Claude 的 `fact-checker`、Codex 的 `.codex/agents/fact-checker.toml`），給它第 1 步的範圍；範圍不重疊時可以同時派好幾個。沒有 subagent 時，要讀的頁面多就請使用者交給有 subagent 的工具，自己只查少數可信的來源（理由見 `scout` 第 2 步）。
+2. 照下面「重查做法」逐項重查。有讀網頁的 subagent 時交給它（Claude 的 `fact-checker`、Codex 的 `.codex/agents/fact-checker.toml`），給它第 1 步的範圍；範圍不重疊時可以同時派好幾個。工具不能指定角色時（例如 Codex 的 `spawn_agent`），對方看不到這份指引：在訊息裡附上「重查做法」「分工」「回報」全文，或請它先執行 `python3 sw.py guide recheck` 照這三段做，並寫明不寫檔、成果放在回報裡。沒有 subagent 時，要讀的頁面多就請使用者交給有 subagent 的工具，自己只查少數可信的來源（理由見 `scout` 第 2 步）。
 3. 收尾：把 subagent 回報裡的修改寫進檔案，執行 `python3 sw.py check` 修到沒有問題；再照回報處理範圍外的改動（例如旅程 README、推薦度），需要預覽時執行 `python3 sw.py render`，改完執行 `python3 sw.py save`。向使用者說明變了的事和受影響的決定。
 
 ## 重查做法

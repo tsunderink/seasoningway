@@ -10,7 +10,7 @@ from tempfile import TemporaryDirectory
 from . import __version__, config
 from .common import CONFIG, TRIPS, Problem
 from .files import replace_paths
-from .gitops import checked_git, git_repo_problem, run_git
+from .gitops import checked_git, enable_hooks, git_repo_problem, run_git
 from .guides import TOPICS, guide
 from .project import OLDEST, TEMPLATES, cmd_migrate, template_files
 
@@ -54,7 +54,9 @@ ENGINE_LINE = re.compile(
 def claude_settings() -> dict:
     # JSON 沒有註解，產生標記放在 Claude 不認得但會略過的 $comment。
     return {"$comment": GENERATED, "permissions": {
-        "allow": ["Bash(python3 sw.py:*)", "Bash(py sw.py:*)"],
+        # Claude Code 在 Windows 用 Git Bash，路徑寫斜線
+        "allow": ["Bash(python3 sw.py:*)", "Bash(py sw.py:*)",
+                  "Bash(.venv/bin/python sw.py:*)", "Bash(.venv/Scripts/python.exe sw.py:*)"],
         "deny": [
             "mcp__claude-in-chrome__*",
             "mcp__Claude_Browser__*",
@@ -249,10 +251,6 @@ def initialize_git(root: Path) -> None:
         raise Problem(error)
 
 
-def configure_git(root: Path) -> None:
-    checked_git(root, "config", "--local", "core.hooksPath", ".githooks")
-
-
 def engine_checkout(folder: Path) -> bool:
     """folder 是不是引擎原始碼的 clone（pyproject.toml 的專案名稱是 seasoningway）。"""
     try:
@@ -288,7 +286,7 @@ def cmd_init(args, root: Path, today) -> int:
     initialize_git(root)
     write_files(root, updates)
     trips.mkdir(exist_ok=True)
-    configure_git(root)
+    enable_hooks(root)
     print(f"資料 repo 已備妥（引擎 {__version__}）。之後用 python3 {LAUNCHER} <指令> 執行引擎，"
           f"先執行 python3 {LAUNCHER} guide plan-trip 設定偏好。")
     for name in clones:
@@ -332,7 +330,7 @@ def upgrade_repo(args, root: Path, today) -> None:
     for name in custom:
         print(f"提醒：保留自訂轉接檔 {name}")
     cmd_migrate(args, root, today)
-    configure_git(root)
+    enable_hooks(root)
 
 
 def cmd_upgrade(args, root: Path, today) -> int:

@@ -112,6 +112,25 @@ def git_repo_problem(root: Path) -> str | None:
     return None
 
 
+IDENTITY_PROBLEM = ('Git 沒有設定作者：請使用者決定名字和 email，執行 `git config --global user.name "…"` 和 '
+                    '`git config --global user.email "…"`（只用於這個 repo 時去掉 `--global`）。不要自行填入。')
+
+
+def identity_problem(root: Path) -> str | None:
+    """commit、rebase、merge 都要作者；沒有時在動到任何檔案前先停下。"""
+    if any(run_git(root, "var", name).returncode for name in ("GIT_AUTHOR_IDENT", "GIT_COMMITTER_IDENT")):
+        return IDENTITY_PROBLEM
+    return None
+
+
+def enable_hooks(root: Path) -> None:
+    """有 .githooks/ 時讓 Git 用它。已經設好就不寫：.git 唯讀時（例如沙箱）才不會每次都失敗。"""
+    if not (root / ".githooks").is_dir():
+        return
+    if run_git(root, "config", "--local", "--get", "core.hooksPath").stdout.strip() != ".githooks":
+        checked_git(root, "config", "--local", "core.hooksPath", ".githooks")
+
+
 def git_path(root: Path, name: str) -> Path:
     path = checked_git(root, "rev-parse", "--git-path", name).strip()
     return root / path
