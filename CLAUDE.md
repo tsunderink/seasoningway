@@ -2,8 +2,8 @@
 
 ## 在 Claude Code 審查 PR
 
-[AGENTS.md「改動流程」](AGENTS.md#改動流程)第 4 步的審查照這個順序做（使用者 2026-11-29 指定）。PR 有改動就從第 1 步重跑：
+[AGENTS.md「改動流程」](AGENTS.md#改動流程)第 4 步的審查，由負責審查的 session 照這個順序做（使用者 2026-11-29 指定）。PR 有改動就從第 1 步重跑：
 
-1. 派 subagent 對 PR 跑 `/code-review`。
-2. code-review 過了，在 PR 的分支上跑 `/security-review`（它只看目前分支相對預設分支的改動）。
-3. security-review 過了，照 AGENTS.md 第 4 步合併。
+1. 派 subagent 對 PR 跑 `/code-review`。這個 subagent 只回報結果，不做第 2、3 步。
+2. code-review 過了，把本機切到 PR 分支最新的 commit、工作區保持乾淨，再跑 `/security-review`。它只看目前分支相對 `origin/HEAD` 已 commit 的改動；沒有 `origin/HEAD` 時先執行 `git remote set-head origin -a`。
+3. security-review 過了，照 AGENTS.md 第 4 步合併，合併時指定審查過的 head commit。
