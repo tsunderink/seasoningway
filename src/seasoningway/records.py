@@ -17,7 +17,7 @@ SCHEMAS = files("seasoningway").joinpath("schemas")
 
 RECORDS = {"budget.json": "budget", "bookings.json": "bookings", "itinerary.json": "itinerary"}  # 旅程資料夾裡的紀錄檔 → schema
 NESTED_RECORDS = {("places", None): "place", ("map", "config.json"): "map"}  # 旅程子資料夾裡的紀錄（None＝資料夾裡所有 .json）
-JSONSCHEMA_MISSING = f"缺少 jsonschema 套件：刪掉 {VENV}/ 再用 {RUN} 執行一次"
+JSONSCHEMA_MISSING = f"缺少 jsonschema 套件：刪掉 {VENV}/seasoningway-install.txt 再用 {RUN} 執行一次，引擎會重裝"
 
 
 def missing_dependency() -> str | None:
