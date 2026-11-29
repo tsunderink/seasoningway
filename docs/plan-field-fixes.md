@@ -1,6 +1,6 @@
 # 計劃：0.5.0 實測後的修正（2026-11-29 定案）
 
-待辦清單與完成狀態見 [migration.md 第 8 階段](migration.md#第-8-階段050-實測後的修正)。這份檔案寫發現了什麼、為什麼這樣改和實作細節。全部完成後，把結論改進 [design.md](design.md) 對應條目，再刪掉這份檔案。
+待辦清單與完成狀態見 [migration.md 第 8 階段](migration.md#第-8-階段050-實測後的修正)。這份檔案寫發現了什麼、為什麼這樣改和實作細節。第 4 節的每個 PR 各自把結論改進 [design.md](design.md) 對應條目，PR 2 最後刪掉這份檔案。
 
 ## 1. 實測
 
@@ -9,7 +9,7 @@
 - Codex 桌面版 0.171（本機沙箱：預設沒有網路、`.git` 唯讀）：從空目錄建立、規劃、保存，再開新 session 接續。
 - Claude Code 桌面版（本機、沒有沙箱）：從空目錄建立，`save` 前停下。
 
-雲端 session 都還沒測（見第 6 節）。
+雲端 session 都還沒測，發布 0.6.0 後的實測步驟見 [migration.md 第 8 階段](migration.md#第-8-階段050-實測後的修正)第 3 項。
 
 ## 2. 問題
 
@@ -215,20 +215,10 @@
 
 **其他**
 
-- 刪掉這份計劃檔，migration.md 第 8、9 階段的連結改指 design.md。
+- 刪掉這份計劃檔，migration.md 第 8 階段的連結改指 design.md。
 - `__version__` 升到 `0.6.0`。
 
 ## 5. 驗證
 
 - 單元與情境測試照第 4 節。
 - `pip install -e .`、`python3 -m unittest discover -s tests` 全部通過；把 proxy 設成連不上的位址再跑一次，只有建真實 `.venv/` 的 `test_fresh_workspace_installs_engine_into_venv_and_saves` 可以失敗。
-
-## 6. 發布 0.6.0 後的實測（使用者做）
-
-每次測試前確認電腦上沒有全域安裝的 `seasoningway`：`python -m pip uninstall -y seasoningway`，以及 `uv tool uninstall seasoningway`。
-
-1. Codex 本機：新的空目錄，貼本 repo 網址，請它規劃。看它是否照 README 三步做，以及 `save` 被沙箱擋下時是否請求核准。
-2. Claude Code 本機：同上，先設好 Git 作者。
-3. Claude Code 雲端：用一個空的私人 repo 開 session，同上。
-4. 兩個工具各開新 session 說「繼續規劃」：看第一個指令是不是 `python3 sw.py status`，以及沒給目的地時是否先問。
-5. 使用者的 0.4.x 資料 repo：請 agent 照 README 三步升級。
