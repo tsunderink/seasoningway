@@ -6,13 +6,22 @@
 
 ## 建立資料 repo
 
-使用者貼出本 repo 的 GitHub 網址並請你規劃旅程時，把使用者為本次 session 選定的 workspace 根目錄當成資料 repo 的根目錄。即使 shell 已切到子目錄，也回到這個根目錄執行以下步驟。
+寫給被請來「用 seasoningway 規劃旅程」的 agent。資料 repo 的根目錄就是使用者為這個 session 開的 workspace 根目錄，通常是使用者自己的私人 repo；shell 在子目錄時先回到根目錄。
 
-1. 依照[安裝說明](#安裝)安裝 `seasoningway` 套件，確認 agent 能從 `PATH` 執行它。引擎原始碼只在開發引擎時才需要 clone。
-2. 如果根目錄已有 `seasoningway.toml`，讀取同一目錄的 `AGENTS.md`，執行 `seasoningway status` 後接續規劃。如果 workspace 是新的空目錄，直接在根目錄執行 `seasoningway init`。
-3. 初始化後，在這個 session 讀取根目錄剛產生的 `AGENTS.md`，再執行 `seasoningway guide plan-trip` 並依照指引開始規劃。之後也從同一個 workspace 開新 session，讓 Codex 自動載入這份 `AGENTS.md`。
+**不要 clone 本 repo。** 引擎是套件，安裝就能用；clone 下來的 `AGENTS.md` 是寫給開發引擎的 agent 看的。已經 clone 到子目錄時，刪掉那個目錄，回到 workspace 根目錄。
 
-換用新版引擎時，安裝目標版本即可。下次開 session（或執行 `seasoningway status`）時，若安裝的版本比 `seasoningway.toml` 的 `engine` 新，會自動升級並保存（[設計第 7 節](docs/design.md#7-版本)）。也可以手動執行 `seasoningway upgrade` 和 `seasoningway save`。
+| 根目錄的狀態 | 做法 |
+|---|---|
+| 有 `seasoningway.toml` | 讀根目錄的 `AGENTS.md`，照它開場（`python3 sw.py status`）後接續規劃。 |
+| 空的，或有檔案但沒有 `seasoningway.toml` | 照[安裝](#安裝)裝好套件，在根目錄執行 `seasoningway init`。既有的檔案會保留；已有同名的轉接檔（例如自己寫的 `AGENTS.md`）時，`init` 會請你先備份。 |
+
+`init` 之後：
+
+1. 讀剛產生的 `AGENTS.md`。之後一律用 `python3 sw.py <指令>` 執行引擎，`sw.py` 會自己把對應的版本裝進 `.venv/`。
+2. 執行 `python3 sw.py guide plan-trip`，照著開始規劃。
+3. 這個 session 結束前執行 `python3 sw.py save`，把資料 repo 保存下來。之後從同一個 repo 開新 session 接續。
+
+新版引擎發布後，下次用 `python3 sw.py status` 開場時，`sw.py` 會裝上最新版，接著自動升級並保存（[設計第 7 節](docs/design.md#7-版本)）。也可以手動執行 `python3 sw.py upgrade` 和 `python3 sw.py save`。
 
 ## 安裝
 
@@ -29,6 +38,8 @@ pip install "git+https://github.com/tsunderink/seasoningway@v0.4.0"
 ```
 
 ## 指令
+
+在資料 repo 裡把 `seasoningway` 換成 `python3 sw.py`，效果相同。
 
 | 指令 | 做什麼 |
 |---|---|
