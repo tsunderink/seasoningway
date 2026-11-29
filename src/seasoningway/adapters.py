@@ -15,22 +15,24 @@ from .guides import TOPICS, guide
 from .project import OLDEST, TEMPLATES, cmd_migrate, template_files
 
 GENERATED = "由 seasoningway 產生，不要手改"
-HOOK_FILES = {"claude": ".claude/settings.json", "codex": ".codex/hooks.json"}
+CLAUDE_SETTINGS = ".claude/settings.json"
+# 不再產生，但仍屬轉接檔路徑，讓 upgrade 刪掉舊版產生的檔案。
+RETIRED_FILES = (".codex/hooks.json",)
 GIT_EVENTS = ("pre-commit", "pre-push")
 AGENTS = {
     "spot-scout": (
         "蒐集一個地區的候選景點和餐廳，每個地點寫成一份地點檔。",
-        "WebSearch, WebFetch, Read, Grep, Glob, Write, Edit",
+        "WebSearch, WebFetch, Read, Grep, Glob",
         "scout",
         "依主 session 指定的地區，照下方「蒐集一個地區」和「回報」執行。"
-        "有 hook 時，依回饋修正寫入問題。",
+        "你不寫檔：地點檔的內容放在回報裡，由主 session 寫入。",
     ),
     "fact-checker": (
         "重查筆記和資料檔裡過期或待確認的事實，更新內容和查詢日期。",
-        "WebSearch, WebFetch, Read, Grep, Glob, Edit",
+        "WebSearch, WebFetch, Read, Grep, Glob",
         "recheck",
         "依主 session 指定的範圍，照下方「重查做法」「分工」「回報」執行。"
-        "有 hook 時，依回饋修正寫入問題。",
+        "你不寫檔：修改放在回報裡，由主 session 寫入。",
     ),
     "page-checker": (
         "在手機、平板和桌面尺寸操作產生的網頁，截圖並回報。",
@@ -43,31 +45,15 @@ AGENTS = {
 SKILL_DIRS = (".agents/skills", ".claude/skills")
 ADAPTER_DIRS = (".claude/agents", ".codex/agents", ".githooks", *SKILL_DIRS)
 LAUNCHER = "sw.py"
-ADAPTER_FILES = ("AGENTS.md", "CLAUDE.md", LAUNCHER, ".github/workflows/check.yml", *HOOK_FILES.values())
+ADAPTER_FILES = ("AGENTS.md", "CLAUDE.md", LAUNCHER, ".github/workflows/check.yml", CLAUDE_SETTINGS, *RETIRED_FILES)
 ENGINE_LINE = re.compile(
     r"""(?m)^([ \t]*(?:engine|"engine"|'engine')[ \t]*=[ \t]*)(?:"(?:\\.|[^"\\\n])*"|'[^'\n]*')(?=[ \t]*(?:#|$))"""
 )
 
 
-def hook_settings(tool: str) -> dict:
-    matcher = "Write|Edit|MultiEdit|NotebookEdit" if tool == "claude" else "apply_patch"
-    hooks = {}
-    for name, event, pattern, timeout in (
-        ("SessionStart", "session-start", "startup|resume|clear|compact", 120),
-        ("PreToolUse", "pre-edit", matcher, 30),
-        ("PostToolUse", "post-edit", matcher, 120),
-        ("Stop", "stop", None, 60),
-    ):
-        command = {"type": "command", "command": f"seasoningway hook {tool} {event}", "timeout": timeout}
-        entry = {"hooks": [command]}
-        if pattern and (tool == "codex" or event != "session-start"):
-            entry["matcher"] = pattern
-        if tool == "claude" and event == "session-start":
-            command["statusMessage"] = GENERATED
-        hooks[name] = [entry]
-    if tool == "codex":
-        return {"description": GENERATED, "hooks": hooks}
-    return {"permissions": {
+def claude_settings() -> dict:
+    # JSON 沒有註解，產生標記放在 Claude 不認得但會略過的 $comment。
+    return {"$comment": GENERATED, "permissions": {
         "allow": ["Bash(python3 sw.py:*)", "Bash(py sw.py:*)"],
         "deny": [
             "mcp__claude-in-chrome__*",
@@ -76,7 +62,7 @@ def hook_settings(tool: str) -> dict:
             "mcp__remote-devices__Claude_Browser*",
             "mcp__remote-devices__computer*",
         ],
-    }, "hooks": hooks}
+    }}
 
 
 def template(resource: str, **values: str) -> str:
@@ -93,8 +79,7 @@ def adapter_files(engine: str) -> dict[str, str]:
         LAUNCHER: template(LAUNCHER),
         ".github/workflows/check.yml": template("check.yml", engine=engine),
     }
-    for tool, path in HOOK_FILES.items():
-        result[path] = json.dumps(hook_settings(tool), ensure_ascii=False, indent=2) + "\n"
+    result[CLAUDE_SETTINGS] = json.dumps(claude_settings(), ensure_ascii=False, indent=2) + "\n"
     for event in GIT_EVENTS:
         result[f".githooks/{event}"] = template("git-hook.sh", event=event)
     for name, description in TOPICS.items():

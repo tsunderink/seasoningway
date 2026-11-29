@@ -136,23 +136,6 @@ def linked_notes(root: Path, texts: dict[Path, str]) -> set[Path]:
     return linked
 
 
-def file_problems(root: Path, path: Path) -> list[str]:
-    """改了一個檔之後馬上能查的 ✗（供 post-edit 使用）：研究引用沒日期、壞連結；
-    紀錄檔的格式和 x-ref（指到的地點、類別、筆記要存在）。"""
-    rel = path.relative_to(root).as_posix()
-    if not path.is_file():
-        return []
-    name = record_kind(rel)
-    if name:
-        text = path.read_text(encoding="utf-8")
-        return record_problems(rel, text) or ref_problems(root, rel, name, json.loads(text))
-    if path.suffix != ".md":
-        return []
-    parts = rel.split("/")
-    research = rel.startswith(f"{TRIPS}/") and len(parts) > 3 and parts[2] == "research"
-    return (research_problems(root, path) if research else []) + link_problems(root, path)
-
-
 def note_warnings(rel: str, text: str, linked: set[Path], path: Path) -> list[str]:
     """一份 Markdown 的字數預算；研究筆記另查同段重複引用和有沒有被連到。"""
     warnings = []

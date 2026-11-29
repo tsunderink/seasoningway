@@ -95,11 +95,16 @@ class AdapterTest(DataRepoTest):
                 self.assertIn(f"description: {description}\n", skill)
                 self.assertIn(f"`python3 sw.py guide {name}`", skill)
         claude_settings = json.loads((self.root / ".claude/settings.json").read_text(encoding="utf-8"))
+        self.assertEqual(set(claude_settings), {"$comment", "permissions"})  # 不再產生 hooks
         self.assertEqual(claude_settings["permissions"]["allow"], ["Bash(python3 sw.py:*)", "Bash(py sw.py:*)"])
+        self.assertFalse((self.root / ".codex/hooks.json").exists())
         for agent, topic in (("spot-scout", "scout"), ("fact-checker", "recheck")):
             claude = (self.root / f".claude/agents/{agent}.md").read_text(encoding="utf-8")
             codex = tomllib.loads((self.root / f".codex/agents/{agent}.toml").read_text(encoding="utf-8"))
-            self.assertNotIn("tools: Bash", claude)
+            tools = next(line for line in claude.splitlines() if line.startswith("tools: "))
+            self.assertEqual(tools, "tools: WebSearch, WebFetch, Read, Grep, Glob")  # 不帶 shell，也不寫檔
+            self.assertIn("你不寫檔", codex["developer_instructions"])
+            self.assertNotIn("hook", guide(topic))
             self.assertFalse(codex["features"]["shell_tool"])
             self.assertIn(guide(topic).rstrip(), claude)
             self.assertIn(guide(topic).rstrip(), codex["developer_instructions"])
@@ -257,72 +262,53 @@ class AdapterTest(DataRepoTest):
         self.assertFalse((nested / "seasoningway.toml").exists())
 
 
-class AgentHooksTest(DataRepoTest):
+class LegacyAgentHooksTest(DataRepoTest):
+    """0.5.0 以前產生的 Claude、Codex hooks 還會呼叫 hook claude|codex，到 0.6.0 都不能擋住 agent。"""
+
+    LEGACY_SETTINGS = {"permissions": {"allow": ["Bash(seasoningway:*)"]}, "hooks": {
+        "SessionStart": [{"hooks": [{"type": "command", "command": "seasoningway hook claude session-start",
+                                     "statusMessage": GENERATED}]}],
+    }}
+
     def setUp(self):
         super().setUp()
         self.initialize()
         self.payload = {"cwd": str(self.root)}
 
-    def test_generated_agent_hooks_run_using_cwd_from_payload(self):
-        for tool, name in (("claude", ".claude/settings.json"), ("codex", ".codex/hooks.json")):
-            with self.subTest(tool=tool):
-                hooks = json.loads((self.root / name).read_text(encoding="utf-8"))["hooks"]
-                self.assertEqual(set(hooks), {"SessionStart", "PreToolUse", "PostToolUse", "Stop"})
-                def dispatch(event, payload):
-                    command = hooks[event][0]["hooks"][0]["command"]
-                    return self.hook(tool, "", {**self.payload, **payload}, command=command)
+    def test_session_start_still_runs_status(self):
+        claude = self.ok(self.hook("claude", "session-start", self.payload))
+        self.assertIn("[旅程 repo]", claude)
+        codex = json.loads(self.ok(self.hook("codex", "session-start", self.payload)))
+        self.assertIn("[旅程 repo]", codex["hookSpecificOutput"]["additionalContext"])
 
-                started = self.ok(dispatch("SessionStart", {}))
-                if tool == "codex":
-                    started = json.loads(started)["hookSpecificOutput"]["additionalContext"]
-                self.assertIn("[旅程 repo]", started)
-                pre = {"tool_name": "Write", "tool_input": {"file_path": "profile/notes.md", "content": SYNTHETIC_PII}}
-                if tool == "codex":
-                    pre = {"tool_name": "apply_patch", "tool_input": {"command":
-                           f"*** Begin Patch\n*** Add File: profile/notes.md\n+{SYNTHETIC_PII}\n*** End Patch"}}
-                denial = json.loads(self.ok(dispatch("PreToolUse", pre)))["hookSpecificOutput"]
-                self.assertEqual(denial["permissionDecision"], "deny")
-                self.assertIn("護照號碼", denial["permissionDecisionReason"])
-                self.assertNotIn(SYNTHETIC_PII, denial["permissionDecisionReason"])
+    def test_other_events_do_nothing_and_succeed(self):
+        self.write("profile/notes.md", "還沒保存\n")  # 舊的 stop hook 會擋，現在不擋
+        edit = {**self.payload, "tool_name": "Write", "tool_input": {"file_path": "out/index.md", "content": SYNTHETIC_PII}}
+        for event in ("pre-edit", "post-edit", "stop"):
+            with self.subTest(event=event):
+                claude = self.hook("claude", event, edit)
+                self.assertEqual((self.ok(claude), claude.stderr), ("", ""))
+                self.assertEqual(json.loads(self.ok(self.hook("codex", event, edit))), {})
+        executable = shutil.which("seasoningway", path=self.env["PATH"])
+        for tool in ("claude", "codex"):
+            for event in ("session-start", "pre-edit"):
+                self.ok(self.process([executable, "hook", tool, event], input="不是 JSON", cwd=self.root))
 
-                note = "trips/2099-01-example-city/research/test.md"
-                self.write(note, "[來源](https://example.invalid/test)\n")
-                post = {"tool_name": "Write", "tool_input": {"file_path": str(self.root / note)}}
-                if tool == "codex":
-                    post = {"tool_name": "apply_patch", "tool_input": {"command": f"*** Add File: {note}\n+x"}}
-                result = dispatch("PostToolUse", post)
-                reason = json.loads(self.ok(result))["reason"] if tool == "codex" else result.stderr
-                self.assertIn("查詢於", reason)
+    def test_upgrade_removes_generated_agent_hooks(self):
+        self.ok(self.cli("save"))
+        self.write(".claude/settings.json", json.dumps(self.LEGACY_SETTINGS, ensure_ascii=False, indent=2) + "\n")
+        self.write(".codex/hooks.json", json.dumps({"description": GENERATED, "hooks": {}}, ensure_ascii=False) + "\n")
+        self.ok(self.git("add", "--all"))
+        self.ok(self.git("-c", "core.hooksPath=.git/hooks", "commit", "-m", "虛構的舊版 hooks"))
+        result = self.cli("check")
+        self.assertIn(".claude/settings.json 被改過", result.stdout + result.stderr)
 
-                result = dispatch("Stop", {})
-                reason = json.loads(self.ok(result))["reason"] if tool == "codex" else result.stderr
-                self.assertIn("未保存", reason)
-                self.ok(dispatch("Stop", {"stop_hook_active": True}))
-
-    def test_pre_edit_denies_agent_writing_in_wrong_area_and_new_schema_errors(self):
-        def claude(path, content, agent):
-            payload = {**self.payload, "agent_type": agent, "tool_name": "Write",
-                       "tool_input": {"file_path": path, "content": content}}
-            result = self.ok(self.hook("claude", "pre-edit", payload))
-            return json.loads(result)["hookSpecificOutput"]["permissionDecisionReason"] if result else ""
-
-        self.assertIn("spot-scout", claude("profile/preferences.md", "偏好", "spot-scout"))
-        self.assertIn("紀錄格式", claude("trips/2099-01-example-city/places/test.json", "{}", "spot-scout"))
-        self.assertEqual(claude("trips/2099-01-example-city/research/test.md", "研究", "fact-checker"), "")
-        self.assertIn("page-checker", claude("profile/notes.md", "文字", "page-checker"))
-        self.assertEqual(claude(str(self.root.parent / "screenshot.png"), "圖", "page-checker"), "")
-        self.assertIn("產物", claude("out/index.md", "產物", ""))
-
-    def test_codex_pre_edit_blocks_adapter_moves_deletes_and_invalid_add(self):
-        def reason(patch):
-            payload = {**self.payload, "tool_input": {"command": f"*** Begin Patch\n{patch}\n*** End Patch"}}
-            return json.loads(self.ok(self.hook("codex", "pre-edit", payload)))["hookSpecificOutput"]["permissionDecisionReason"]
-
-        self.assertIn("轉接檔", reason("*** Delete File: AGENTS.md"))
-        self.assertIn("轉接檔", reason("*** Update File: CLAUDE.md\n*** Move to: profile/notes.md"))
-        self.assertIn("轉接檔", reason("*** Update File: profile/notes.md\n*** Move to: .codex/hooks.json"))
-        self.assertIn("產物", reason("*** Delete File: out/index.md"))
-        self.assertIn("紀錄格式", reason("*** Add File: trips/2099-01-example-city/budget.json\n+{}"))
+        self.assertIn("已刪除舊轉接檔：.codex/hooks.json", self.ok(self.cli("upgrade")))
+        self.assertFalse((self.root / ".codex/hooks.json").exists())
+        self.assertNotIn("hooks", json.loads((self.root / ".claude/settings.json").read_text(encoding="utf-8")))
+        self.ok(self.cli("save"))
+        self.assertNotIn(".codex/hooks.json", self.ok(self.git("ls-files")))
+        self.assertEqual(self.ok(self.git("status", "--porcelain")), "")
 
 
 class GitHooksTest(DataRepoTest):

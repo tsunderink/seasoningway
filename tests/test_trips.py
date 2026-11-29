@@ -521,11 +521,11 @@ class RepoTest(unittest.TestCase):
         self.assertNotIn("transport.md:2", joined)
         self.assertRegex(joined, r"bookings\.json:\d+：疑似手機號碼")
 
-    def test_file_problems_checks_nested_research_notes(self):
+    def test_check_covers_nested_research_notes(self):
         note = self.trip.path / "research" / "a" / "b" / "c.md"
         note.parent.mkdir(parents=True)
         note.write_text("- 票價（[官網](https://example.com)）\n", encoding="utf-8")
-        self.assertIn("c.md:1", "\n".join(checks.file_problems(self.root, note)))
+        self.assertIn("c.md:1", "\n".join(checks.run_check(self.root, TODAY)[0]))
 
     def test_pii_scan_skips_out(self):
         (self.root / "out").mkdir()
@@ -644,7 +644,6 @@ class RepoTest(unittest.TestCase):
                           encoding="utf-8")
         problems, warnings = checks.run_check(self.root, TODAY)
         self.assertIn("hotel.md:2：「查詢於 2026-02-30」不是存在的日期", "\n".join(problems))
-        self.assertEqual(checks.file_problems(self.root, note), [p for p in problems if "hotel.md" in p])
 
     def test_list_keeps_going_past_a_broken_trip(self):
         readme = self.trip.path / "README.md"

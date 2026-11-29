@@ -7,7 +7,7 @@
 
 ## 工作流程
 
-執行 `python3 sw.py guide <主題>` 讀完整做法。讀大量公開網頁時依流程交給有對應角色的 subagent，主 session 整合與保存。
+執行 `python3 sw.py guide <主題>` 讀完整做法。讀大量公開網頁時依流程交給有對應角色的 subagent；subagent 不寫檔，成果放在回報裡，由主 session 寫入、檢查與保存。
 
 {{topics}}
 
