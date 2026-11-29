@@ -18,6 +18,11 @@ from test_cli import run
 
 DEMO = Path(__file__).parent / "fixtures/demo"
 SYNTHETIC_PII = "護照號碼" + " AB" + "0" * 8
+# 0.5.0 以前產生的 .claude/settings.json（虛構）
+LEGACY_SETTINGS = {"permissions": {"allow": ["Bash(seasoningway:*)"]}, "hooks": {
+    "SessionStart": [{"hooks": [{"type": "command", "command": "seasoningway hook claude session-start",
+                             "statusMessage": GENERATED}]}],
+}}
 
 
 class DataRepoTest(unittest.TestCase):
@@ -57,12 +62,6 @@ class DataRepoTest(unittest.TestCase):
         config = self.root / "seasoningway.toml"
         config.write_text(config.read_text(encoding="utf-8").replace('# mode = "main"', 'mode = "local"'),
                           encoding="utf-8")
-
-    def hook(self, tool, event, payload, command=None):
-        args = command.split() if command else ("seasoningway", "hook", tool, event)
-        executable = shutil.which(args[0], path=self.env["PATH"])
-        self.assertIsNotNone(executable)
-        return self.process([executable, *args[1:]], input=json.dumps(payload, ensure_ascii=False), cwd=self.root.parent)
 
 
 class AdapterTest(DataRepoTest):
@@ -152,6 +151,24 @@ class AdapterTest(DataRepoTest):
         self.assertIn("$schema", json.loads((self.root / rel).read_text(encoding="utf-8")))
         self.assertEqual(custom.read_text(encoding="utf-8"), "# 自訂偏好\n")
         self.ok(self.cli("check"))
+
+    def test_upgrade_removes_generated_agent_hooks(self):
+        """0.5.0 以前產生的 Claude、Codex hooks：upgrade 刪掉，0.4.x 的資料 repo 直接升到新版也一樣。"""
+        self.initialize()
+        self.ok(self.cli("save"))
+        self.write(".claude/settings.json", json.dumps(LEGACY_SETTINGS, ensure_ascii=False, indent=2) + "\n")
+        self.write(".codex/hooks.json", json.dumps({"description": GENERATED, "hooks": {}}, ensure_ascii=False) + "\n")
+        self.ok(self.git("add", "--all"))
+        self.ok(self.git("-c", "core.hooksPath=.git/hooks", "commit", "-m", "虛構的舊版 hooks"))
+        result = self.cli("check")
+        self.assertIn(".claude/settings.json 被改過", result.stdout + result.stderr)
+
+        self.assertIn("已刪除舊轉接檔：.codex/hooks.json", self.ok(self.cli("upgrade")))
+        self.assertFalse((self.root / ".codex/hooks.json").exists())
+        self.assertNotIn("hooks", json.loads((self.root / ".claude/settings.json").read_text(encoding="utf-8")))
+        self.ok(self.cli("save"))
+        self.assertNotIn(".codex/hooks.json", self.ok(self.git("ls-files")))
+        self.assertEqual(self.ok(self.git("status", "--porcelain")), "")
 
     def test_upgrade_removes_obsolete_generated_skills_and_save_records_deletions(self):
         self.initialize()
@@ -297,59 +314,19 @@ class AdapterTest(DataRepoTest):
         self.assertIn("engine/pyproject.toml", result.stdout + result.stderr)
 
 
-class LegacyAgentHooksTest(DataRepoTest):
-    """0.5.0 以前產生的 Claude、Codex hooks 還會呼叫 hook claude|codex，到 0.7.0 都不能擋住 agent。"""
-
-    LEGACY_SETTINGS = {"permissions": {"allow": ["Bash(seasoningway:*)"]}, "hooks": {
-        "SessionStart": [{"hooks": [{"type": "command", "command": "seasoningway hook claude session-start",
-                                     "statusMessage": GENERATED}]}],
-    }}
-
-    def setUp(self):
-        super().setUp()
-        self.initialize()
-        self.payload = {"cwd": str(self.root)}
-
-    def test_session_start_still_runs_status(self):
-        claude = self.ok(self.hook("claude", "session-start", self.payload))
-        self.assertIn("[旅程 repo]", claude)
-        codex = json.loads(self.ok(self.hook("codex", "session-start", self.payload)))
-        self.assertIn("[旅程 repo]", codex["hookSpecificOutput"]["additionalContext"])
-
-    def test_other_events_do_nothing_and_succeed(self):
-        self.write("profile/notes.md", "還沒保存\n")  # 舊的 stop hook 會擋，現在不擋
-        edit = {**self.payload, "tool_name": "Write", "tool_input": {"file_path": "out/index.md", "content": SYNTHETIC_PII}}
-        for event in ("pre-edit", "post-edit", "stop"):
-            with self.subTest(event=event):
-                claude = self.hook("claude", event, edit)
-                self.assertEqual((self.ok(claude), claude.stderr), ("", ""))
-                self.assertEqual(json.loads(self.ok(self.hook("codex", event, edit))), {})
-        executable = shutil.which("seasoningway", path=self.env["PATH"])
-        for tool in ("claude", "codex"):
-            for event in ("session-start", "pre-edit"):
-                self.ok(self.process([executable, "hook", tool, event], input="不是 JSON", cwd=self.root))
-
-    def test_upgrade_removes_generated_agent_hooks(self):
-        self.ok(self.cli("save"))
-        self.write(".claude/settings.json", json.dumps(self.LEGACY_SETTINGS, ensure_ascii=False, indent=2) + "\n")
-        self.write(".codex/hooks.json", json.dumps({"description": GENERATED, "hooks": {}}, ensure_ascii=False) + "\n")
-        self.ok(self.git("add", "--all"))
-        self.ok(self.git("-c", "core.hooksPath=.git/hooks", "commit", "-m", "虛構的舊版 hooks"))
-        result = self.cli("check")
-        self.assertIn(".claude/settings.json 被改過", result.stdout + result.stderr)
-
-        self.assertIn("已刪除舊轉接檔：.codex/hooks.json", self.ok(self.cli("upgrade")))
-        self.assertFalse((self.root / ".codex/hooks.json").exists())
-        self.assertNotIn("hooks", json.loads((self.root / ".claude/settings.json").read_text(encoding="utf-8")))
-        self.ok(self.cli("save"))
-        self.assertNotIn(".codex/hooks.json", self.ok(self.git("ls-files")))
-        self.assertEqual(self.ok(self.git("status", "--porcelain")), "")
-
-
 class GitHooksTest(DataRepoTest):
     def setUp(self):
         super().setUp()
         self.initialize()
+
+    def test_only_git_hooks_remain(self):
+        """0.7.0 移除 hook claude|codex（design.md 第 3 節）：舊 hooks 呼叫時參數解析失敗。"""
+        for tool in ("claude", "codex"):
+            with self.subTest(tool=tool):
+                self.assertEqual(self.cli("hook", tool, "session-start").returncode, 2)
+        result = self.cli("hook", "git", "session-start")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("hook git 支援的事件：pre-commit、pre-push", result.stdout + result.stderr)
 
     def test_pre_commit_checks_staged_snapshot(self):
         self.write("profile/notes.md", SYNTHETIC_PII + "\n")

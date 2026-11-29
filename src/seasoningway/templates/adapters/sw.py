@@ -48,14 +48,26 @@ def pinned() -> str | None:
 
 
 def latest() -> str | None:
-    """最新正式版：從 releases/latest 轉址後的網址取標籤。離線或被擋時回傳 None。"""
-    from urllib.request import Request, urlopen
+    """最新正式版：Release 檔案 releases/latest/download/ 第一次轉址的網址帶標籤。離線或被擋時回傳 None。
+    不查 releases/latest 頁面：雲端 session 的代理可能擋頁面、放行 Release 檔案。"""
+    from urllib.error import HTTPError
+    from urllib.request import HTTPRedirectHandler, Request, build_opener
+
+    class KeepRedirect(HTTPRedirectHandler):
+        def redirect_request(self, *args, **kwargs):
+            return None  # 不跟著轉址：之後的下載網址不帶標籤
+
     try:
-        with urlopen(Request(f"{REPO}/releases/latest", method="HEAD"), timeout=10) as response:
-            tag = response.geturl().rstrip("/").rsplit("/", 1)[-1]
+        with build_opener(KeepRedirect).open(Request(f"{REPO}/releases/latest/download/seasoningway.zip",
+                                                     method="HEAD"), timeout=10):
+            return None
+    except HTTPError as error:
+        location = error.headers.get("Location") or ""
+        error.close()
     except (OSError, ValueError):
         return None
-    return tag[1:] if tag.startswith("v") and version_key(tag[1:]) else None
+    found = re.search(r"/releases/download/v(\d+\.\d+\.\d+)/", location)
+    return found[1] if found else None
 
 
 def release(version: str) -> str:
@@ -76,8 +88,11 @@ def wanted(command: str | None) -> str | None:
     version = pinned()
     if version is None:
         return None
-    if command == "status" and (newest := latest()) and version_key(newest) > version_key(version):
-        version = newest  # 由 status 自動升級資料 repo
+    if command == "status":
+        if (newest := latest()) is None:
+            print("sw.py：查不到最新正式版，這次沒有檢查引擎升級", file=sys.stderr)
+        elif version_key(newest) > version_key(version):
+            version = newest  # 由 status 自動升級資料 repo
     return release(version)
 
 
