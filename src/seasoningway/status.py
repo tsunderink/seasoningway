@@ -46,7 +46,7 @@ BRIEF_CHARS = 70
 
 
 def brief(line: str, limit: int = BRIEF_CHARS) -> str:
-    """SessionStart hook 每次開 session、壓縮對話都會印 list，所以每項只留開頭，省 context。"""
+    """每個 session 開場的 status 都會印 list，所以每項只留開頭，省 context。"""
     text = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", line.strip().removeprefix("- "))
     return text if len(text) <= limit else text[: limit - 1] + "…"
 

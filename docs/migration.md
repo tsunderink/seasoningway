@@ -96,10 +96,12 @@
 
 - [x] 小修正，版本升到 `0.5.1`：旅程硬條件只用使用者說過的、`save` 先檢查 Git 作者、`core.hooksPath` 一樣就不寫、被沙箱擋下時請使用者核准、git hooks 先試 `.venv` 的 Python、`.venv/` 沒有 pip 時補上或重建、不能指定 subagent 角色時的派法；「0.6.0 移除」改成「0.7.0 移除」。
 - [x] 建立資料 repo 不用全域安裝，版本升到 `0.6.0`：Release 附 `sw.py`、`sw.py` 沒有設定檔時取最新正式版、舊資料 repo 升級不被未追蹤的 `sw.py` 和 `.venv/` 擋住、引擎訊息改成 `python3 sw.py`、README 精簡成三步；結論併入 design.md、刪掉計劃檔。
-- [x] 發布 `0.6.0` 後實測（使用者做，2026-11-29）：只測 Claude Code 本機，從空目錄照 README 三步建立資料 repo、新 session 說「繼續規劃」都照預期；Codex 和雲端不測（使用者決定）。使用者的 0.4.x 資料 repo 還沒升級，見第 9 階段。
+- [x] 發布 `0.6.0` 後實測（使用者做，2026-11-29）：只測 Claude Code 本機，從空目錄照 README 三步建立資料 repo、新 session 說「繼續規劃」都照預期；Codex 和雲端不測（使用者決定）。使用者的 0.4.x 資料 repo 在 Claude Code 雲端照三步升級：`sw.py` 查不到最新版、照舊裝 0.4.1，agent 用 `SEASONINGWAY_INSTALL` 指定 0.6.0 才升級，修正見第 9 階段。
 
 ## 第 9 階段：`0.7.0`
 
 時機和理由見 [design.md 第 3 節](design.md#3-指令) `hook git <事件>` 那一列。
 
-- [ ] 移除 `hook claude|codex` 的相容處理：`hooks.LEGACY_EVENTS`、`legacy_agent_hook`、`cli.configure_hook` 的 `claude`、`codex` 選項和 `tests/test_adapters.py` 的 `LegacyAgentHooksTest`，改 design.md 第 3 節 `hook` 那一列。
+- [x] 移除 `hook claude|codex` 的相容處理：`hooks.LEGACY_EVENTS`、`legacy_agent_hook`、`cli.configure_hook` 的 `claude`、`codex` 選項和 `tests/test_adapters.py` 的 `LegacyAgentHooksTest`（`upgrade` 刪掉舊 hooks 的測試移到 `AdapterTest`），改 design.md 第 3 節 `hook` 那一列。
+- [x] `sw.py` 從 Release 檔案的轉址查最新版，`status` 查不到時說明（0.6.0 雲端升級時發現，做法見 design.md 第 6 節 `sw.py` 那一列）；版本升到 `0.7.0`。
+- [ ] 使用者把 0.6.0 的資料 repo 升級一次（使用者或其授權的 session 做）：裡面的 `sw.py` 是舊查法，在雲端不會自己升級。雲端 session 執行 `SEASONINGWAY_INSTALL=https://github.com/tsunderink/seasoningway/releases/download/v0.7.0/seasoningway.zip python3 sw.py status`，或在本機執行 `python3 sw.py status`；之後 `sw.py` 換成新版。

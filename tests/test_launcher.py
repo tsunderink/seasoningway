@@ -1,5 +1,6 @@
 """資料 repo 的啟動器 sw.py：版本選擇、安裝、參數與結束代碼的傳遞。"""
 import contextlib
+import http.server
 import importlib.util
 import io
 import os
@@ -7,6 +8,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
 import zipfile
 from pathlib import Path
@@ -65,8 +67,12 @@ class LauncherUnitTest(unittest.TestCase):
     def test_status_takes_the_newer_of_latest_release_and_engine(self):
         for latest, expected in (("0.6.1", "0.6.1"), ("0.4.9", "0.5.0"), (None, "0.5.0")):
             with self.subTest(latest=latest), mock.patch.object(self.sw, "latest", return_value=latest) as lookup:
-                self.assertEqual(self.sw.wanted("status"), RELEASE.format(expected))
+                err = io.StringIO()
+                with contextlib.redirect_stderr(err):
+                    self.assertEqual(self.sw.wanted("status"), RELEASE.format(expected))
                 lookup.assert_called_once()
+                # 查不到時要說：不然 agent 不知道沒升級（2026-11-29 雲端實測）
+                self.assertEqual("查不到最新正式版" in err.getvalue(), latest is None)
 
     def test_other_commands_use_engine_without_network(self):
         with mock.patch.object(self.sw, "latest", side_effect=AssertionError("不該連網")):
@@ -75,17 +81,40 @@ class LauncherUnitTest(unittest.TestCase):
             os.environ[INSTALL_ENV] = "/tmp/example.zip"
             self.assertEqual(self.sw.wanted("status"), "/tmp/example.zip")
 
-    def test_latest_reads_tag_from_redirect_and_tolerates_offline(self):
-        response = mock.MagicMock()
-        response.__enter__.return_value.geturl.return_value = \
-            "https://github.com/tsunderink/seasoningway/releases/tag/v0.7.2"
-        with mock.patch("urllib.request.urlopen", return_value=response):
+    def test_latest_reads_tag_from_first_redirect_and_tolerates_offline(self):
+        """只問 Release 檔案的第一次轉址，不查 releases/latest 頁面（雲端代理會擋）。"""
+        requests = []
+        replies = {}
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                requests.append((self.command, self.path))
+                status, location = replies.get(self.path, (403, None))
+                self.send_response(status)
+                if location:
+                    self.send_header("Location", location)
+                self.end_headers()
+
+            def log_message(self, *args):
+                pass
+
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        base = f"http://127.0.0.1:{server.server_port}/owner/repo"
+        asset = "/owner/repo/releases/latest/download/seasoningway.zip"
+        os.environ["no_proxy"] = "*"
+        with mock.patch.object(self.sw, "REPO", base):
+            replies[asset] = (302, f"{base}/releases/download/v0.7.2/seasoningway.zip")
             self.assertEqual(self.sw.latest(), "0.7.2")
-        response.__enter__.return_value.geturl.return_value = "https://github.com/tsunderink/seasoningway/releases"
-        with mock.patch("urllib.request.urlopen", return_value=response):
-            self.assertIsNone(self.sw.latest())
-        with mock.patch("urllib.request.urlopen", side_effect=OSError("offline")):
-            self.assertIsNone(self.sw.latest())
+            self.assertEqual(requests, [("GET", asset)])  # 不跟著轉址
+            for reply in ((302, f"{base}/releases"), (200, None), (403, None)):
+                with self.subTest(reply=reply):
+                    replies[asset] = reply
+                    self.assertIsNone(self.sw.latest())
+        with mock.patch.object(self.sw, "REPO", "http://127.0.0.1:1/owner/repo"):
+            self.assertIsNone(self.sw.latest())  # 連不上
 
     def test_unreadable_engine_falls_back_to_installed_engine_or_explains(self):
         (self.root / "seasoningway.toml").write_text("engine = 5\n", encoding="utf-8")
