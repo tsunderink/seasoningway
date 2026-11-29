@@ -58,12 +58,6 @@ class DataRepoTest(unittest.TestCase):
         config.write_text(config.read_text(encoding="utf-8").replace('# mode = "main"', 'mode = "local"'),
                           encoding="utf-8")
 
-    def hook(self, tool, event, payload, command=None):
-        args = command.split() if command else ("seasoningway", "hook", tool, event)
-        executable = shutil.which(args[0], path=self.env["PATH"])
-        self.assertIsNotNone(executable)
-        return self.process([executable, *args[1:]], input=json.dumps(payload, ensure_ascii=False), cwd=self.root.parent)
-
 
 class AdapterTest(DataRepoTest):
     def test_all_guides_work_outside_data_repo(self):
@@ -188,6 +182,28 @@ class AdapterTest(DataRepoTest):
         self.assertEqual(set(deleted.splitlines()), set(obsolete))
         self.assertEqual(self.ok(self.git("status", "--porcelain")), "")
 
+    def test_upgrade_removes_generated_agent_hooks(self):
+        """0.5.0 以前產生的 Claude、Codex hooks 由 upgrade 移除。"""
+        self.initialize()
+        self.ok(self.cli("save"))
+        legacy = {"permissions": {"allow": ["Bash(seasoningway:*)"]}, "hooks": {
+            "SessionStart": [{"hooks": [{"type": "command", "command": "seasoningway hook claude session-start",
+                                         "statusMessage": GENERATED}]}],
+        }}
+        self.write(".claude/settings.json", json.dumps(legacy, ensure_ascii=False, indent=2) + "\n")
+        self.write(".codex/hooks.json", json.dumps({"description": GENERATED, "hooks": {}}, ensure_ascii=False) + "\n")
+        self.ok(self.git("add", "--all"))
+        self.ok(self.git("-c", "core.hooksPath=.git/hooks", "commit", "-m", "虛構的舊版 hooks"))
+        result = self.cli("check")
+        self.assertIn(".claude/settings.json 被改過", result.stdout + result.stderr)
+
+        self.assertIn("已刪除舊轉接檔：.codex/hooks.json", self.ok(self.cli("upgrade")))
+        self.assertFalse((self.root / ".codex/hooks.json").exists())
+        self.assertNotIn("hooks", json.loads((self.root / ".claude/settings.json").read_text(encoding="utf-8")))
+        self.ok(self.cli("save"))
+        self.assertNotIn(".codex/hooks.json", self.ok(self.git("ls-files")))
+        self.assertEqual(self.ok(self.git("status", "--porcelain")), "")
+
     def test_init_and_upgrade_add_missing_ignore_rules(self):
         self.ok(self.git("init", "--initial-branch=main"))
         self.write(".gitignore", "/notes/\n/out/")
@@ -295,55 +311,6 @@ class AdapterTest(DataRepoTest):
         self.assertIn("engine/pyproject.toml", result.stdout + result.stderr)
 
 
-class LegacyAgentHooksTest(DataRepoTest):
-    """0.5.0 以前產生的 Claude、Codex hooks 還會呼叫 hook claude|codex，到 0.6.0 都不能擋住 agent。"""
-
-    LEGACY_SETTINGS = {"permissions": {"allow": ["Bash(seasoningway:*)"]}, "hooks": {
-        "SessionStart": [{"hooks": [{"type": "command", "command": "seasoningway hook claude session-start",
-                                     "statusMessage": GENERATED}]}],
-    }}
-
-    def setUp(self):
-        super().setUp()
-        self.initialize()
-        self.payload = {"cwd": str(self.root)}
-
-    def test_session_start_still_runs_status(self):
-        claude = self.ok(self.hook("claude", "session-start", self.payload))
-        self.assertIn("[旅程 repo]", claude)
-        codex = json.loads(self.ok(self.hook("codex", "session-start", self.payload)))
-        self.assertIn("[旅程 repo]", codex["hookSpecificOutput"]["additionalContext"])
-
-    def test_other_events_do_nothing_and_succeed(self):
-        self.write("profile/notes.md", "還沒保存\n")  # 舊的 stop hook 會擋，現在不擋
-        edit = {**self.payload, "tool_name": "Write", "tool_input": {"file_path": "out/index.md", "content": SYNTHETIC_PII}}
-        for event in ("pre-edit", "post-edit", "stop"):
-            with self.subTest(event=event):
-                claude = self.hook("claude", event, edit)
-                self.assertEqual((self.ok(claude), claude.stderr), ("", ""))
-                self.assertEqual(json.loads(self.ok(self.hook("codex", event, edit))), {})
-        executable = shutil.which("seasoningway", path=self.env["PATH"])
-        for tool in ("claude", "codex"):
-            for event in ("session-start", "pre-edit"):
-                self.ok(self.process([executable, "hook", tool, event], input="不是 JSON", cwd=self.root))
-
-    def test_upgrade_removes_generated_agent_hooks(self):
-        self.ok(self.cli("save"))
-        self.write(".claude/settings.json", json.dumps(self.LEGACY_SETTINGS, ensure_ascii=False, indent=2) + "\n")
-        self.write(".codex/hooks.json", json.dumps({"description": GENERATED, "hooks": {}}, ensure_ascii=False) + "\n")
-        self.ok(self.git("add", "--all"))
-        self.ok(self.git("-c", "core.hooksPath=.git/hooks", "commit", "-m", "虛構的舊版 hooks"))
-        result = self.cli("check")
-        self.assertIn(".claude/settings.json 被改過", result.stdout + result.stderr)
-
-        self.assertIn("已刪除舊轉接檔：.codex/hooks.json", self.ok(self.cli("upgrade")))
-        self.assertFalse((self.root / ".codex/hooks.json").exists())
-        self.assertNotIn("hooks", json.loads((self.root / ".claude/settings.json").read_text(encoding="utf-8")))
-        self.ok(self.cli("save"))
-        self.assertNotIn(".codex/hooks.json", self.ok(self.git("ls-files")))
-        self.assertEqual(self.ok(self.git("status", "--porcelain")), "")
-
-
 class GitHooksTest(DataRepoTest):
     def setUp(self):
         super().setUp()
@@ -358,6 +325,17 @@ class GitHooksTest(DataRepoTest):
         self.assertIn("護照號碼", result.stdout + result.stderr)
         self.ok(self.git("add", "--all"))
         self.ok(self.git("commit", "-m", "初次保存"))
+
+    def test_hook_accepts_only_git_events(self):
+        """0.6.0 移除 hook claude|codex 的相容處理。"""
+        for args in (("claude", "session-start"), ("codex", "stop")):
+            with self.subTest(args=args):
+                result = self.cli("hook", *args)
+                self.assertEqual(result.returncode, 2)
+                self.assertIn("invalid choice", result.stderr)
+        result = self.cli("hook", "git", "commit-msg")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("hook git 支援的事件：pre-commit、pre-push", result.stdout + result.stderr)
 
     def test_hook_skips_python_that_cannot_run(self):
         """Windows 的 python3 可能是執行別名空殼（結束代碼 9009），hook 要改用下一個。"""

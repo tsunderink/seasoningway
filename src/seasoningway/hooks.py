@@ -1,10 +1,6 @@
-"""git hooks 的檢查，以及舊版 Claude Code、Codex hooks 的相容處理。"""
-import io
-import json
-import os
+"""git hooks 的檢查。"""
 import re
 import sys
-from contextlib import redirect_stdout
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -14,51 +10,8 @@ from .common import CONFIG, OUT, Problem
 from .config import find_root
 from .gitops import checked_git, git_repo_problem, run_git
 from .pii import added_pii, scan_text
-from .status import cmd_status
 
-# 0.5.0 起不再產生 Claude、Codex 的 hooks。還沒 upgrade 的資料 repo 仍會呼叫這些事件；
-# 參數解析失敗會以代碼 2 結束，Claude 會當成阻擋，所以保留到 0.6.0 再移除。
-LEGACY_EVENTS = ("session-start", "pre-edit", "post-edit", "stop")
 GIT_OID = re.compile(r"(?:[0-9a-f]{40}|[0-9a-f]{64})")
-
-
-def read_payload() -> dict:
-    try:
-        stream = sys.stdin
-        text = stream.buffer.read().decode("utf-8-sig") if hasattr(stream, "buffer") else stream.read()
-        payload = json.loads(text) if text.strip() else {}
-    except (OSError, UnicodeError, ValueError):
-        return {}
-    return payload if isinstance(payload, dict) else {}
-
-
-def legacy_agent_hook(args, root: Path | None, today) -> int:
-    """session-start 照舊執行 status，讓舊 repo 自動升級並拿掉 hooks；其他事件什麼都不做。"""
-    tool = args.tool
-    if args.event != "session-start":
-        if tool == "codex":
-            print("{}")
-        return 0
-    payload = read_payload()
-    try:
-        project = os.environ.get("CLAUDE_PROJECT_DIR") if tool == "claude" else None
-        cwd = Path(payload.get("cwd") or project or root or Path.cwd()).resolve()
-        root = root or find_root(Path(project) if project else cwd)
-        if root is None:
-            text = f"找不到 {CONFIG}，可用 seasoningway init 建立資料 repo。"
-        else:
-            output = io.StringIO()
-            with redirect_stdout(output):
-                cmd_status(args, root, today)
-            text = output.getvalue().rstrip()
-    except (Problem, OSError, UnicodeError, KeyError, TypeError, ValueError) as error:
-        text = f"seasoningway hook session-start 無法完成：{error}"
-    if tool == "codex":
-        # ASCII JSON 可經 Windows 的 PowerShell 管線而保留中文內容。
-        print(json.dumps({"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": text}}))
-    else:
-        print(text)
-    return 0
 
 
 def pre_commit(args, root: Path, today) -> int:
@@ -100,11 +53,8 @@ def pre_push(root: Path, remote: str, updates: str) -> int:
 
 
 def cmd_hook(args, root: Path | None, today) -> int:
-    events = GIT_EVENTS if args.tool == "git" else LEGACY_EVENTS
-    if args.event not in events:
-        raise Problem(f"hook {args.tool} 支援的事件：{'、'.join(events)}")
-    if args.tool != "git":
-        return legacy_agent_hook(args, root, today)
+    if args.event not in GIT_EVENTS:
+        raise Problem(f"hook git 支援的事件：{'、'.join(GIT_EVENTS)}")
     root = root or find_root(Path.cwd())
     if root is None:
         raise Problem(f"找不到 {CONFIG}")

@@ -92,4 +92,4 @@
 
 ## 第 8 階段：`0.6.0`
 
-- [ ] 移除 `hook claude|codex` 的相容處理：`hooks.LEGACY_EVENTS`、`legacy_agent_hook`、`cli.configure_hook` 的 `claude`、`codex` 選項和 `tests/test_adapters.py` 的 `LegacyAgentHooksTest`，改 design.md 第 3 節 `hook` 那一列。
+- [x] 移除 `hook claude|codex` 的相容處理：`hooks.LEGACY_EVENTS`、`legacy_agent_hook`、`cli.configure_hook` 的 `claude`、`codex` 選項和 `tests/test_adapters.py` 的 `LegacyAgentHooksTest`，改 design.md 第 3 節 `hook` 那一列。
