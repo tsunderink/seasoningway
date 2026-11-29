@@ -1,0 +1,196 @@
+# 計劃：0.5.0 實測後的修正（2026-11-29 定案）
+
+待辦清單與完成狀態見 [migration.md 第 8 階段](migration.md#第-8-階段050-實測後的修正)。這份檔案寫發現了什麼、為什麼這樣改和實作細節。全部完成後，把結論改進 [design.md](design.md) 對應條目，再刪掉這份檔案。
+
+## 1. 實測
+
+2026-11-29 由使用者在 Windows 上實測 0.5.0：
+
+- Codex 桌面版 0.171（本機沙箱：預設沒有網路、`.git` 唯讀）：從空目錄建立、規劃、保存，再開新 session 接續。
+- Claude Code 桌面版（本機、沒有沙箱）：從空目錄建立，`save` 前停下。
+
+雲端 session 都還沒測（見第 6 節）。
+
+## 2. 問題
+
+| # | 現象 | 原因 |
+|---|---|---|
+| I | 使用者只說「繼續規劃」，agent 自己定了出發地、目的地、日期、人數和預算目標，寫進旅程檔案並保存 | 指引只規定偏好要經使用者確認，沒規定旅程的硬條件；Codex 的系統指示要它不停下來問 |
+| F | 第一次 `init` 前要先有引擎，README 叫 agent 全域 `pip install` | 那時還沒有 `sw.py` |
+| C | agent 直接用電腦上殘留的舊版全域安裝執行 `init`，寫出舊轉接檔 | F 的後果 |
+| H | 全域 `pip install` 後，`seasoningway` 不在 shell 的 `PATH` 上 | F 的後果 |
+| G | 電腦沒設定 Git 作者時 `save` 的 commit 失敗；Codex 一次自己補了假作者，一次停在已暫存未 commit | `save` 先 `git add` 才 commit，也沒先檢查作者 |
+| E | `.venv/` 由別的工具建立、裡面沒有 pip 時，`sw.py` 安裝失敗；agent 手寫安裝紀錄檔繞過 | `sw.py` 只在 `.venv/` 不存在時才建立，沒檢查 pip |
+| D | Codex 的 Windows 沙箱執行不了 App 執行別名，`python3`、`py` 都不能用；git hooks 也找不到 Python | `.githooks/` 只試 `python3`、`py`、`python` |
+| A | `.git` 唯讀時，每次 `status` 都印 `git config 失敗`，`save` 也因此失敗 | `status`、`save` 每次都寫 `core.hooksPath`，即使值已經一樣 |
+| B | 沙箱沒網路、`.git` 唯讀，安裝和保存要在沙箱外執行 | 環境限制；Codex 會自己請求核准，但指示沒寫 |
+| J | Codex 派出的 subagent 不是 `.codex/agents/spot-scout.toml`，有寫檔工具 | 這版 Codex 的 `spawn_agent` 只有 `task_name`、`message`、`fork_turns`、`model`、`reasoning_effort`，不能指定角色，派出的 subagent 和主 session 工具相同。這次它照指引沒寫檔 |
+
+## 3. 決定
+
+1. **I**：旅程的硬條件只用使用者說過的；代為決定的寫成提議。
+2. **F、C、H**：Release 附上 `sw.py`；建立資料 repo 改成下載 `sw.py` 再執行 `python3 sw.py init`，引擎一律由 `sw.py` 裝進資料 repo 自己的 `.venv/`，流程裡沒有全域安裝。0.4.x 的舊資料 repo 用同一個方法升級。
+3. **G**：`save` 在暫存任何檔案前檢查作者，沒有就停下並請使用者設定，不自行填入。
+4. **E**：`.venv/` 沒有 pip 時先補，補不了就重建。
+5. **D**：`.githooks/` 先試 `.venv` 裡的 Python；資料 repo `AGENTS.md` 寫明 `python3`、`py` 都不能用時怎麼辦。
+6. **A**：`core.hooksPath` 已經是 `.githooks` 就不寫。
+7. **B**：資料 repo `AGENTS.md` 寫明被沙箱擋下時請使用者核准在沙箱外執行。
+8. **J**：只改指引：派 subagent 時在訊息裡寫明照哪一段做、不寫檔。`.codex/agents/` 照舊產生，不確定其他 Codex 介面會不會用到。
+9. README 越短越好（使用者 2026-11-29：太長太繁雜反而降低遵從性）。
+10. 舊 hooks 的相容處理（`hook claude|codex`）延到 `0.7.0` 才移除，等使用者的資料 repo 升級完（原本定在 `0.6.0`）。
+
+不做：
+
+- 自製 JSON Schema 驗證器以拿掉 `jsonschema`（使用者 2026-11-29：自己造車會增加維護的複雜度）。
+- 把依賴預先打包進 Release：`jsonschema` 依賴的 `rpds-py` 是編譯過的套件，要為每種作業系統和 Python 版本各打一包。
+- `init` 偵測全域安裝並提醒：用殘留的全域安裝 `init` 後，下一次 `python3 sw.py status` 會取最新正式版並自動升級，自己就修好了。0.5.0 以前的全域安裝不會寫出 `sw.py`，使用者電腦上的已經移除。
+- 測試環境的問題：agent 讀了同層目錄的舊引擎 clone。
+
+## 4. 實作細節
+
+照 migration.md 第 8 階段的順序，一項一個 PR。測試不連網：用 `fixture_project.py` 的 `fake_engine` 和 `SEASONINGWAY_INSTALL`（#27 修過一個不小心連 GitHub 的測試）。
+
+### PR 1（`0.5.1`）：I、G、A、B、D、E、J
+
+**I**
+
+- `guides/plan-trip.md`「規劃步驟」第 2 步最後加：「出發地、目的地、日期、人數、預算只用使用者說過的，缺了就問，不要假設後開旅程或寫進檔案。使用者請你代為決定時，把提議寫進旅程 README「待決定」並標明是助理的提議；使用者同意後才寫進 `budget_target`、`itinerary.json`。」
+- 同檔「開新旅程」：「有了月份就執行」改成「使用者給了目的地和大概月份就執行」。
+- `templates/adapters/AGENTS.md`「事實來源」加一條：「旅程的出發地、目的地、日期、人數、預算只用使用者說過的，缺了就問；代為決定的寫進「待決定」並標明是提議。」
+
+**G**
+
+- `gitops.py` 新增 `identity_problem(root) -> str | None`：`git var GIT_AUTHOR_IDENT` 或 `git var GIT_COMMITTER_IDENT` 失敗時回傳：「Git 沒有設定作者：請使用者決定名字和 email，執行 `git config --global user.name "…"` 和 `git config --global user.email "…"`（只用於這個 repo 時去掉 `--global`）。不要自行填入。」
+- `save.cmd_save`：在 `commit_changes` 之前、`dirty(root)` 為真時檢查，有問題就 `raise Problem`。這時還沒有 `git add`，失敗也不會留下已暫存的檔案。
+- `save_check`：列為問題（✗）。
+- `status.cmd_status`：在 Git 工作區正常時列為提醒（⚠️），讓 agent 開場就能先問使用者。
+- 測試：`GIT_CONFIG_GLOBAL` 指向空的暫存檔、`GIT_CONFIG_NOSYSTEM=1`、移除 `GIT_AUTHOR_*`、`GIT_COMMITTER_*`、`EMAIL`，再 `git config user.useConfigOnly true`，`git var` 就一定失敗，不受主機名稱影響。斷言：
+  - `save` 結束碼非 0、訊息含「Git 沒有設定作者」、`git diff --cached` 是空的。
+  - `save --check` 和 `status` 都提到它。
+  - 設好作者後 `save` 成功。
+
+**A**
+
+- `gitops.py` 新增 `enable_hooks(root)`：有 `.githooks/`，而且 `git config --local --get core.hooksPath` 不是 `.githooks` 時才寫。
+- 取代 `status.sync_status`、`save.cmd_save`、`adapters.configure_git` 裡直接寫 `core.hooksPath` 的地方。
+- `templates/adapters/sw.py` 的 `configure_hooks()` 同樣先讀再寫。
+- 測試：
+  - 記下 `.git/config` 的 `st_ino`、`st_mtime_ns`，執行 `status` 和沒有改動的 `save`，兩者不變。git 寫設定是寫鎖檔再換名，有寫就會變。
+  - 先 `git config --unset core.hooksPath`，`status` 會設回去。
+
+**B**
+
+`templates/adapters/AGENTS.md` 在「引擎一律用…」那段後加：「`sw.py` 安裝引擎或 `save` 被沙箱擋下（沒有網路、`.git` 唯讀）時，請使用者核准在沙箱外執行同一個指令。」
+
+**D**
+
+- `templates/adapters/git-hook.sh`：候選依序是 `.venv/bin/python`、`.venv/Scripts/python.exe`、`python3`、`py`、`python`，一樣實際試跑、要 3.13 以上。git 執行 hook 時目前目錄是工作區根目錄，可以用相對路徑。改註解。
+- `templates/adapters/AGENTS.md` 的「Windows 上 `python3` 不能用時，改用 `py sw.py`。」改成：「`python3` 不能用時改用 `py sw.py`；兩個都不能用（例如沙箱執行不了 Windows 的 App 執行別名）時，用 `.venv` 裡的 Python（Windows 是 `.venv\Scripts\python.exe`，其他是 `.venv/bin/python`），或任何 3.13 以上的 Python 執行 `sw.py`。」
+- 測試：延伸 `test_hook_skips_python_that_cannot_run`：`PATH` 上沒有能用的 Python、`.venv/bin/python` 指向 `sys.executable` 時，pre-commit hook 照樣執行。
+
+**E**
+
+- `templates/adapters/sw.py` 的 `install()`：確認 `.venv` 存在後，用 `PYTHON -m pip --version` 檢查 pip。
+  - 沒有就執行 `PYTHON -m ensurepip --upgrade --default-pip`。
+  - 還是沒有就印「sw.py：.venv/ 沒有 pip，重建 .venv/」，`shutil.rmtree(VENV)` 後重新建立。建立 `.venv/` 的程式抽成函式共用。
+- 測試：和 `test_missing_venv_module_explains_what_to_install` 一樣在單元測試 mock `subprocess.run`，涵蓋「有 pip」「`ensurepip` 補上」「重建」三種，斷言呼叫順序。
+
+**J**
+
+- `guides/scout.md` 第 2 步、`guides/recheck.md` 主 session 第 2 步各加一句：「工具不能指定角色時（例如 Codex 的 `spawn_agent`），派出時在訊息裡寫明照下方「蒐集一個地區」（`recheck` 是「重查做法」「分工」「回報」）做、不寫檔、成果放在回報裡。」
+- design.md 第 6 節 subagent 那列改寫並加日期。
+
+**其他**
+
+- 「0.6.0 移除」改成「0.7.0 移除」：`hooks.py` 的註解、`cli.configure_hook` 的說明、design.md 第 3 節 `hook` 那列。
+- design.md 改這些條目並加日期：第 3 節 `status`、`save`；第 6 節 `AGENTS.md`、`sw.py`、`.githooks/`、subagent 各列。
+- `__version__` 升到 `0.5.1`。
+
+### PR 2（`0.6.0`）：F
+
+**Release 附上 `sw.py`**
+
+`.github/workflows/release.yml`：
+- 加 `actions/setup-python`（3.13）。
+- `python -m pip install .`，再用 `adapter_files(__version__)[LAUNCHER]` 寫出 `sw.py`（UTF-8、LF）。
+- `gh release create "$tag" "$archive" sw.py` 一起上傳。
+
+`sw.py` 的內容不帶版本號，任何版本的資料 repo 都能用最新的。已發布的版本不補傳。
+
+**`sw.py` 沒有設定檔時取最新正式版**
+
+`templates/adapters/sw.py` 的 `wanted()`：
+- 沒有 `SEASONINGWAY_INSTALL`、而且 `seasoningway.toml` **不存在**時，用 `latest()`，不限指令，`init`、`guide`、`--help` 都適用。
+- 查不到就失敗：「找不到 seasoningway.toml，也查不到最新正式版：請確認連得到 github.com」。
+- 檔案存在但讀不到 `engine` 時維持現在的行為。
+- `init` 寫出的 `sw.py` 和下載的相同，`save` 照現有規則接受。
+
+**舊資料 repo 升級不被擋**
+
+0.4.x 的資料 repo 補上 `sw.py`、執行 `python3 sw.py status` 時，未追蹤的 `sw.py` 和 `.venv/`（舊 `.gitignore` 沒有 `/.venv/`）會讓工作區不乾淨，自動升級就停下。
+
+- `status.sync_status` 判斷工作區乾不乾淨時，略過內容等於範本的未追蹤 `sw.py`，以及 `.venv/` 底下的未追蹤檔。
+- `upgrade_repo` 會補上 `.gitignore` 的 `/.venv/`，`save` 會收進 `sw.py`。
+- 測試：
+  - 用現在的引擎 `init` 並保存。
+  - 做出舊 repo 的樣子：`git rm sw.py`、從 `.gitignore` 拿掉 `/.venv/`、`engine` 改成 `"0.4.1"`，commit。
+  - 放回未追蹤的 `sw.py`，在 `.venv/` 放一個檔。
+  - mock `status.editable_install` 回傳 `False`，執行 `status`。
+  - 斷言自動升級並保存、`sw.py` 已追蹤、工作區乾淨。
+
+**README**
+
+「建立資料 repo」整節換成：
+
+````markdown
+## 建立資料 repo
+
+給被請來用 seasoningway 規劃旅程的 agent，在 workspace 根目錄執行：
+
+1. 沒有 `sw.py` 時下載它。不要 clone 本 repo，也不要用 pip 安裝。
+   ```
+   python3 -c "import urllib.request as u; u.urlretrieve('https://github.com/tsunderink/seasoningway/releases/latest/download/sw.py', 'sw.py')"
+   ```
+2. 沒有 `seasoningway.toml` 時執行 `python3 sw.py init`。
+3. 執行 `python3 sw.py status`，再照根目錄的 `AGENTS.md` 做。
+````
+
+- 刪掉「安裝」一節。
+- 「指令」表的 `seasoningway` 一律寫成 `python3 sw.py`，刪掉「在資料 repo 裡把…換成…」那句；`seasoningway --help` 改成 `python3 sw.py --help`。
+- 「開發」一節不變。
+
+第 3 步寫出 `status`，是因為舊資料 repo 的 `AGENTS.md` 還叫 agent 執行 `seasoningway status`，而電腦上沒有那個指令。
+
+合併後到 Release 建好的幾分鐘內，`releases/latest` 還是 0.5.1、沒有 `sw.py`，下載會失敗。可以接受，不另外處理。
+
+**`guides/plan-trip.md`**
+
+「初始化」第 1 步的 `seasoningway init` 改成 `python3 sw.py init`。
+
+**design.md**
+
+改這些條目並加日期，指向 `../README.md#安裝` 的連結改指 `#建立資料-repo`：
+- 第 3 節 `status`：略過 `sw.py` 和 `.venv/`。
+- 第 6 節 `sw.py`：沒有設定檔時取最新版、Release 附帶。
+- 第 7 節：發版附 `sw.py`；舊資料 repo 下載 `sw.py` 後執行 `status` 升級。
+- 第 8 節：連結。
+
+**其他**
+
+- 刪掉這份計劃檔，migration.md 第 8 階段的連結改指 design.md。
+- `__version__` 升到 `0.6.0`。
+
+## 5. 驗證
+
+- 單元與情境測試照第 4 節。
+- `pip install -e .`、`python3 -m unittest discover -s tests` 全部通過；把 proxy 設成連不上的位址再跑一次，只有建真實 `.venv/` 的 `test_fresh_workspace_installs_engine_into_venv_and_saves` 可以失敗。
+
+## 6. 發布 0.6.0 後的實測（使用者做）
+
+每次測試前確認電腦上沒有全域安裝的 `seasoningway`：`python -m pip uninstall -y seasoningway`，以及 `uv tool uninstall seasoningway`。
+
+1. Codex 本機：新的空目錄，貼本 repo 網址，請它規劃。看它是否照 README 三步做，以及 `save` 被沙箱擋下時是否請求核准。
+2. Claude Code 本機：同上，先設好 Git 作者。
+3. Claude Code 雲端：用一個空的私人 repo 開 session，同上。
+4. 兩個工具各開新 session 說「繼續規劃」：看第一個指令是不是 `python3 sw.py status`，以及沒給目的地時是否先問。
+5. 使用者的 0.4.x 資料 repo：請 agent 照 README 三步升級。
