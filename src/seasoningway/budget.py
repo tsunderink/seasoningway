@@ -7,7 +7,7 @@ from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
 
-from .common import GENERATED, TRIPS, Problem
+from .common import GENERATED, RUN, TRIPS, Problem
 from .records import STALE_DAYS, read_record, stale_values
 from .trips import Trip, load_trip, validate_trip
 
@@ -138,7 +138,7 @@ def render_budget(b: Budget) -> str:
     plan = [l for l in b.lines if l.status in PLAN_STATUSES]
     actual = [l for l in b.lines if l.status == "實付"]
     out = [
-        GENERATED.format(how=f"修改 budget.json 後執行 seasoningway render {t.slug}"),
+        GENERATED.format(how=f"修改 budget.json 後執行 {RUN} render {t.slug}"),
         "",
         f"# 預算摘要：{t.title}",
         "",

@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "預算：trips/<旅程>/budget.json",
-  "description": "金額和匯率。seasoningway budget <旅程> 計算並產生 budget.md。大項（機票、住宿、交通票券）一筆一項；餐飲、雜支用每日概算（單價 × 天數，scope 每人）。",
+  "description": "金額和匯率。python3 sw.py budget <旅程> 計算並產生 budget.md。大項（機票、住宿、交通票券）一筆一項；餐飲、雜支用每日概算（單價 × 天數，scope 每人）。",
   "type": "object",
   "additionalProperties": false,
   "required": ["$schema", "rates", "items"],

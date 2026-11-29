@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from . import __version__
-from .common import CONFIG, Problem
+from .common import CONFIG, RUN, Problem
 from .records import missing_dependency, record_problems
 
 
@@ -76,7 +76,7 @@ def config_problems(root: Path) -> tuple[Config, list[str]]:
         what = f"{CONFIG} 還沒初始化" if (root / CONFIG).is_file() else f"還沒有 {CONFIG}"
         return cfg, [f"{what}：這個目錄需要已建立的資料 repo"]
     if cfg.format < FORMAT:
-        return cfg, [f"資料格式是第 {cfg.format} 版，這版引擎要第 {FORMAT} 版：執行 seasoningway migrate"]
+        return cfg, [f"資料格式是第 {cfg.format} 版，這版引擎要第 {FORMAT} 版：執行 {RUN} migrate"]
     if cfg.format > FORMAT:
         return cfg, [f"{CONFIG} 是第 {cfg.format} 版，比這版引擎（第 {FORMAT} 版）新：更新引擎"]
     return cfg, []

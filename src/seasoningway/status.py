@@ -7,13 +7,15 @@ from importlib import metadata
 from pathlib import Path
 
 from . import __version__
-from .adapters import upgrade_repo
+from .adapters import adapter_files, upgrade_repo
 from .budget import PLAN_STATUSES, committed_line, compute_budget, target_line, total
 from .checks import print_issues, run_check
-from .common import TRIPS, Problem
+from .common import LAUNCHER, RUN, TRIPS, VENV, Problem
 from .config import FORMAT, Config, config_problems, engine_warning, load_config
-from .save import cmd_save
-from .gitops import active_operation, dirty, enable_hooks, git_repo_problem, git_sync, identity_problem, sync_target
+from .files import write_text
+from .save import cmd_save, names
+from .gitops import (active_operation, checked_git, enable_hooks, git_repo_problem, git_sync, identity_problem,
+                     run_git, sync_target)
 from .trips import load_trips, section_lines
 
 
@@ -55,11 +57,28 @@ def sync_status(root: Path, mode: str) -> None:
     if operation := active_operation(root):
         raise Problem(f"Git 正在執行 {operation}，請先結束這個操作")
     enable_hooks(root)
-    if dirty(root):
+    # 舊資料 repo 剛下載的 sw.py 和它建的 .venv/（舊 .gitignore 沒有 /.venv/）不擋同步和自動升級：
+    # 升級會補上 .gitignore 的 /.venv/，保存時收進 sw.py
+    launcher, path = adapter_files(__version__)[LAUNCHER], root / LAUNCHER
+    untracked = names(checked_git(root, "ls-files", "-z", "--others", "--exclude-standard"))
+    downloaded = LAUNCHER in untracked and path.is_file() and not path.is_symlink() \
+        and path.read_bytes() == launcher.encode("utf-8")
+    blocking = {name for name in untracked if not name.startswith(f"{VENV}/")} - ({LAUNCHER} if downloaded else set())
+    if blocking or checked_git(root, "status", "--porcelain", "-z", "--untracked-files=no"):
         raise Problem("工作區有未保存的改動，請先處理")
     target = sync_target(root, mode)
-    if target:
-        git_sync(root, "pull", "--ff-only", target.remote, target.ref)
+    if not target:
+        return
+    git_sync(root, "fetch", target.remote, target.ref)
+    # 遠端已追蹤 sw.py 時，Git 不覆蓋未追蹤的同名檔，快轉會失敗：抓完才移開，網路重試時 sw.py 還在
+    moved = downloaded and not run_git(root, "cat-file", "-e", f"FETCH_HEAD:{LAUNCHER}").returncode
+    if moved:
+        path.unlink()
+    try:
+        checked_git(root, "merge", "--ff-only", "FETCH_HEAD")
+    finally:
+        if moved and not path.exists():  # 快轉失敗
+            write_text(path, launcher)
 
 
 def version_key(text: str) -> tuple[int, ...] | None:
@@ -94,7 +113,7 @@ def auto_upgrade(args, root: Path, today: date) -> str | None:
     try:
         cmd_save(argparse.Namespace(check=False, message=f"升級引擎到 {__version__}"), root, today)
     except Problem as error:
-        raise Problem(f"已自動升級到引擎 {__version__}，但保存失敗：{error}\n修正後執行 seasoningway save") from error
+        raise Problem(f"已自動升級到引擎 {__version__}，但保存失敗：{error}\n修正後執行 {RUN} save") from error
     return f"已自動把資料 repo 從引擎 {cfg.engine} 升級到 {__version__} 並保存"
 
 

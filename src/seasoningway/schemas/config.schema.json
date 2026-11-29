@@ -14,7 +14,7 @@
     "format": {
       "type": "integer",
       "minimum": 1,
-      "description": "資料格式版本，由 seasoningway migrate 更新"
+      "description": "資料格式版本，由 python3 sw.py migrate 更新"
     },
     "git": {
       "type": "object",

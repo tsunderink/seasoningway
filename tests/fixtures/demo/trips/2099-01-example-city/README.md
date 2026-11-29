@@ -10,7 +10,7 @@ budget_target: 60000
 ---
 # 範例市冬遊
 
-<!-- status：構想／規劃中／已訂妥／旅行中／已結束；日期 YYYY-MM-DD，未定留白；currency 是預算基準幣別；show_also 是 budget.md 另外並列的幣別（要在 budget.json 的 rates 有匯率）；budget_target 是全體合計的預算目標（基準幣別，未定留白）。改完執行 seasoningway render。建立於 2026-11-24。 -->
+<!-- status：構想／規劃中／已訂妥／旅行中／已結束；日期 YYYY-MM-DD，未定留白；currency 是預算基準幣別；show_also 是 budget.md 另外並列的幣別（要在 budget.json 的 rates 有匯率）；budget_target 是全體合計的預算目標（基準幣別，未定留白）。改完執行 python3 sw.py render。建立於 2026-11-24。 -->
 
 ## 概要
 

@@ -434,7 +434,7 @@ def write_bin(coord, edges, path):
     import gzip
     import string
     # artifact 只發布文字、圖片等類型，所以存成 base64 文字（地圖頁讀進來再解）；
-    # 數字 0–9 換成 DIGIT_SUB、去掉結尾的 =，文字裡沒有數字，seasoningway check 的個資規則（卡號、電話、CVC＋數字…）才不會誤判
+    # 數字 0–9 換成 DIGIT_SUB、去掉結尾的 =，文字裡沒有數字，check 的個資規則（卡號、電話、CVC＋數字…）才不會誤判
     b64 = base64.b64encode(gzip.compress(bytes(out), 9, mtime=0)).decode().rstrip("=")
     path.write_text(b64.translate(str.maketrans(string.digits, DIGIT_SUB)) + "\n", encoding="ascii", newline="\n")
     return idx, len(order), len(edges), P, len(out)

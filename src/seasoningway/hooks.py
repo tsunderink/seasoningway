@@ -45,14 +45,14 @@ def legacy_agent_hook(args, root: Path | None, today) -> int:
         cwd = Path(payload.get("cwd") or project or root or Path.cwd()).resolve()
         root = root or find_root(Path(project) if project else cwd)
         if root is None:
-            text = f"找不到 {CONFIG}，可用 seasoningway init 建立資料 repo。"
+            text = f"找不到 {CONFIG}：照引擎 README「建立資料 repo」做。"
         else:
             output = io.StringIO()
             with redirect_stdout(output):
                 cmd_status(args, root, today)
             text = output.getvalue().rstrip()
     except (Problem, OSError, UnicodeError, KeyError, TypeError, ValueError) as error:
-        text = f"seasoningway hook session-start 無法完成：{error}"
+        text = f"hook session-start 無法完成：{error}"
     if tool == "codex":
         # ASCII JSON 可經 Windows 的 PowerShell 管線而保留中文內容。
         print(json.dumps({"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": text}}))

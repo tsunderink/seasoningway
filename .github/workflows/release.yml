@@ -22,6 +22,9 @@ jobs:
         with:
           ref: ${{ github.event.workflow_run.head_sha }}
           persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
       - name: 發布通過 main CI 的版本
         shell: bash
         env:
@@ -47,5 +50,16 @@ jobs:
           fi
           archive="$RUNNER_TEMP/seasoningway.zip"
           git archive --format=zip --prefix=seasoningway/ --output="$archive" "$sha"
-          gh release create "$tag" "$archive" --target "$sha" --title "$tag" \
+          # 附上 sw.py 給建立資料 repo 和舊資料 repo 下載（README「建立資料 repo」），內容和 init 寫出的相同
+          python -m pip install --disable-pip-version-check --quiet .
+          launcher="$RUNNER_TEMP/sw.py"
+          python - "$launcher" <<'PY'
+          import sys
+          from pathlib import Path
+          from seasoningway import __version__
+          from seasoningway.adapters import adapter_files
+          from seasoningway.common import LAUNCHER
+          Path(sys.argv[1]).write_text(adapter_files(__version__)[LAUNCHER], encoding="utf-8", newline="\n")
+          PY
+          gh release create "$tag" "$archive" "$launcher" --target "$sha" --title "$tag" \
             --generate-notes

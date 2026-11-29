@@ -12,7 +12,7 @@ python3 -m seasoningway.tripmap.place_ids trips/<旅程> --missing  # 查所有�
 python3 -m seasoningway.tripmap.place_ids trips/<旅程> --all      # 全部重查（同上，不要用）
 
 結果寫進 cache/place_ids.json。離我們的座標 2 km 以內的直接採用；2–10 km 印出來，加 --accept id1,id2 才採用；
-10 km 以上不採用（改地點的 map_query）。寫完執行 seasoningway render。
+10 km 以上不採用（改地點的 map_query）。寫完執行 python3 sw.py render。
 """
 import datetime
 import json

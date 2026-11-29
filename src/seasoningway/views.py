@@ -5,7 +5,7 @@ from datetime import date
 from pathlib import Path
 
 from .budget import budget_warnings, cell, compute_budget, render_budget
-from .common import GENERATED, PROFILE, TRIPS, WISHLIST, Problem
+from .common import GENERATED, PROFILE, RUN, TRIPS, WISHLIST, Problem
 from .records import read_record
 from .trips import Trip
 
@@ -27,7 +27,7 @@ def render_bookings(trip: Trip, data: dict) -> str:
     open_ = sorted((b for b in items if b["status"] in OPEN_BOOKINGS), key=lambda b: b.get("book_on", ""))
     booked = sorted((b for b in items if b["status"] == "已訂"), key=lambda b: b.get("date", "9999"))
     skipped = [b for b in items if b["status"] == "不需要"]
-    out = [GENERATED.format(how="修改 bookings.json 後執行 seasoningway render"), "", f"# 預訂清單：{trip.title}", ""]
+    out = [GENERATED.format(how=f"修改 bookings.json 後執行 {RUN} render"), "", f"# 預訂清單：{trip.title}", ""]
     if data.get("note"):
         out += [data["note"], ""]
     out += ["## 待訂（依預訂時間排）", ""]
@@ -52,7 +52,7 @@ def booking_warnings(trip: Trip, data: dict, today: date) -> list[str]:
 
 
 def render_itinerary(trip: Trip, data: dict) -> str:
-    out = [GENERATED.format(how="修改 itinerary.json 後執行 seasoningway render"), "", f"# 逐日行程：{trip.title}", ""]
+    out = [GENERATED.format(how=f"修改 itinerary.json 後執行 {RUN} render"), "", f"# 逐日行程：{trip.title}", ""]
     if data.get("summary"):
         out += [data["summary"], ""]
     if data["days"]:
@@ -107,7 +107,7 @@ def render_index(trips: list[Trip]) -> str:
     active = [t for t in trips if t.active]
     done = [t for t in reversed(trips) if not t.active]
     out = [
-        GENERATED.format(how="執行 seasoningway render 更新"),
+        GENERATED.format(how=f"執行 {RUN} render 更新"),
         "",
         "# 旅程規劃",
         "",

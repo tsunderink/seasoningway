@@ -4,7 +4,7 @@ import hashlib
 from datetime import date
 from pathlib import Path
 
-from .common import TRIPS, Problem
+from .common import RUN, TRIPS, Problem
 from .files import write_text
 from .records import dump_json, parse_json, schema_errors, schema_url
 from .trips import load_trip
@@ -56,7 +56,7 @@ def unpublished(root: Path, states: dict[Path, dict]) -> list[str]:
         if changed:
             more = f" 等 {len(changed)} 個" if len(changed) > 3 else ""
             warnings.append(f"{rel.as_posix()}：{'、'.join(changed[:3])}{more}和上次發布的不一樣，"
-                            f"重新產生並發布 artifact {state['slug']} 後再執行 seasoningway published")
+                            f"重新產生並發布 artifact {state['slug']} 後再執行 {RUN} published")
     return warnings
 
 
