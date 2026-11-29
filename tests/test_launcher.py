@@ -106,11 +106,19 @@ class LauncherUnitTest(unittest.TestCase):
         self.assertIn("python3-venv", message)
         self.assertFalse((self.root / ".venv").exists())
 
-    def existing_venv(self, version="3.13", pip=(0,), ensurepip=1):
-        """已有 .venv/ 時 mock subprocess.run：pip 是依序每次 `pip --version` 的結束代碼。回傳呼叫紀錄和 mock。"""
+    def existing_venv(self, version="3.13", pip=(0,), ensurepip=1, dangling=False):
+        """已有 .venv/ 時 mock subprocess.run：pip 是依序每次 `pip --version` 的結束代碼；dangling 時 .venv 的
+        python 是指向不存在檔案的 symlink。回傳呼叫紀錄和 mock。"""
         self.sw.PYTHON.parent.mkdir(parents=True)
-        self.sw.PYTHON.touch()
+        if dangling:
+            self.sw.PYTHON.symlink_to(self.root / "removed-python")
+        else:
+            self.sw.PYTHON.touch()
         calls, pip = [], list(pip)
+
+        def checks(args: list[str], label: str) -> None:
+            self.assertEqual(args[0], str(self.sw.PYTHON))  # 檢查的是 .venv 的 Python，不是執行 sw.py 的
+            calls.append(label)
 
         def run(args, **kwargs):
             args = [str(arg) for arg in args]
@@ -120,13 +128,13 @@ class LauncherUnitTest(unittest.TestCase):
                 self.sw.PYTHON.parent.mkdir(parents=True)
                 self.sw.PYTHON.touch()
             elif args[1] == "-c":
-                calls.append("version")
+                checks(args, "version")
                 code, out = (1, "") if version is None else (0, version + "\n")
             elif args[1:] == ["-m", "pip", "--version"]:
-                calls.append("pip?")
+                checks(args, "pip?")
                 code = pip.pop(0)
             elif "ensurepip" in args:
-                calls.append("ensurepip")
+                checks(args, "ensurepip")
                 code = ensurepip
             else:
                 calls.append(next(word for word in ("uninstall", "install") if word in args))
@@ -156,8 +164,9 @@ class LauncherUnitTest(unittest.TestCase):
         """別的工具建的 .venv/ 可能沒有 pip 或 Python 太舊：git hooks 會先試它。"""
         for venv, checks, reason in (({"pip": (1, 1)}, ["version", "pip?", "ensurepip", "pip?"], "沒有 pip"),
                                      ({"version": "3.12"}, ["version"], "Python 是 3.12，需要 3.13 以上"),
-                                     ({"version": None}, ["version"], "Python 不能執行")):
-            with self.subTest(reason=reason):
+                                     ({"version": None}, ["version"], "Python 不能執行"),
+                                     ({"version": None, "dangling": True}, ["version"], "Python 不能執行")):
+            with self.subTest(**venv):
                 shutil.rmtree(self.sw.VENV, ignore_errors=True)
                 calls, removed, err = self.install_into_existing_venv(**venv)
                 self.assertEqual(calls, [*checks, "venv", "uninstall", "install"])
@@ -212,6 +221,12 @@ class LauncherProcessTest(DataRepoTest):
         self.assertEqual(result.returncode, 3, result.stderr)
         self.assertEqual(result.stdout, "hook|git|pre-push|含 空白|stdin 內容")
         self.assertEqual(self.ok(self.git("config", "core.hooksPath")).strip(), ".githooks")
+        # 已經設好就不寫：.git 唯讀時寫入會失敗。git 寫設定是寫鎖檔再換名，有寫就會變
+        config = self.root / ".git/config"
+        before = config.stat()
+        self.assertEqual(self.sw("hook", "git", "pre-push", input="").returncode, 3)
+        after = config.stat()
+        self.assertEqual((after.st_ino, after.st_mtime_ns), (before.st_ino, before.st_mtime_ns))
 
     def test_fresh_workspace_installs_engine_into_venv_and_saves(self):
         """pip 安裝的引擎執行 init，之後只用 sw.py：第一次執行時 .venv/ 還不存在。"""

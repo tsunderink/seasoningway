@@ -135,7 +135,8 @@ def rebuild_venv(reason: str) -> None:
 
 
 def install(source: str) -> None:
-    if PYTHON.is_file() and (reason := venv_problem()):
+    # 懸空的 symlink 不算檔案，但 venv 建不過去，也要走重建
+    if (PYTHON.is_file() or PYTHON.is_symlink()) and (reason := venv_problem()):
         rebuild_venv(reason)
     if not PYTHON.is_file():
         create_venv()
