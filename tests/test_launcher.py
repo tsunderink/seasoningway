@@ -82,7 +82,7 @@ class LauncherUnitTest(unittest.TestCase):
             self.assertEqual(self.sw.wanted("status"), "/tmp/example.zip")
 
     def test_latest_reads_tag_from_first_redirect_and_tolerates_offline(self):
-        """只問 Release 檔案的第一次轉址，不查 releases/latest 頁面（雲端代理會擋）。"""
+        """只問 Release 檔案的第一次轉址，不查 releases/latest 頁面（有些雲端環境的代理會擋）。"""
         requests = []
         replies = {}
 
