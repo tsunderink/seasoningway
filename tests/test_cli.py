@@ -40,9 +40,10 @@ class CliTest(unittest.TestCase):
         names = "|".join(command.name for command in cli.COMMANDS)
         bare = re.compile(rf"seasoningway ({names})\b")
         package = Path(cli.__file__).parent
-        docs = Path(__file__).parents[1] / "docs"
+        repo = Path(__file__).parents[1]
+        docs = repo / "docs"
         paths = [p for p in package.rglob("*") if p.is_file() and "__pycache__" not in p.parts]
-        documents = sorted(docs.glob("*.md"))
+        documents = [repo / "README.md", repo / "AGENTS.md", repo / "CLAUDE.md", *sorted(docs.glob("*.md"))]
         self.assertIn(docs / "design.md", documents)
         paths += documents
         self.assertGreater(len(paths), 50)

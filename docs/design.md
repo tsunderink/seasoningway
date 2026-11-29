@@ -24,7 +24,7 @@
 資料 repo 的目錄：
 
 ```
-seasoningway.toml      設定：engine、format、git.mode、people.roles、publish.target
+seasoningway.toml      設定：engine、format、git.mode、budget.default_currency、people.roles、publish.target
 wishlist.md            尚未成行的想法
 profile/               偏好（preferences.md）、心得（lessons.md）
 trips/<旅程代號>/      README.md、budget.json、bookings.json、itinerary.json、places/、research/、map/、cache/、published.json
@@ -45,12 +45,12 @@ AGENTS.md 等轉接檔     由 init、upgrade 產生（adapters.md）
 | `project.py`、`migration.py` | `new`、`migrate` 與各版升級步驟 |
 | `adapters.py`、`hooks.py`、`guides.py` | `init`、`upgrade`、轉接檔；git hooks；`guide` |
 | `fetch.py`、`tripmap/` | `fetch`；地圖頁 |
+| `files.py` | 原子寫入與失敗還原（`write_text`、`replace_paths`）；寫入資料、產物、快取、轉接檔時使用 |
 | `schemas/`、`guides/`、`templates/` | 隨套件發布的 schema、流程說明、範本 |
 
 - 套件以 `importlib.resources` 讀取 schema、範本與地圖資源；新增資源類型時更新 `pyproject.toml` 的 package data。
 - 資料與產物一律 UTF-8；產生的檔案一律 LF，使 Windows 與 Linux 的結果可直接比對。
-- 提及引擎指令一律寫成 `python3 sw.py <指令>`（`common.RUN`）；使用者的電腦沒有全域的 `seasoningway` 指令，`tests/test_cli.py` 會檢查。
-- `tests/` 只用 `tests/fixtures/demo` 的虛構資料。
+- 提及引擎指令一律寫成 `python3 sw.py <指令>`（`common.RUN`）；使用者的電腦沒有全域的 `seasoningway` 指令，`tests/test_cli.py` 檢查套件內的檔案與所有文件。
 
 ## 3. 指令
 
@@ -132,9 +132,11 @@ AGENTS.md 等轉接檔     由 init、upgrade 產生（adapters.md）
 | MCP 伺服器 | 各工具設定格式不同，需多跑一個伺服器，agent 仍可繞過它直接寫檔。出現沒有 shell 的 agent 時再評估，且只包 `check` 與 `save` |
 | 整個引擎做成 skill；全域 skill 或 plugin | 不保證載入，需先安裝，版本難以管理，或只限單一工具。skill 只作入口 |
 | 產生 Claude、Codex 的 hooks | 屬工具的進階開關，使用情境（第 1 節）不依賴它；例如 Codex 的 hooks 內容一變即被靜默停用。改由 `AGENTS.md` 的指示與 git hooks 把關 |
-| 模板 repo、合併上游、submodule | 模板加合併上游（含 graft 歷史）是舊引擎已淘汰的流程，由 `sw.py` 與自動升級取代；`.claude/` 必須在根目錄，放不進 submodule |
+| 模板 repo | 不產生 hooks 後，主要好處只剩不必 clone；貼網址的流程已足夠 |
+| 模板加合併上游、submodule | 前者（含 graft 歷史）是舊引擎已淘汰的流程，由 `sw.py` 與自動升級取代；後者因 `.claude/` 必須在根目錄，放不進 submodule |
 | 產物 commit 進 repo | 產物可重算；commit 後需維護產物清單與「是否最新」的檢查 |
 | 資料放在資料庫或服務後面 | 需帳號、密鑰與網路，個資交給第三方，失去 git 的歷史、差異與合併；資料庫檔案放進 git 則無法比對與合併。「檔案即事實來源」加 JSON Schema 是版本控制內容的通用做法 |
+| 以 JSONL 存放、每次載入記憶體中的 SQLite 驗證 | 載入層須自行實作，且做法少見；改用通用的 JSON Schema |
 | 自製 JSON Schema 驗證器以移除 `jsonschema` | 使用者決定：自製會增加維護複雜度 |
 | 依賴預先打包進 Release | `jsonschema` 依賴的 `rpds-py` 是編譯套件，需為每種作業系統與 Python 版本各打一包 |
 | `init` 偵測全域安裝並提醒 | 建立資料 repo 的流程已不含全域安裝；以殘留的舊版全域安裝執行 `init` 建出的資料 repo，在首次 `save` 後的 `status` 會自動升級 |

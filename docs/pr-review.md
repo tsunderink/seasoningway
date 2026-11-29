@@ -1,6 +1,6 @@
 # Claude Code 的 PR 審查程序
 
-適用於使用者交付審查 PR 的 Claude Code session，即 [AGENTS.md「改動流程」](../AGENTS.md#改動流程)第 4 步的審查。本程序由使用者指定。被派去執行 `/code-review` 的 subagent 不適用本檔，照收到的訊息執行。
+適用於使用者交付審查 PR 的 Claude Code session，即 [AGENTS.md「改動流程」](../AGENTS.md#改動流程)第 4 步的審查。本程序由使用者指定。
 
 PR 的 head commit 變動、base 改為其他分支，或 PR 說明對 `important` 提出異議時，從第 1 步重跑。
 
