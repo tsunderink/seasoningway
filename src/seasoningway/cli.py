@@ -16,7 +16,7 @@ from . import __version__
 from .adapters import cmd_init, cmd_upgrade
 from .budget import cmd_budget
 from .checks import cmd_check
-from .common import CONFIG, TRIPS, Problem
+from .common import CONFIG, RUN, TRIPS, Problem
 from .config import FORMAT, find_root, load_config
 from .fetch import cmd_fetch, configure_fetch
 from .guides import TOPICS, cmd_guide
@@ -98,7 +98,7 @@ BY_NAME = {command.name: command for command in COMMANDS}
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="seasoningway", description="讓 AI agent 規劃旅程的引擎")
+    parser = argparse.ArgumentParser(prog=RUN, description="讓 AI agent 規劃旅程的引擎")
     parser.add_argument("--version", action="version", version=f"seasoningway {__version__}")
     parser.add_argument("--root", help="資料 repo 的根目錄，預設從目前目錄往上找 seasoningway.toml")
     sub = parser.add_subparsers(dest="command", metavar="<指令>")
@@ -114,7 +114,7 @@ def require_current_format(root: Path) -> None:
     if not version:
         raise Problem(f"{CONFIG} 還沒初始化：請先完成資料 repo 的設定")
     if version != FORMAT:
-        action = "執行 seasoningway migrate" if version < FORMAT else "更新引擎"
+        action = f"執行 {RUN} migrate" if version < FORMAT else "更新引擎"
         raise Problem(f"{CONFIG} 的資料格式是第 {version} 版：請先{action}")
 
 

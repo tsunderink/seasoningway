@@ -5,7 +5,7 @@ import re
 from pathlib import Path
 from urllib.parse import unquote
 
-from .common import Problem, TRIPS, real_date
+from .common import RUN, Problem, TRIPS, real_date
 from .files import write_text
 from .published import publication_paths
 from .records import dump_json, parse_json, record_kind, record_paths, schema_url
@@ -112,8 +112,8 @@ def upgrade_v4(root: Path) -> list[str]:
             if path in delete:
                 continue
             text = path.read_text(encoding="utf-8")
-            new = text.replace("python3 core/trips.py build", "seasoningway render")
-            new = update_view_links(new.replace("seasoningway build", "seasoningway render"),
+            new = text.replace("python3 core/trips.py build", f"{RUN} render")
+            new = update_view_links(new.replace("seasoningway build", f"{RUN} render"),
                                     path.parent.relative_to(trip).as_posix(), converted_views)
             if new != text:
                 updates[path] = new

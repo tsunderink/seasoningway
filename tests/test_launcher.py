@@ -15,6 +15,7 @@ from unittest import mock
 from fixture_project import INSTALL_ENV, TEST_SOURCE, fake_engine
 from seasoningway import __version__
 from seasoningway.adapters import LAUNCHER, adapter_files
+from seasoningway.records import JSONSCHEMA_MISSING
 from test_adapters import DataRepoTest
 
 ENGINE_REPO = Path(__file__).resolve().parents[1]
@@ -95,6 +96,22 @@ class LauncherUnitTest(unittest.TestCase):
             self.assertEqual(self.sw.main(["check"]), 4)
         self.assertEqual(run.call_args.args[0], [str(self.sw.ENGINE), "check"])
 
+    def test_without_config_takes_latest_release_or_installed_engine(self):
+        """建立資料 repo 前：init、guide、--help 都裝最新正式版；查不到時用已裝的，沒裝就說明。"""
+        (self.root / "seasoningway.toml").unlink()
+        with mock.patch.object(self.sw, "latest", return_value="0.7.0"):
+            for command in ("init", "guide", None):
+                self.assertEqual(self.sw.wanted(command), RELEASE.format("0.7.0"))
+        with mock.patch.object(self.sw, "latest", return_value=None):
+            message = self.fail_message(lambda: self.sw.main(["init"]))
+            self.assertIn("找不到 seasoningway.toml，也查不到最新正式版", message)
+            self.assertIn("沙箱外執行", message)
+            fake_engine(self.root)
+            with mock.patch("subprocess.run", return_value=subprocess.CompletedProcess([], 0)) as run:
+                self.assertEqual(self.sw.main(["init"]), 0)
+            self.assertEqual(run.call_args.args[0], [str(self.sw.ENGINE), "init"])
+            run.assert_called_once()  # 沒有重裝
+
     def test_requires_python_313(self):
         with mock.patch.object(sys, "version_info", (3, 12, 0)):
             self.assertIn("需要 Python 3.13 以上", self.fail_message(lambda: self.sw.main(["status"])))
@@ -147,6 +164,7 @@ class LauncherUnitTest(unittest.TestCase):
                 contextlib.redirect_stderr(io.StringIO()) as err:
             self.sw.install(RELEASE.format("0.5.0"))
         self.assertEqual(self.sw.MARKER.read_text(encoding="utf-8").strip(), RELEASE.format("0.5.0"))
+        self.assertIn(f"{self.sw.VENV.name}/{self.sw.MARKER.name} ", JSONSCHEMA_MISSING)  # 訊息叫人刪的就是這個檔
         return calls, rmtree.call_count, err.getvalue()
 
     def test_existing_venv_with_pip_installs_directly(self):

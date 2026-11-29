@@ -8,7 +8,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from . import __version__, config
-from .common import CONFIG, TRIPS, Problem
+from .common import CONFIG, LAUNCHER, RUN, TRIPS, Problem
 from .files import replace_paths
 from .gitops import checked_git, enable_hooks, git_repo_problem, run_git
 from .guides import TOPICS, guide
@@ -38,13 +38,12 @@ AGENTS = {
         "在手機、平板和桌面尺寸操作產生的網頁，截圖並回報。",
         "Bash, Read, Write, Glob, Grep",
         "check-page",
-        "執行 python3 sw.py guide check-page，照其中的「檢查做法」「分工」「回報」執行。"
+        f"執行 {RUN} guide check-page，照其中的「檢查做法」「分工」「回報」執行。"
         "腳本與截圖放在 repo 外的暫存目錄。",
     ),
 }
 SKILL_DIRS = (".agents/skills", ".claude/skills")
 ADAPTER_DIRS = (".claude/agents", ".codex/agents", ".githooks", *SKILL_DIRS)
-LAUNCHER = "sw.py"
 ADAPTER_FILES = ("AGENTS.md", "CLAUDE.md", LAUNCHER, ".github/workflows/check.yml", CLAUDE_SETTINGS, *RETIRED_FILES)
 ENGINE_LINE = re.compile(
     r"""(?m)^([ \t]*(?:engine|"engine"|'engine')[ \t]*=[ \t]*)(?:"(?:\\.|[^"\\\n])*"|'[^'\n]*')(?=[ \t]*(?:#|$))"""
@@ -115,7 +114,7 @@ def adapter_problems(root: Path, engine: str) -> list[str]:
     paths = {name: root / name for name in expected}
     if not any(path.is_file() and not path.is_symlink() and marker in path.read_bytes() for path in paths.values()):
         return []
-    restore = f"執行 python3 {LAUNCHER} upgrade 還原；個人規則寫在 profile/"
+    restore = f"執行 {RUN} upgrade 還原；個人規則寫在 profile/"
     problems = []
     for name, path in paths.items():
         if path.is_symlink() or (path.exists() and not path.is_file()):
@@ -126,7 +125,7 @@ def adapter_problems(root: Path, engine: str) -> list[str]:
             if marker in data:
                 problems.append(f"{name} 被改過，{restore}")
             else:
-                problems.append(f"{name}：已有自訂檔案，請先備份並把個人規則移到 profile/，再執行 python3 {LAUNCHER} upgrade")
+                problems.append(f"{name}：已有自訂檔案，請先備份並把個人規則移到 profile/，再執行 {RUN} upgrade")
     return problems
 
 
@@ -272,7 +271,7 @@ def cmd_init(args, root: Path, today) -> int:
     if (root / CONFIG).exists():
         cfg = config.load_config(root)
         if cfg.engine != __version__ or cfg.format != config.FORMAT:
-            raise Problem(f"{CONFIG} 已存在，請執行 seasoningway upgrade")
+            raise Problem(f"{CONFIG} 已存在，請執行 {RUN} upgrade")
     updates = adapter_updates(root)
     for name, text in project_files().items():
         path = safe_destination(root, name)
@@ -287,8 +286,8 @@ def cmd_init(args, root: Path, today) -> int:
     write_files(root, updates)
     trips.mkdir(exist_ok=True)
     enable_hooks(root)
-    print(f"資料 repo 已備妥（引擎 {__version__}）。之後用 python3 {LAUNCHER} <指令> 執行引擎，"
-          f"先執行 python3 {LAUNCHER} guide plan-trip 設定偏好。")
+    print(f"資料 repo 已備妥（引擎 {__version__}）。之後用 {RUN} <指令> 執行引擎，"
+          f"先執行 {RUN} guide plan-trip 設定偏好。")
     for name in clones:
         print(f"提醒：{name}/ 是 clone 下來的引擎原始碼，規劃旅程用不到。刪掉它，否則 save 會因為它的檔案停下。")
     return 0
@@ -312,7 +311,7 @@ def upgrade_repo(args, root: Path, today) -> None:
     """更新轉接檔、engine 版本並遷移資料；不保存。"""
     path = safe_destination(root, CONFIG)
     if not path.is_file():
-        raise Problem(f"找不到 {CONFIG}：請先執行 seasoningway init")
+        raise Problem(f"找不到 {CONFIG}：請先執行 {RUN} init")
     cfg = config.load_config(root, validate=False)
     if not OLDEST <= cfg.format <= config.FORMAT:
         raise Problem(f"{CONFIG} 的格式為第 {cfg.format} 版；這版引擎可升級第 {OLDEST} 至 {config.FORMAT} 版")
@@ -335,5 +334,5 @@ def upgrade_repo(args, root: Path, today) -> None:
 
 def cmd_upgrade(args, root: Path, today) -> int:
     upgrade_repo(args, root, today)
-    print(f"已更新為引擎 {__version__}，請執行 python3 {LAUNCHER} save 保存。")
+    print(f"已更新為引擎 {__version__}，請執行 {RUN} save 保存。")
     return 0

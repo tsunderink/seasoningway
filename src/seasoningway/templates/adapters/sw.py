@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # {{generated}}
 """seasoningway 啟動器：把 seasoningway.toml 指定版本的引擎裝進 .venv/，再把參數交給它執行。
+還沒有 seasoningway.toml（建立資料 repo 前）時裝最新正式版。
 
 用法：python3 sw.py <指令> [參數]。python3 不能用時見資料 repo 的 AGENTS.md。
 只用 Python 標準庫，給還沒安裝引擎的新環境用。
@@ -17,6 +18,7 @@ MINIMUM = (3, 13)
 REPO = "https://github.com/tsunderink/seasoningway"
 SOURCE_ENV = "SEASONINGWAY_INSTALL"  # 測試和開發用：pip 安裝來源，取代 GitHub Release 的 ZIP
 ROOT = Path(__file__).resolve().parent
+CONFIG = ROOT / "seasoningway.toml"
 VENV = ROOT / ".venv"
 MARKER = VENV / "seasoningway-install.txt"  # 記錄裝了哪個來源，不同就重裝
 BIN = VENV / ("Scripts" if os.name == "nt" else "bin")
@@ -39,7 +41,7 @@ def pinned() -> str | None:
     """seasoningway.toml 的 engine；讀不到時回傳 None，交給已安裝的引擎報錯。"""
     import tomllib
     try:
-        engine = tomllib.loads((ROOT / "seasoningway.toml").read_text(encoding="utf-8")).get("engine")
+        engine = tomllib.loads(CONFIG.read_text(encoding="utf-8")).get("engine")
     except (OSError, UnicodeError, tomllib.TOMLDecodeError):
         return None
     return engine if isinstance(engine, str) and version_key(engine) else None
@@ -56,15 +58,27 @@ def latest() -> str | None:
     return tag[1:] if tag.startswith("v") and version_key(tag[1:]) else None
 
 
+def release(version: str) -> str:
+    return f"{REPO}/releases/download/v{version}/seasoningway.zip"
+
+
 def wanted(command: str | None) -> str | None:
+    """要裝的來源；回傳 None 時用 .venv/ 已裝的引擎。"""
     if source := os.environ.get(SOURCE_ENV):
         return source
+    if not CONFIG.exists():
+        if newest := latest():
+            return release(newest)
+        if ENGINE.is_file():
+            return None  # 例如 init 中途停下，在沙箱裡離線重試
+        fail("找不到 seasoningway.toml，也查不到最新正式版：請確認連得到 github.com，"
+             "被沙箱擋下時請使用者核准在沙箱外執行")
     version = pinned()
     if version is None:
         return None
     if command == "status" and (newest := latest()) and version_key(newest) > version_key(version):
         version = newest  # 由 status 自動升級資料 repo
-    return f"{REPO}/releases/download/v{version}/seasoningway.zip"
+    return release(version)
 
 
 def installed() -> str | None:

@@ -15,7 +15,7 @@
 | 設定 | `seasoningway.toml` | 使用者、規劃助理 | [config.schema.json](../src/seasoningway/schemas/config.schema.json) |
 | 紀錄 | JSON | 規劃助理、subagent、工具 | [schemas/](../src/seasoningway/schemas/)＋領域規則 |
 | 筆記 | Markdown；旅程 README 開頭的設定也用 schema 驗（`trip.schema.json`） | 規劃助理 | 引用格式、連結；只放理由、比較、結論，事實放紀錄 |
-| 視圖 | 由紀錄產生，寫到 `out/` | `seasoningway render` | 先驗證來源再產出 |
+| 視圖 | 由紀錄產生，寫到 `out/` | `python3 sw.py render` | 先驗證來源再產出 |
 
 repo 以外：artifact 資料庫只存使用者在頁面上的輸入；API 金鑰存在雲端環境的網路密鑰；使用者在對話中給的個資只當下用。
 
@@ -59,7 +59,7 @@ repo 以外：artifact 資料庫只存使用者在頁面上的輸入；API 金�
 ## 7. 讀寫路徑
 
 - 讀：直接讀檔；跨多筆查用 Grep 或 `jq`；給人看的總表是視圖。
-- 直接寫 JSON 檔，執行 `seasoningway check` 驗證 schema、領域規則和 `x-ref`。寫入時的回饋見 [設計的品質關卡](design.md#5-品質關卡)。
+- 直接寫 JSON 檔，執行 `python3 sw.py check` 驗證 schema、領域規則和 `x-ref`。寫入時的回饋見 [設計的品質關卡](design.md#5-品質關卡)。
 - 視圖的位置與快取規則見 [產物與快取](design.md#4-產物與快取)，地圖的來源見 [地圖引擎](tripmap.md)。
 - 格式升級見 [設計的版本規則](design.md#7-版本)。
 

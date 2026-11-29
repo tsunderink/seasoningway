@@ -85,17 +85,17 @@
 
 - [x] `sw.py` 啟動器：`init`、`upgrade` 產生；產生的指令文字、`.githooks/`、Claude 的預先允許規則改用它；`.venv/` 加進 `.gitignore`；`status` 時取最新正式版安裝。資料 repo `AGENTS.md` 改成不帶條件的開場和保存指示。
 - [x] `check` 比對轉接檔，被改過就不准保存。
-- [x] 不再產生 Claude、Codex 的 hooks，舊事件保留一個 minor 版本的相容處理；讀網頁的 subagent 不寫檔。
+- [x] 不再產生 Claude、Codex 的 hooks，舊事件保留相容處理，到 `0.7.0` 移除（見第 9 階段；2026-11-29 改，原本是保留一個 minor 版本）；讀網頁的 subagent 不寫檔。
 - [x] 入口：README 寫明不要 clone 及各種起始狀態的做法，引擎 `AGENTS.md` 開頭說明寫給誰，`init` 在引擎 repo 裡給出正確的錯誤。
 - [x] design.md 照計劃改寫、刪掉計劃檔，版本升到 `0.5.0`。
 - [x] 發布 `0.5.0` 後實測（使用者做，2026-11-29）：Codex 本機和 Claude Code 本機，雲端沒測。發現的問題和下一次實測見第 8 階段。
 
 ## 第 8 階段：0.5.0 實測後的修正
 
-完成時：建立資料 repo 只要下載 `sw.py` 再執行 `python3 sw.py init`，流程裡沒有全域安裝；實測發現的問題都修好。發現了什麼、做法和理由見[計劃](plan-field-fixes.md)。
+完成時：建立資料 repo 只要下載 `sw.py` 再執行 `python3 sw.py init`，流程裡沒有全域安裝；實測發現的問題都修好。做法和理由見 [design.md](design.md) 第 3、6、7 節標 2026-11-29 的條目。
 
-- [x] 小修正，版本升到 `0.5.1`：旅程硬條件只用使用者說過的（I）、`save` 先檢查 Git 作者（G）、`core.hooksPath` 一樣就不寫（A）、被沙箱擋下時請使用者核准（B）、git hooks 先試 `.venv` 的 Python（D）、`.venv/` 沒有 pip 時補上或重建（E）、不能指定 subagent 角色時的派法（J）；「0.6.0 移除」改成「0.7.0 移除」。
-- [ ] 建立資料 repo 不用全域安裝，版本升到 `0.6.0`：Release 附 `sw.py`、`sw.py` 沒有設定檔時取最新正式版、舊資料 repo 升級不被未追蹤的 `sw.py` 和 `.venv/` 擋住、引擎訊息改成 `python3 sw.py`、README 精簡成三步（F、C、H）；結論併入 design.md、刪掉計劃檔。
+- [x] 小修正，版本升到 `0.5.1`：旅程硬條件只用使用者說過的、`save` 先檢查 Git 作者、`core.hooksPath` 一樣就不寫、被沙箱擋下時請使用者核准、git hooks 先試 `.venv` 的 Python、`.venv/` 沒有 pip 時補上或重建、不能指定 subagent 角色時的派法；「0.6.0 移除」改成「0.7.0 移除」。
+- [x] 建立資料 repo 不用全域安裝，版本升到 `0.6.0`：Release 附 `sw.py`、`sw.py` 沒有設定檔時取最新正式版、舊資料 repo 升級不被未追蹤的 `sw.py` 和 `.venv/` 擋住、引擎訊息改成 `python3 sw.py`、README 精簡成三步；結論併入 design.md、刪掉計劃檔。
 - [ ] 發布 `0.6.0` 後實測（使用者或其授權的 session 做，引擎 repo 的 agent 跳過）。每次測試前確認電腦上沒有全域安裝的 `seasoningway`：`python -m pip uninstall -y seasoningway`，以及 `uv tool uninstall seasoningway`。
   1. Codex 本機：新的空目錄，貼本 repo 網址，請它規劃。看它是否照 README 三步做，以及 `save` 被沙箱擋下時是否請求核准。
   2. Claude Code 本機：同上，先設好 Git 作者。

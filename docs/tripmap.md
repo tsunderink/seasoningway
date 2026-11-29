@@ -15,8 +15,8 @@
 | `cache/roads.txt`、`cache/roads.json` | 開車路網和每個地點接上的路口（選用；沒有就全用直線估） | `roads.py` |
 | `cache/place_ids.json` | Google 地圖的 Place ID（選用），只存 ID，不存 Google 的名稱、座標 | `place_ids.py` |
 | `map/photos.json`、`map/photos/` | 照片和授權資訊（選用），`photos.json` 的鍵是地點 id | 手動 |
-| `published.json` | 上次發布的 artifact slug、版本與來源和快取的雜湊 | `seasoningway published` |
-| `out/<旅程>/map/index.html` | 地圖頁，與路網、圖磚及照片一併產出 | `seasoningway render` |
+| `published.json` | 上次發布的 artifact slug、版本與來源和快取的雜湊 | `python3 sw.py published` |
+| `out/<旅程>/map/index.html` | 地圖頁，與路網、圖磚及照片一併產出 | `python3 sw.py render` |
 
 這些產物與快取的保存規則見 [設計](design.md#4-產物與快取)。旅程自己的說明（artifact 連結、照片進度、底圖已知限制）放在旅程的 `map/README.md`。
 
@@ -24,11 +24,11 @@
 
 | 指令 | 輸入與結果 |
 |---|---|
-| `seasoningway render <旅程>` | 驗證後產生 `out/<旅程>/map/`，有 `map/config.json` 的旅程才產生地圖 |
-| `seasoningway fetch <旅程> drive` | 預設讀 `itinerary.json`，或用 `--plan <JSON>` 讀地圖頁行程。透過 OSRM 試算，結果寫進 `cache/drive.txt` |
-| `seasoningway fetch <旅程> roads --pbf <檔案>` | 用已擷取旅程範圍的 OSM PBF 建路網。可用 `--date YYYY-MM-DD` 記資料日期。抓路網時另外安裝 `osmium` |
-| `seasoningway fetch <旅程> basemap --work <資料夾> --rail <GeoJSON>` | 用 N02 鐵路與地圖設定畫底圖。可用 `--date YYYYMMDD` 指定 Protomaps 建置日期 |
-| `seasoningway fetch <旅程> place-ids` | 預設查還沒有 ID 的地點。可加 `--ids <ID …>` 或 `--all`。用環境變數 `GOOG_MAPS_DEMO_KEY` 提供金鑰 |
+| `python3 sw.py render <旅程>` | 驗證後產生 `out/<旅程>/map/`，有 `map/config.json` 的旅程才產生地圖 |
+| `python3 sw.py fetch <旅程> drive` | 預設讀 `itinerary.json`，或用 `--plan <JSON>` 讀地圖頁行程。透過 OSRM 試算，結果寫進 `cache/drive.txt` |
+| `python3 sw.py fetch <旅程> roads --pbf <檔案>` | 用已擷取旅程範圍的 OSM PBF 建路網。可用 `--date YYYY-MM-DD` 記資料日期。抓路網時另外安裝 `osmium` |
+| `python3 sw.py fetch <旅程> basemap --work <資料夾> --rail <GeoJSON>` | 用 N02 鐵路與地圖設定畫底圖。可用 `--date YYYYMMDD` 指定 Protomaps 建置日期 |
+| `python3 sw.py fetch <旅程> place-ids` | 預設查還沒有 ID 的地點。可加 `--ids <ID …>` 或 `--all`。用環境變數 `GOOG_MAPS_DEMO_KEY` 提供金鑰 |
 
 底圖工具需要在工作目錄安裝 Node 的 `maplibre-gl@5`、`@protomaps/basemaps@5`、Playwright 與無頭 Chromium，另在執行引擎的 Python 環境安裝 `pmtiles shapely mapbox-vector-tile requests pillow numpy`。中文與日文字型使用 Noto Sans CJK。詳見 [底圖程式](../src/seasoningway/tripmap/basemap_tiles.py)。
 
@@ -36,8 +36,8 @@
 
 ## 發布
 
-1. 第一次：發布 `out/<旅程>/map/` 的頁面和相鄰資源，再執行 `seasoningway published <旅程> <版本號> --slug <slug>`。
-2. 更新：`check` 會指出變動的來源和快取。重新 render 和發布，移除已從產物刪掉的檔案，再執行 `seasoningway published <旅程> <新版本號>`。
+1. 第一次：發布 `out/<旅程>/map/` 的頁面和相鄰資源，再執行 `python3 sw.py published <旅程> <版本號> --slug <slug>`。
+2. 更新：`check` 會指出變動的來源和快取。重新 render 和發布，移除已從產物刪掉的檔案，再執行 `python3 sw.py published <旅程> <新版本號>`。
 
 artifact 的一個版本最多 512 個檔，頁面、照片、底圖大圖加起來要在這之內，所以圖磚每 4×4 張拼成一張大圖。
 
@@ -51,7 +51,7 @@ artifact 的一個版本最多 512 個檔，頁面、照片、底圖大圖加起
 
 ## 改地點
 
-- 一個地點就是一個檔：`places/<id>.json`。改完後，用 `seasoningway check` 驗證 schema。
+- 一個地點就是一個檔：`places/<id>.json`。改完後，用 `python3 sw.py check` 驗證 schema。
 - 不能改 `id`，也不能改檔名：使用者的行程、星號、`photos.json`、`place_ids.json` 都是用 id 記的。刪地點前，先確認行程和星號裡沒有用到它。
 - `as_of` 是整筆資料的查詢日期：整筆的來源都重新對過才改；只改推薦度這類 Claude 自己的評估時不改。`visit.as_of` 是停留時間的查詢日期，另外記。
 - 新增：照 schema 寫一個新檔，檔名就是 `id`。蒐集的經過（使用者要求、候選從哪裡來、挑選標準、排除了什麼、未確認的事）寫進旅程的 `research/scouting.md`。

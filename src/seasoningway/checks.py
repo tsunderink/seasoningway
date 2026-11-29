@@ -10,7 +10,7 @@ from pathlib import Path, PurePosixPath
 from urllib.parse import unquote
 
 from .adapters import adapter_problems
-from .common import CONFIG, ENGINE_DOCS, TRIPS, Problem, real_date
+from .common import CONFIG, ENGINE_DOCS, RUN, TRIPS, Problem, real_date
 from .config import ASSISTANTS, Config, config_problems
 from .gitops import files_to_scan
 from .pii import check_pii
@@ -318,7 +318,7 @@ def inspect_data(root: Path, today: date) -> CheckReport:
     trips_dir = root / TRIPS
     if trips_dir.is_dir():
         problems += [
-            f"{TRIPS}/{d.name}：缺少 README.md（新旅程請用 seasoningway new 建立）"
+            f"{TRIPS}/{d.name}：缺少 README.md（新旅程請用 {RUN} new 建立）"
             for d in sorted(trips_dir.iterdir())
             if d.is_dir() and not (d / "README.md").is_file()
         ]

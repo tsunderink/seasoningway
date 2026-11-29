@@ -5,7 +5,7 @@ from pathlib import Path
 from . import __version__
 from .adapters import GIT_EVENTS, adapter_files, adapter_path, project_files
 from .checks import print_issues, run_check
-from .common import CONFIG, OUT, PROFILE, TRIPS, Problem, data_path
+from .common import CONFIG, OUT, PROFILE, RUN, TRIPS, Problem, data_path
 from .config import config_problems, engine_warning
 from .files import write_text
 from .gitops import (Target, active_operation, checked_git, dirty, enable_hooks, git_path, git_repo_problem,
@@ -97,7 +97,7 @@ def verify_data(root: Path, today: date) -> None:
 def sync_failure(root: Path, operation: str, error: Problem) -> Problem:
     pending = unmerged(root)
     detail = "\n".join(pending) if pending else str(error)
-    return Problem(f"{operation} 尚未完成，整合衝突並確認驗證通過後再執行 seasoningway save\n{detail}")
+    return Problem(f"{operation} 尚未完成，整合衝突並確認驗證通過後再執行 {RUN} save\n{detail}")
 
 
 def continue_sync(root: Path, operation: str, marker: Path) -> None:

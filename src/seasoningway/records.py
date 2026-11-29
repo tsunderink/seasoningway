@@ -10,14 +10,15 @@ from decimal import Decimal
 from importlib.resources import files
 from pathlib import Path
 
-from .common import CONFIG, DATE_RE, TRIPS, Problem, real_date
+from .common import CONFIG, DATE_RE, RUN, TRIPS, VENV, Problem, real_date
 
 SCHEMAS = files("seasoningway").joinpath("schemas")
 
 
 RECORDS = {"budget.json": "budget", "bookings.json": "bookings", "itinerary.json": "itinerary"}  # 旅程資料夾裡的紀錄檔 → schema
 NESTED_RECORDS = {("places", None): "place", ("map", "config.json"): "map"}  # 旅程子資料夾裡的紀錄（None＝資料夾裡所有 .json）
-JSONSCHEMA_MISSING = "缺少 jsonschema 套件：執行 pip install seasoningway"
+JSONSCHEMA_MISSING = (f"缺少 jsonschema 套件：刪掉 {VENV}/seasoningway-install.txt 再用 {RUN} 執行一次，引擎會重裝（需要網路）；"
+                      f"仍然出現就刪掉 {VENV}/ 再執行一次")
 
 
 def missing_dependency() -> str | None:
@@ -269,7 +270,7 @@ def stale_values(name: str, data, today: date) -> list[tuple[tuple, str]]:
 def read_record(root: Path, path: Path) -> dict:
     rel = path.relative_to(root).as_posix()
     if not path.is_file():
-        raise Problem(f"找不到 {rel}（舊格式的旅程先執行 seasoningway migrate）")
+        raise Problem(f"找不到 {rel}（舊格式的旅程先執行 {RUN} migrate）")
     text = path.read_text(encoding="utf-8")
     problems = record_problems(rel, text)
     if problems:

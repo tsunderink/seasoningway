@@ -382,7 +382,7 @@ class RepoTest(unittest.TestCase):
         new = config.FORMAT + 1
         with mock.patch.object(config, "FORMAT", new), mock.patch.dict(project.MIGRATIONS, {new: upgrade}):
             self.assertEqual(config.config_problems(self.root)[1],
-                             [f"資料格式是第 {new - 1} 版，這版引擎要第 {new} 版：執行 seasoningway migrate"])
+                             [f"資料格式是第 {new - 1} 版，這版引擎要第 {new} 版：執行 python3 sw.py migrate"])
             with contextlib.redirect_stdout(io.StringIO()) as out:
                 self.assertEqual(cli.main(["migrate"], root=self.root, today=TODAY), 0)
             self.assertIn("拿掉 legacy", out.getvalue())

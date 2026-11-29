@@ -12,6 +12,7 @@ from unittest import mock
 
 from fixture_project import INSTALL_ENV, TEST_SOURCE, fake_engine, seed_project
 from seasoningway import __version__, cli, gitops
+from seasoningway.common import LAUNCHER
 from seasoningway.config import FORMAT
 
 TODAY = date(2098, 11, 1)
@@ -307,6 +308,70 @@ class SaveTest(unittest.TestCase):
         self.assertIn(f"還沒自動升級到引擎 {__version__}：Git 沒有設定作者", output)
         self.assertEqual(self.git(self.root, "status", "--porcelain"), "")
         self.assertEqual(self.git(self.root, "rev-parse", "HEAD"), head)
+
+    def old_repo(self) -> str:
+        """0.4.x 的資料 repo 照 README 下載了 sw.py，sw.py 建了 .venv/：兩者都未追蹤，engine 是舊版。"""
+        self.root = self.directory / "old-repo"
+        self.root.mkdir()
+        self.git(self.root, "init", "-b", "main")
+        self.identity(self.root)
+        self.ok("init")
+        launcher = (self.root / LAUNCHER).read_text(encoding="utf-8")
+        self.edit_config('# mode = "main"', 'mode = "main"')
+        bypass = ("-c", "core.hooksPath=.git/hooks")  # 0.4.x 的 hooks 不經 sw.py，這裡不測
+        self.git(self.root, "add", ".")
+        self.git(self.root, *bypass, "commit", "-qm", "升級後的樣子")
+        self.git(self.root, "rm", "-q", "--cached", LAUNCHER)
+        ignore = (self.root / ".gitignore").read_text(encoding="utf-8")
+        self.write(".gitignore", ignore.replace("/.venv/\n", ""))
+        self.edit_config(f'engine = "{__version__}"', 'engine = "0.4.1"')
+        self.git(self.root, *bypass, "commit", "-qam", "0.4.x 的資料 repo")
+        self.git(self.directory, "init", "--bare", "-b", "main", str(self.origin))
+        self.git(self.root, "remote", "add", "origin", str(self.origin))
+        self.git(self.root, *bypass, "push", "-u", "origin", "main")
+        self.assertEqual((self.root / LAUNCHER).read_text(encoding="utf-8"), launcher)  # 照 README 下載的
+        fake_engine(self.root)  # 也是 .venv/ 底下的未追蹤檔
+        self.enterContext(mock.patch("seasoningway.status.editable_install", return_value=False))
+        self.enterContext(mock.patch.dict(os.environ, {INSTALL_ENV: TEST_SOURCE}))
+        return launcher
+
+    def assert_saved_with_launcher(self):
+        self.assertEqual(self.git(self.root, "ls-files", LAUNCHER), LAUNCHER)
+        self.assertEqual(self.git(self.root, "status", "--porcelain", "--untracked-files=all"), "")
+        self.assertEqual(self.git(self.origin, "rev-parse", "main"), self.git(self.root, "rev-parse", "HEAD"))
+
+    def test_old_repo_upgrades_with_downloaded_launcher_and_venv(self):
+        launcher = self.old_repo()
+        head = self.git(self.root, "rev-parse", "HEAD")
+        self.write(LAUNCHER, launcher + "# 改過\n")
+        self.assertIn(f"還沒自動升級到引擎 {__version__}：工作區有未保存的改動", self.ok("status"))  # 不是範本就不略過
+        self.assertEqual(self.git(self.root, "rev-parse", "HEAD"), head)
+        self.write(LAUNCHER, launcher)
+        moved = self.origin.rename(self.directory / "offline.git")
+        self.assertIn(f"還沒自動升級到引擎 {__version__}：git fetch 失敗", self.ok("status"))
+        self.assertEqual((self.root / LAUNCHER).read_text(encoding="utf-8"), launcher)
+        moved.rename(self.origin)
+        output = self.ok("status")
+        self.assertIn(f"已自動把資料 repo 從引擎 0.4.1 升級到 {__version__} 並保存", output)
+        self.assertEqual((self.root / LAUNCHER).read_text(encoding="utf-8"), launcher)
+        self.assertIn("/.venv/", (self.root / ".gitignore").read_text(encoding="utf-8").splitlines())
+        self.assert_saved_with_launcher()
+
+    def test_old_repo_fast_forwards_when_remote_already_tracks_launcher(self):
+        """另一台電腦已經升級並 push：未追蹤的 sw.py 會擋住 pull，先刪掉再快轉。"""
+        self.old_repo()
+        self.clone_peer()
+        self.git(self.peer, "revert", "--no-edit", "HEAD")  # 還原成升級後的樣子：追蹤 sw.py、忽略 .venv/
+        self.git(self.peer, "push", "origin", "main")
+        launcher = (self.root / LAUNCHER).read_text(encoding="utf-8")
+        self.git(self.root, "-c", "core.hooksPath=.git/hooks", "commit", "-q", "--allow-empty", "-m", "分岔")
+        self.assertIn(f"還沒自動升級到引擎 {__version__}：git merge 失敗", self.ok("status"))
+        self.assertEqual((self.root / LAUNCHER).read_text(encoding="utf-8"), launcher)  # 快轉前移開的要放回去
+        self.git(self.root, "reset", "-q", "--hard", "HEAD~1")
+        output = self.ok("status")
+        self.assertNotIn("自動", output)
+        self.assertEqual(self.git(self.root, "rev-parse", "HEAD"), self.git(self.peer, "rev-parse", "HEAD"))
+        self.assert_saved_with_launcher()
 
     def test_status_and_save_do_not_rewrite_enabled_hooks_path(self):
         """.git 唯讀時（例如沙箱）寫設定會失敗。git 寫設定是寫鎖檔再換名，有寫就會換 inode 和修改時間。"""

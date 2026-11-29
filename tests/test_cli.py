@@ -1,6 +1,7 @@
 import contextlib
 import io
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -32,6 +33,22 @@ class CliTest(unittest.TestCase):
         self.assertEqual(code, 0)
         for command in cli.COMMANDS:
             self.assertIn(command.name, out)
+        self.assertIn("usage: python3 sw.py", out)
+
+    def test_no_bare_engine_command(self):
+        # 電腦上沒有全域的 seasoningway 指令；叫 agent 執行時一律寫 python3 sw.py
+        names = "|".join(command.name for command in cli.COMMANDS)
+        bare = re.compile(rf"seasoningway ({names})\b")
+        package = Path(cli.__file__).parent
+        docs = Path(__file__).parents[1] / "docs"
+        paths = [p for p in package.rglob("*") if p.is_file() and "__pycache__" not in p.parts]
+        paths += [docs / "tripmap.md", docs / "data-spec.md"]
+        self.assertGreater(len(paths), 50)
+        found = [f"{path}:{text[:match.start()].count(chr(10)) + 1}"
+                 for path in paths
+                 for text in [path.read_text(encoding="utf-8")]
+                 for match in bare.finditer(text)]
+        self.assertEqual(found, [])
 
     def test_guide_lists_available_topics_and_rejects_unknown(self):
         code, out, _ = run("guide", "--help")
@@ -101,7 +118,7 @@ class CliTest(unittest.TestCase):
         os.chdir(nested)
         code, _, err = run("budget", "2099-01-example")
         self.assertEqual(code, 1)
-        self.assertIn("第 3 版：請先執行 seasoningway migrate", err)
+        self.assertIn("第 3 版：請先執行 python3 sw.py migrate", err)
         self.assertEqual(cli.resolve_root(cli.BY_NAME["check"], None), empty.resolve())
         self.assertEqual(cli.resolve_root(cli.BY_NAME["init"], None), nested.resolve())
         self.assertIsNone(cli.resolve_root(cli.BY_NAME["hook"], None))

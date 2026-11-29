@@ -2,7 +2,7 @@
 
 ## 初始化
 
-1. 在資料 repo 根目錄執行 `seasoningway init`。
+1. 在資料 repo 根目錄執行 `python3 sw.py init`。
 2. 問使用者要用哪種 Git 保存方式和預算基準幣別，依 `seasoningway.toml` 的註解設定。同行者用角色代稱。
 3. 問查簽證所需的國籍與護照種類、出發城市、常用機場、看得懂的語言，記進 `profile/preferences.md` 並附日期。
 4. 執行 `python3 sw.py save`。
