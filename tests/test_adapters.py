@@ -96,7 +96,9 @@ class AdapterTest(DataRepoTest):
                 self.assertIn(f"`python3 sw.py guide {name}`", skill)
         claude_settings = json.loads((self.root / ".claude/settings.json").read_text(encoding="utf-8"))
         self.assertEqual(set(claude_settings), {"$comment", "permissions"})  # 不再產生 hooks
-        self.assertEqual(claude_settings["permissions"]["allow"], ["Bash(python3 sw.py:*)", "Bash(py sw.py:*)"])
+        self.assertEqual(claude_settings["permissions"]["allow"], [
+            "Bash(python3 sw.py:*)", "Bash(py sw.py:*)",
+            "Bash(.venv/bin/python sw.py:*)", "Bash(.venv/Scripts/python.exe sw.py:*)"])  # AGENTS.md 的替代執行方式
         self.assertFalse((self.root / ".codex/hooks.json").exists())
         for agent, topic in (("spot-scout", "scout"), ("fact-checker", "recheck")):
             claude = (self.root / f".claude/agents/{agent}.md").read_text(encoding="utf-8")
@@ -296,7 +298,7 @@ class AdapterTest(DataRepoTest):
 
 
 class LegacyAgentHooksTest(DataRepoTest):
-    """0.5.0 以前產生的 Claude、Codex hooks 還會呼叫 hook claude|codex，到 0.6.0 都不能擋住 agent。"""
+    """0.5.0 以前產生的 Claude、Codex hooks 還會呼叫 hook claude|codex，到 0.7.0 都不能擋住 agent。"""
 
     LEGACY_SETTINGS = {"permissions": {"allow": ["Bash(seasoningway:*)"]}, "hooks": {
         "SessionStart": [{"hooks": [{"type": "command", "command": "seasoningway hook claude session-start",
@@ -375,6 +377,23 @@ class GitHooksTest(DataRepoTest):
         self.write("profile/notes.md", "筆記\n")
         self.ok(self.git("add", "--all"))
         self.ok(self.git("commit", "-m", "初次保存"))
+
+        # 沙箱執行不了執行別名時 PATH 上沒有能用的 Python，改用 .venv 的
+        (bin_dir / "py").unlink()
+        for name in ("py", "python"):
+            (bin_dir / name).symlink_to(bin_dir / "python3")
+        self.write("profile/more.md", SYNTHETIC_PII + "\n")
+        self.ok(self.git("add", "--all"))
+        result = self.git("commit", "-m", "更新筆記")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("找不到 Python 3.13 以上", result.stderr)
+        (self.root / ".venv/bin/python").symlink_to(sys.executable)
+        result = self.git("commit", "-m", "更新筆記")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("護照號碼", result.stdout + result.stderr)  # 經 .venv 的 Python 執行到 check
+        self.write("profile/more.md", "更多筆記\n")
+        self.ok(self.git("add", "--all"))
+        self.ok(self.git("commit", "-m", "更新筆記"))
 
     def test_pre_push_checks_initial_commit_lines_and_messages(self):
         bare = self.root.parent / "remote.git"

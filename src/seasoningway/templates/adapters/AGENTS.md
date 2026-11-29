@@ -3,7 +3,7 @@
 
 旅程資料留在私人 repo。以檔案為事實來源。每個 session 先執行 `python3 sw.py status`，再讀 `profile/preferences.md`、`profile/lessons.md` 和這次旅程的 README。使用者的規則寫在 `profile/`。
 
-引擎一律用 `python3 sw.py <指令>` 執行，它會把 `seasoningway.toml` 指定的版本裝進 `.venv/`。Windows 上 `python3` 不能用時，改用 `py sw.py`。
+引擎一律用 `python3 sw.py <指令>` 執行，它會把 `seasoningway.toml` 指定的版本裝進 `.venv/`。`python3` 不能用時改用 `py sw.py`；兩個都不能用（例如沙箱執行不了 Windows 的 App 執行別名）時，用 `.venv` 裡的 Python（Windows 是 `.venv/Scripts/python.exe`，其他是 `.venv/bin/python`；路徑寫斜線，Git Bash 和 PowerShell 都能用），或任何 3.13 以上的 Python 執行 `sw.py`。指令被沙箱擋下（沒有網路、`.git` 唯讀）時，請使用者核准在沙箱外執行同一個指令。
 
 ## 工作流程
 
@@ -16,6 +16,7 @@
 ## 事實來源
 
 - 決定寫進旅程 README「已決定」並附日期，改變時更新原條目及日期。未決事項列在「待決定」，「下一步」依急迫性排列，開頭寫誰做、何時、做什麼。
+- 旅程的出發地、目的地、日期、人數、預算只用使用者說過的，缺了就問；代為決定的標明是提議，寫進旅程 README「待決定」，還沒有旅程時寫進 `wishlist.md`。
 - 每件事放一處，從其他檔案連過去。查到的事實放 `research/`；行程、預算、預訂各用 `itinerary.json`、`budget.json`、`bookings.json` 作紀錄，照各檔的 `$schema` 填寫。連結指向來源檔。
 
 ## 個資

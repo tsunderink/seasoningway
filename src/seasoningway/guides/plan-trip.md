@@ -9,7 +9,7 @@
 
 ## 開新旅程
 
-- 沒有大概月份的點子記在 `wishlist.md`。有了月份就執行 `python3 sw.py new YYYY-MM-英文地名 --title 中文標題 --travelers 人數`，並從 wishlist 移除。
+- 沒有大概月份的點子記在 `wishlist.md`。使用者說了目的地、大概月份和人數就執行 `python3 sw.py new YYYY-MM-英文地名 --title 中文標題 --travelers 人數`，並從 wishlist 移除。使用者請你代選目的地或月份時，還沒有旅程 README 可寫，提議在對話裡說或記進 `wishlist.md` 並標明是助理的提議；使用者同意後才執行 `new`。
 - 日期變動：用 `git mv` 改資料夾名稱，再 `python3 sw.py render`。
 - 進度寫在旅程 README 開頭的 `status`：構想 → 規劃中 → 已訂妥 → 旅行中 → 已結束。
 - 要做地圖頁時照 [地圖規格](https://github.com/tsunderink/seasoningway/blob/main/docs/tripmap.md)：先寫 `map/config.json`、`map/regions.json`，地點用 `scout` 蒐集；還綁著日本或自駕的地方見 [地圖待辦](https://github.com/tsunderink/seasoningway/blob/main/docs/roadmap.md)。
@@ -22,6 +22,8 @@
 2. 定硬條件：日期、航班、人數、預算（README 開頭的 `budget_target`）、必去項目、每天移動上限、住宿條件。另外查：
    - 入境規定（簽證、停留天數、入境手續）：寫進 `research/`。`check` 在出發前 60 天還沒有這份筆記、出發前 14 天內還沒重查時會提醒。
    - 當地行事曆：假日、大型考試等會訂滿旅館的日子。
+
+   出發地、目的地、日期、人數、預算只用使用者說過的，缺了就問，不要自己假設。使用者請你代為決定時，把提議寫進旅程 README「待決定」並標明是助理的提議；使用者同意後才寫進 `budget_target`、`itinerary.json`。
 3. 找候選景點，附來源和查詢日期。來源要涵蓋三種觀點：外國旅客、當地口碑、美食評分（日本用 japan-guide、じゃらん、食べログ）。季節營業和路況另外查。候選多的時候執行 `python3 sw.py guide scout` 並分區蒐集。
 4. 依旅行月份給每個點 1–5 級推薦度，每一級的意思固定，並寫理由。推薦度和整年口碑分開寫清楚。
 5. 先問使用者要自己排行程（有地圖頁的話可以在地圖頁排），還是助理先排草案。

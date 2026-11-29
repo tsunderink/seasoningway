@@ -60,7 +60,7 @@ def configure_save(p: argparse.ArgumentParser) -> None:
 
 
 def configure_hook(p: argparse.ArgumentParser) -> None:
-    p.add_argument("tool", choices=("claude", "codex", "git"), help="執行 hook 的工具（claude、codex 到 0.6.0 移除）")
+    p.add_argument("tool", choices=("claude", "codex", "git"), help="執行 hook 的工具（claude、codex 到 0.7.0 移除）")
     p.add_argument("event", help="hook 事件")
     p.add_argument("hook_args", nargs=argparse.REMAINDER, help=argparse.SUPPRESS)
 

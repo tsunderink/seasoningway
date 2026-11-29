@@ -260,6 +260,69 @@ class SaveTest(unittest.TestCase):
         self.assertEqual(self.git(self.root, "rev-parse", "HEAD"), head)
         self.assertIn('engine = "0.0.1"', (self.root / "seasoningway.toml").read_text(encoding="utf-8"))
 
+    def without_identity(self):
+        """模擬沒有設定 Git 作者的電腦（例如 CI）：不讀全域設定、不從主機名稱猜。"""
+        empty = self.directory / "empty.gitconfig"
+        empty.touch()
+        self.enterContext(mock.patch.dict(os.environ, {"GIT_CONFIG_GLOBAL": str(empty), "GIT_CONFIG_NOSYSTEM": "1"}))
+        for name in [name for name in os.environ if name.startswith(("GIT_AUTHOR_", "GIT_COMMITTER_")) or name == "EMAIL"]:
+            del os.environ[name]
+        self.git(self.root, "config", "--unset", "user.name")
+        self.git(self.root, "config", "--unset", "user.email")
+        self.git(self.root, "config", "user.useConfigOnly", "true")
+
+    def test_save_stops_before_touching_git_without_identity(self):
+        self.remote("main")
+        self.clone_peer()
+        remote = self.peer_save("profile/remote.md", "# 最新資料\n")
+        head = self.git(self.root, "rev-parse", "HEAD")
+        tracking = self.git(self.root, "rev-parse", "origin/main")
+        self.without_identity()
+        self.assertIn("Git 沒有設定作者", self.failure("save"))  # 工作區乾淨也不 fetch、pull
+        self.assertEqual(self.git(self.root, "rev-parse", "HEAD"), head)
+        self.assertEqual(self.git(self.root, "rev-parse", "origin/main"), tracking)
+
+        self.write("profile/local.md", "# 待保存\n")
+        output = self.failure("save")
+        self.assertIn("Git 沒有設定作者", output)
+        self.assertIn("不要自行填入", output)
+        self.assertEqual(self.git(self.root, "diff", "--cached", "--name-only"), "")
+        self.assertEqual(self.git(self.root, "rev-parse", "HEAD"), head)
+        self.assertIn("Git 沒有設定作者", self.failure("save", "--check"))
+        self.assertIn("Git 沒有設定作者", self.ok("status"))
+
+        self.identity(self.root)
+        self.ok("save")
+        self.assertEqual(self.git(self.root, "rev-parse", "HEAD~1"), remote)
+        self.assertEqual(self.git(self.origin, "rev-parse", "main"), self.git(self.root, "rev-parse", "HEAD"))
+        self.assertNotIn("Git 沒有設定作者", self.ok("status"))
+
+    def test_status_does_not_auto_upgrade_without_git_identity(self):
+        self.remote("main")
+        self.pin_old_engine()
+        head = self.git(self.root, "rev-parse", "HEAD")
+        self.without_identity()
+        with mock.patch("seasoningway.status.editable_install", return_value=False):
+            _, output = self.invoke("status")
+        self.assertIn(f"還沒自動升級到引擎 {__version__}：Git 沒有設定作者", output)
+        self.assertEqual(self.git(self.root, "status", "--porcelain"), "")
+        self.assertEqual(self.git(self.root, "rev-parse", "HEAD"), head)
+
+    def test_status_and_save_do_not_rewrite_enabled_hooks_path(self):
+        """.git 唯讀時（例如沙箱）寫設定會失敗。git 寫設定是寫鎖檔再換名，有寫就會換 inode 和修改時間。"""
+        self.remote("main")
+        (self.root / ".githooks").mkdir()
+        self.ok("status")
+        config = gitops.git_path(self.root, "config")
+        before = config.stat()
+        self.ok("status")
+        self.ok("save")
+        after = config.stat()
+        self.assertEqual((after.st_ino, after.st_mtime_ns), (before.st_ino, before.st_mtime_ns))
+        self.git(self.root, "config", "--unset", "core.hooksPath")
+        self.ok("status")
+        self.assertEqual(self.git(self.root, "config", "core.hooksPath"), ".githooks")
+
     def test_save_check_keeps_index_and_refs(self):
         self.remote("main")
         self.write("profile/local.md", "# 待保存\n")

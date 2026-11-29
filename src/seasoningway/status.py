@@ -13,7 +13,7 @@ from .checks import print_issues, run_check
 from .common import TRIPS, Problem
 from .config import FORMAT, Config, config_problems, engine_warning, load_config
 from .save import cmd_save
-from .gitops import active_operation, checked_git, dirty, git_repo_problem, git_sync, sync_target
+from .gitops import active_operation, dirty, enable_hooks, git_repo_problem, git_sync, identity_problem, sync_target
 from .trips import load_trips, section_lines
 
 
@@ -54,8 +54,7 @@ def sync_status(root: Path, mode: str) -> None:
         raise Problem(error)
     if operation := active_operation(root):
         raise Problem(f"Git 正在執行 {operation}，請先結束這個操作")
-    if (root / ".githooks").is_dir():
-        checked_git(root, "config", "--local", "core.hooksPath", ".githooks")
+    enable_hooks(root)
     if dirty(root):
         raise Problem("工作區有未保存的改動，請先處理")
     target = sync_target(root, mode)
@@ -104,8 +103,13 @@ def cmd_status(args, root: Path, today: date) -> int:
     cfg, config_errors = config_problems(root)
     notes = []
     # 格式較舊只是還沒 migrate，upgrade 會一起處理；其他設定問題先修
-    upgrade = upgrade_due(cfg) and (not config_errors or 0 < cfg.format < FORMAT)
-    if not upgrade and (warning := engine_warning(cfg)):
+    due = upgrade_due(cfg) and (not config_errors or 0 < cfg.format < FORMAT)
+    # 沒有 Git 作者時升級了也保存不了，先不改檔；開場就提醒，讓 agent 先問使用者
+    identity = None if git_repo_problem(root) else identity_problem(root)
+    if identity:
+        notes.append(f"還沒自動升級到引擎 {__version__}：{identity}" if due else identity)
+    upgrade = due and not identity
+    if not due and (warning := engine_warning(cfg)):
         notes.append(warning)
     elif upgrade or not config_errors:
         try:

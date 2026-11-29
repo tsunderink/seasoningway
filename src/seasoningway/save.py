@@ -8,8 +8,8 @@ from .checks import print_issues, run_check
 from .common import CONFIG, OUT, PROFILE, TRIPS, Problem, data_path
 from .config import config_problems, engine_warning
 from .files import write_text
-from .gitops import (Target, active_operation, checked_git, dirty, git_path, git_repo_problem,
-                     git_sync, run_git, sync_target, unmerged, unpushed_count)
+from .gitops import (Target, active_operation, checked_git, dirty, enable_hooks, git_path, git_repo_problem,
+                     git_sync, identity_problem, run_git, sync_target, unmerged, unpushed_count)
 from .pii import scan_text
 
 
@@ -143,6 +143,8 @@ def save_check(root: Path, today: date) -> int:
     if error := git_repo_problem(root):
         problems.append(error)
     else:
+        if identity := identity_problem(root):
+            problems.append(identity)
         if operation := active_operation(root):
             problems.append(f"Git 正在執行 {operation}")
         if dirty(root):
@@ -168,6 +170,9 @@ def cmd_save(args, root: Path, today: date) -> int:
     verify_data(root, today)
     if error := git_repo_problem(root):
         raise Problem(error)
+    # 在 git add 和繼續 rebase、merge 之前檢查，失敗時不會停在做到一半
+    if error := identity_problem(root):
+        raise Problem(error)
 
     cfg, _ = config_problems(root)
     mode = cfg.git_mode or "local"
@@ -182,8 +187,7 @@ def cmd_save(args, root: Path, today: date) -> int:
     else:
         marker.unlink(missing_ok=True)
     target = sync_target(root, mode)
-    if (root / ".githooks").is_dir():
-        checked_git(root, "config", "--local", "core.hooksPath", ".githooks")
+    enable_hooks(root)
     committed = commit_changes(root, paths, args.message)
 
     if target and not run_git(root, "rev-parse", "--verify", "--quiet", "HEAD").returncode:

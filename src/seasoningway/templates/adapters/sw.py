@@ -2,7 +2,7 @@
 # {{generated}}
 """seasoningway 啟動器：把 seasoningway.toml 指定版本的引擎裝進 .venv/，再把參數交給它執行。
 
-用法：python3 sw.py <指令> [參數]。Windows 上 python3 不能用時，改用 py sw.py。
+用法：python3 sw.py <指令> [參數]。python3 不能用時見資料 repo 的 AGENTS.md。
 只用 Python 標準庫，給還沒安裝引擎的新環境用。
 """
 import os
@@ -80,16 +80,66 @@ def step(args: list, error: str) -> None:
         fail(error)
 
 
+def require_venv_modules(note: str = "") -> None:
+    import importlib.util
+    if importlib.util.find_spec("venv") is None or importlib.util.find_spec("ensurepip") is None:
+        fail("這個 Python 缺少 venv 或 ensurepip 模組，無法建立 .venv/。"
+             f"Debian、Ubuntu 請安裝 python3-venv（例如 apt install python{MINIMUM[0]}.{MINIMUM[1]}-venv）後再執行一次。"
+             + note)
+
+
+def create_venv() -> None:
+    require_venv_modules()
+    print("sw.py：建立 .venv/", file=sys.stderr)
+    if subprocess.run([sys.executable, "-m", "venv", str(VENV)], stdout=sys.stderr).returncode:
+        shutil.rmtree(VENV, ignore_errors=True)
+        fail("建立 .venv/ 失敗，請看上面的訊息")
+
+
+def venv_python(*args: str) -> subprocess.CompletedProcess:
+    try:
+        return subprocess.run([str(PYTHON), *args], capture_output=True, text=True)
+    except OSError as error:
+        return subprocess.CompletedProcess(args, 1, "", str(error))
+
+
+def venv_problem() -> str | None:
+    """已有的 .venv/ 要重建的原因，可以用時回傳 None。沒有 pip 時先試著補上。
+    .venv/ 可能是別的工具建的：沒有 pip，或 Python 版本太舊（git hooks 會先試它）。"""
+    result = venv_python("-c", "import sys; print('%d.%d' % sys.version_info[:2])")
+    found = re.fullmatch(r"(\d+)\.(\d+)", result.stdout.strip()) if not result.returncode else None
+    if not found:
+        return "Python 不能執行"
+    if tuple(map(int, found.groups())) < MINIMUM:
+        return f"Python 是 {found[1]}.{found[2]}，需要 {MINIMUM[0]}.{MINIMUM[1]} 以上"
+    if venv_python("-m", "pip", "--version").returncode:
+        print("sw.py：.venv/ 沒有 pip，補上", file=sys.stderr)
+        venv_python("-m", "ensurepip", "--upgrade", "--default-pip")
+        if venv_python("-m", "pip", "--version").returncode:
+            return "沒有 pip"
+    return None
+
+
+def rebuild_venv(reason: str) -> None:
+    """刪掉重建前先確認建得起來，不通過就不動 .venv/。"""
+    if Path(sys.prefix).resolve() == VENV.resolve():
+        # 刪了就沒有 Python 可以重建，Windows 上 python.exe 還被鎖住、只刪一半
+        fail(f".venv/ {reason}：請用 .venv/ 外的 Python {MINIMUM[0]}.{MINIMUM[1]} 以上執行一次 sw.py，讓它重建 .venv/；"
+             "沙箱裡沒有別的 Python 時，請使用者核准在沙箱外執行")
+    require_venv_modules("沒有動 .venv/。")
+    print(f"sw.py：重建 .venv/（{reason}）", file=sys.stderr)
+    try:
+        shutil.rmtree(VENV)
+    except OSError as error:
+        fail(f"刪不掉 .venv/（{error}）：關掉正在用它的程式後再執行一次")
+
+
 def install(source: str) -> None:
+    # 懸空的 symlink 不算檔案，但 venv 建不過去，也要走重建
+    if (PYTHON.is_file() or PYTHON.is_symlink()) and (reason := venv_problem()):
+        rebuild_venv(reason)
     if not PYTHON.is_file():
-        import importlib.util
-        if importlib.util.find_spec("venv") is None or importlib.util.find_spec("ensurepip") is None:
-            fail("這個 Python 缺少 venv 或 ensurepip 模組，無法建立 .venv/。"
-                 f"Debian、Ubuntu 請安裝 python3-venv（例如 apt install python{MINIMUM[0]}.{MINIMUM[1]}-venv）後再執行一次。")
-        print("sw.py：建立 .venv/", file=sys.stderr)
-        if subprocess.run([sys.executable, "-m", "venv", str(VENV)], stdout=sys.stderr).returncode:
-            shutil.rmtree(VENV, ignore_errors=True)
-            fail("建立 .venv/ 失敗，請看上面的訊息")
+        create_venv()
     MARKER.unlink(missing_ok=True)
     print(f"sw.py：安裝引擎 {source}", file=sys.stderr)
     pip = [PYTHON, "-m", "pip", "--disable-pip-version-check", "--quiet"]
@@ -99,10 +149,13 @@ def install(source: str) -> None:
 
 
 def configure_hooks() -> None:
+    """已經設好就不寫：.git 唯讀時（例如沙箱）寫入會失敗。"""
     if (ROOT / ".githooks").is_dir() and (ROOT / ".git").exists():
+        config = ["git", "-C", str(ROOT), "config", "--local"]
         try:
-            subprocess.run(["git", "-C", str(ROOT), "config", "--local", "core.hooksPath", ".githooks"],
-                           capture_output=True)
+            current = subprocess.run([*config, "--get", "core.hooksPath"], capture_output=True, text=True).stdout
+            if current.strip() != ".githooks":
+                subprocess.run([*config, "core.hooksPath", ".githooks"], capture_output=True)
         except OSError:
             pass
 

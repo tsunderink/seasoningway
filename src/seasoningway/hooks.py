@@ -17,7 +17,7 @@ from .pii import added_pii, scan_text
 from .status import cmd_status
 
 # 0.5.0 起不再產生 Claude、Codex 的 hooks。還沒 upgrade 的資料 repo 仍會呼叫這些事件；
-# 參數解析失敗會以代碼 2 結束，Claude 會當成阻擋，所以保留到 0.6.0 再移除。
+# 參數解析失敗會以代碼 2 結束，Claude 會當成阻擋，所以保留到 0.7.0 再移除。
 LEGACY_EVENTS = ("session-start", "pre-edit", "post-edit", "stop")
 GIT_OID = re.compile(r"(?:[0-9a-f]{40}|[0-9a-f]{64})")
 

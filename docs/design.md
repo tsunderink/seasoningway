@@ -46,22 +46,22 @@ AGENTS.md 等轉接檔     由 init、upgrade 產生（第 6 節）
 
 | 指令 | 做什麼 | 取代舊引擎的 |
 |---|---|---|
-| `status` | 列出旅程、下一步、check 的問題；main、branch 模式下工作區乾淨時 `pull --ff-only`，不乾淨只提醒；有 `.githooks/` 時啟用 git hooks；2026-11-27 起依第 7 節自動升級引擎版本 | `start`、`list` |
+| `status` | 列出旅程、下一步、check 的問題；main、branch 模式下工作區乾淨時 `pull --ff-only`，不乾淨只提醒；有 `.githooks/` 時啟用 git hooks（2026-11-29 起已經啟用就不寫，`.git` 唯讀時才不會失敗）；2026-11-27 起依第 7 節自動升級引擎版本；2026-11-29 起 Git 沒有作者時提醒，讓 agent 開場先問使用者 | `start`、`list` |
 | `render [旅程]` | 驗證（同 `check`），通過才把頁面產生到 `out/<旅程>/`；不通過就不產出，逐項列出問題 | `build`、`index` |
 | `check` | 只驗證：schema、跨檔案規則、引用、過期、個資；2026-11-28 起也比對轉接檔（第 6 節） | `check` |
 | `save [-m 說明]` | 見下 | 回合結束前的手動流程、`finish` |
-| `save --check` | 不改任何東西，回報沒通過的驗證、沒保存的改動、沒 push 的 commit | `finish` |
+| `save --check` | 不改任何東西，回報沒通過的驗證、沒保存的改動、沒 push 的 commit；2026-11-29 起也回報沒有 Git 作者 | `finish` |
 | `fetch <旅程> <種類>` | 抓要連網的資料（路線、底圖、地點 ID）寫進 `cache/` | `core/tripmap/` 的各個腳本 |
 | `new`、`migrate` | 建立旅程、升級既有資料；2026-11-28 起不再從舊模板搬到新目錄（原本 2026-11-27 起有 `--from-template`） | 同名指令 |
 | `budget <旅程>` | 計算並印出預算合計，預算頁由 `render` 產生 | `budget` |
 | `published <旅程> <版本>` | 發布後記錄來源和快取雜湊，第一次加 `--slug` | `published` |
 | `guide <主題>` | 印出流程說明（規劃、蒐集景點、重查、檢查頁面、定案、檢討） | `.agents/skills/` |
 | `init`、`upgrade` | 建立資料 repo；換版本後更新轉接檔並跑 `migrate`。2026-11-29 起，`init` 在引擎原始碼裡（`pyproject.toml` 的專案名稱是 `seasoningway`，含其子目錄）拒絕執行，請 agent 回到 workspace 根目錄；根目錄底下有引擎的 clone 時提醒刪掉 | 從模板建立、合併上游 |
-| `hook git <事件>` | 給 git hooks 呼叫。2026-11-28 起不再產生 Claude、Codex 的 hooks；`hook claude\|codex <事件>` 只留給還沒 `upgrade` 的資料 repo，`session-start` 執行 `status`（會自動升級並移除 hooks），其他事件不做事、正常結束，0.6.0 移除（原本 pre-edit、post-edit 檢查寫入，stop 執行 `save --check`） | `core/hooks.py`、`core/githooks/` |
+| `hook git <事件>` | 給 git hooks 呼叫。2026-11-28 起不再產生 Claude、Codex 的 hooks；`hook claude\|codex <事件>` 只留給還沒 `upgrade` 的資料 repo，`session-start` 執行 `status`（會自動升級並移除 hooks），其他事件不做事、正常結束（原本 pre-edit、post-edit 檢查寫入，stop 執行 `save --check`）。0.7.0 移除（2026-11-29，原本 0.6.0）：等使用者的資料 repo 升級完。舊 hooks 呼叫裸的 `seasoningway hook …`，只在有 0.5.0 以後全域安裝的電腦上跑得到；這時拿掉相容處理，`pre-edit` 等事件參數解析失敗、以代碼 2 結束，Claude 每次編輯都會被擋 | `core/hooks.py`、`core/githooks/` |
 
 **`save` 的行為：**
 
-1. 驗證，不通過就停下並列出問題。
+1. 驗證，不通過就停下並列出問題。2026-11-29 起接著檢查 Git 作者，沒有就停下，請使用者決定名字和 email 後自己設定，agent 不自行填入；這時還沒暫存檔案，也還沒繼續進行中的 rebase、merge，不會停在做到一半。
 2. 加入已追蹤檔案的改動、`trips/` 和 `profile/` 底下的新檔，以及 `seasoningway.toml` 和 `wishlist.md`（資料路徑定義在 `common.DATA_DIRS`、`DATA_FILES`）。2026-11-27 起也接受 `init`、`upgrade` 新增且內容符合範本的轉接檔與初始 Git 設定檔。其他新檔會列出來並停止保存，由 agent 移走或加進 `.gitignore`。
 3. commit 訊息由程式產生（改了哪趟旅程、哪幾種檔），`-m` 可以附一句說明。
 4. 依 `git.mode` 同步：`main` 先 `pull --rebase` 再 push；本地有還沒 push 的 merge 時改用 `--no-rebase`。`branch` 推目前分支的 upstream。`local` 只 commit。
@@ -96,12 +96,12 @@ AGENTS.md 等轉接檔     由 init、upgrade 產生（第 6 節）
 
 | 檔案 | 內容 |
 |---|---|
-| `AGENTS.md`、`CLAUDE.md` | 硬性規則（個資、只做規劃）、`render` 和 `save` 什麼時候用、`guide` 有哪些主題。2026-11-28 起開場一律執行 `status`、每完成一件事執行 `save`，指令都寫成 `python3 sw.py <指令>`（原本有「hook 未執行時」的條件句） |
-| `sw.py` | 啟動器（2026-11-28），只用標準庫：把 `engine` 指定的版本從 GitHub Release 的 ZIP 裝進 `.venv/`；`status` 時改取最新正式版和 `engine` 中較新的，交給上面的自動升級。`.venv/seasoningway-install.txt` 記錄裝的來源，不同才重裝。每次設定 `core.hooksPath`，參數、stdin 和結束代碼原樣傳給 `.venv` 裡的 `seasoningway`。環境變數 `SEASONINGWAY_INSTALL` 給測試和開發用，以任意 pip 安裝來源取代 Release 的 ZIP。Python 低於 3.13、缺 `venv` 模組時說明要裝什麼。執行 console script 而不是 `python -m seasoningway`，因為 Python 會先從目前目錄找模組 |
-| `.claude/settings.json` | 只有 `permissions`：預先允許執行 `python3 sw.py`、`py sw.py`，拒絕操作瀏覽器和電腦的 MCP 工具。2026-11-28 起不含 hooks，也不再產生 `.codex/hooks.json`，`upgrade` 刪掉舊的（原本兩者的 hook 都呼叫 `seasoningway hook …`，Claude 預先允許的是 `seasoningway`） |
+| `AGENTS.md`、`CLAUDE.md` | 硬性規則（個資、只做規劃）、`render` 和 `save` 什麼時候用、`guide` 有哪些主題。2026-11-28 起開場一律執行 `status`、每完成一件事執行 `save`，指令都寫成 `python3 sw.py <指令>`（原本有「hook 未執行時」的條件句）。2026-11-29 起寫明 `python3`、`py` 都不能用時（例如沙箱執行不了 Windows 的 App 執行別名）改用 `.venv` 的 Python 或任何 3.13 以上的 Python，被沙箱擋下時請使用者核准在沙箱外執行；旅程的出發地、目的地、日期、人數、預算只用使用者說過的，代為決定的寫成提議 |
+| `sw.py` | 啟動器（2026-11-28），只用標準庫：把 `engine` 指定的版本從 GitHub Release 的 ZIP 裝進 `.venv/`；`status` 時改取最新正式版和 `engine` 中較新的，交給上面的自動升級。`.venv/seasoningway-install.txt` 記錄裝的來源，不同才重裝。2026-11-29 起 `.venv/` 已存在時先檢查：Python 不能執行、低於 3.13，或沒有 pip 而 `ensurepip` 補不上時重建；正在用 `.venv` 的 Python 執行（刪了就沒有 Python 可以重建）或缺 `venv` 模組時停下、不動 `.venv/`。`core.hooksPath` 不是 `.githooks` 時才設定（2026-11-29，原本每次都寫），參數、stdin 和結束代碼原樣傳給 `.venv` 裡的 `seasoningway`。環境變數 `SEASONINGWAY_INSTALL` 給測試和開發用，以任意 pip 安裝來源取代 Release 的 ZIP。Python 低於 3.13、缺 `venv` 模組時說明要裝什麼。執行 console script 而不是 `python -m seasoningway`，因為 Python 會先從目前目錄找模組 |
+| `.claude/settings.json` | 只有 `permissions`：預先允許執行 `python3 sw.py`、`py sw.py`、`.venv/bin/python sw.py`、`.venv/Scripts/python.exe sw.py`（2026-11-29 加後兩個；Claude Code 在 Windows 用 Git Bash，路徑寫斜線），拒絕操作瀏覽器和電腦的 MCP 工具。2026-11-28 起不含 hooks，也不再產生 `.codex/hooks.json`，`upgrade` 刪掉舊的（原本兩者的 hook 都呼叫 `seasoningway hook …`，Claude 預先允許的是 `seasoningway`） |
 | `.claude/skills/`、`.agents/skills/` | 薄入口：什麼時候用，以及執行 `python3 sw.py guide <主題>`（2026-11-28，原本是 `seasoningway guide`） |
-| `.claude/agents/`、`.codex/agents/` | subagent 定義。讀網頁的 subagent 沒有 shell，執行不了 `guide`，所以完整的做法要寫進定義檔。2026-11-28 起它們也不寫檔，地點檔或逐行修改放在回報裡交給主 session：Claude 的定義拿掉 `Write`、`Edit`；Codex 的定義檔不能單獨關掉寫檔（`sandbox_mode` 沿用主 session），只靠指示，轉接檔仍由 `check` 保護 |
-| `.githooks/` | 依序試 `python3`、`py`、`python`，用第一個能執行且是 3.13 以上的執行 `sw.py hook git <事件>`（2026-11-28，原本直接呼叫 `seasoningway`）；`init`、`upgrade`、`status`、`save` 會設定 `core.hooksPath` |
+| `.claude/agents/`、`.codex/agents/` | subagent 定義。讀網頁的 subagent 沒有 shell，執行不了 `guide`，所以完整的做法要寫進定義檔。2026-11-28 起它們也不寫檔，地點檔或逐行修改放在回報裡交給主 session：Claude 的定義拿掉 `Write`、`Edit`；Codex 的定義檔不能單獨關掉寫檔（`sandbox_mode` 沿用主 session），只靠指示，轉接檔仍由 `check` 保護。2026-11-29 起 `scout`、`recheck` 指引要求工具不能指定角色時（例如 Codex 的 `spawn_agent`，派出的 subagent 和主 session 工具相同），在訊息裡附上該段全文或請它先執行 `guide`，並寫明不寫檔；`.codex/agents/` 照舊產生，不確定其他 Codex 介面會不會用到 |
+| `.githooks/` | 依序試 `.venv` 的 Python、`python3`、`py`、`python`，用第一個能執行且是 3.13 以上的執行 `sw.py hook git <事件>`（2026-11-28，原本直接呼叫 `seasoningway`；2026-11-29 加 `.venv` 的 Python，沙箱可能執行不了 App 執行別名）；`core.hooksPath` 不是 `.githooks` 時，`init`、`upgrade`、`status`、`save` 會設定它（2026-11-29，原本每次都寫） |
 | `.github/workflows/check.yml` | `uses: tsunderink/seasoningway@<版本>` |
 
 使用者自己的規則寫在 `profile/`。若同名轉接檔已有自訂內容，先備份並移出產生路徑，再執行 `init` 或 `upgrade`。
@@ -118,7 +118,7 @@ AGENTS.md 等轉接檔     由 init、upgrade 產生（第 6 節）
 - 資料格式另用 `format` 記版本。改紀錄 schema 或旅程 README 的欄位時，更新 `config.FORMAT`、在 `project.MIGRATIONS` 新增從前一版升級的步驟，並用虛構資料測試。`migrate` 支援從第 3 版起升級。
 - 資料 repo 的 `seasoningway.toml` 寫 `engine = "X.Y.Z"`。`upgrade` 一起改這個版本、CI 的 `uses:` 版本，並重寫轉接檔。
 - 安裝的引擎和 `engine` 的 major.minor 不同時：`status` 提醒，`save` 拒絕保存，避免用錯的格式寫資料。
-- 自動升級（2026-11-27）：安裝的引擎是已發布的版本（不是可編輯安裝）且比 `engine` 新時，`status` 在快轉同步後執行 `upgrade` 和 `save`。工作區不乾淨或設定有格式以外的問題就不升級，只提醒。安裝的引擎比較舊時照上一條處理。要跟上新版，只要用 `python3 sw.py status` 開場，`sw.py` 會安裝最新發布版（2026-11-28，原本要靠環境自行安裝，例如雲端環境的設定腳本）。
+- 自動升級（2026-11-27）：安裝的引擎是已發布的版本（不是可編輯安裝）且比 `engine` 新時，`status` 在快轉同步後執行 `upgrade` 和 `save`。工作區不乾淨、設定有格式以外的問題，或沒有 Git 作者（2026-11-29，升級了也保存不了）就不升級，只提醒。安裝的引擎比較舊時照上一條處理。要跟上新版，只要用 `python3 sw.py status` 開場，`sw.py` 會安裝最新發布版（2026-11-28，原本要靠環境自行安裝，例如雲端環境的設定腳本）。
 
 ## 8. 從舊引擎拿掉的
 

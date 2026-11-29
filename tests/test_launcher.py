@@ -3,6 +3,7 @@ import contextlib
 import importlib.util
 import io
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -105,6 +106,96 @@ class LauncherUnitTest(unittest.TestCase):
         self.assertIn("python3-venv", message)
         self.assertFalse((self.root / ".venv").exists())
 
+    def existing_venv(self, version="3.13", pip=(0,), ensurepip=1, dangling=False):
+        """已有 .venv/ 時 mock subprocess.run：pip 是依序每次 `pip --version` 的結束代碼；dangling 時 .venv 的
+        python 是指向不存在檔案的 symlink。回傳呼叫紀錄和 mock。"""
+        self.sw.PYTHON.parent.mkdir(parents=True)
+        if dangling:
+            self.sw.PYTHON.symlink_to(self.root / "removed-python")
+        else:
+            self.sw.PYTHON.touch()
+        calls, pip = [], list(pip)
+
+        def checks(args: list[str], label: str) -> None:
+            self.assertEqual(args[0], str(self.sw.PYTHON))  # 檢查的是 .venv 的 Python，不是執行 sw.py 的
+            calls.append(label)
+
+        def run(args, **kwargs):
+            args = [str(arg) for arg in args]
+            code, out = 0, ""
+            if args[1:3] == ["-m", "venv"]:
+                calls.append("venv")
+                self.sw.PYTHON.parent.mkdir(parents=True)
+                self.sw.PYTHON.touch()
+            elif args[1] == "-c":
+                checks(args, "version")
+                code, out = (1, "") if version is None else (0, version + "\n")
+            elif args[1:] == ["-m", "pip", "--version"]:
+                checks(args, "pip?")
+                code = pip.pop(0)
+            elif "ensurepip" in args:
+                checks(args, "ensurepip")
+                code = ensurepip
+            else:
+                calls.append(next(word for word in ("uninstall", "install") if word in args))
+            return subprocess.CompletedProcess(args, code, out, "")
+        return calls, run
+
+    def install_into_existing_venv(self, **venv):
+        calls, run = self.existing_venv(**venv)
+        with mock.patch("subprocess.run", run), mock.patch("shutil.rmtree", wraps=shutil.rmtree) as rmtree, \
+                contextlib.redirect_stderr(io.StringIO()) as err:
+            self.sw.install(RELEASE.format("0.5.0"))
+        self.assertEqual(self.sw.MARKER.read_text(encoding="utf-8").strip(), RELEASE.format("0.5.0"))
+        return calls, rmtree.call_count, err.getvalue()
+
+    def test_existing_venv_with_pip_installs_directly(self):
+        calls, removed, _ = self.install_into_existing_venv()
+        self.assertEqual(calls, ["version", "pip?", "uninstall", "install"])
+        self.assertEqual(removed, 0)
+
+    def test_existing_venv_without_pip_gets_it_from_ensurepip(self):
+        calls, removed, err = self.install_into_existing_venv(pip=(1, 0), ensurepip=0)
+        self.assertEqual(calls, ["version", "pip?", "ensurepip", "pip?", "uninstall", "install"])
+        self.assertEqual(removed, 0)
+        self.assertIn("沒有 pip，補上", err)
+
+    def test_unusable_existing_venv_is_rebuilt(self):
+        """別的工具建的 .venv/ 可能沒有 pip 或 Python 太舊：git hooks 會先試它。"""
+        for venv, checks, reason in (({"pip": (1, 1)}, ["version", "pip?", "ensurepip", "pip?"], "沒有 pip"),
+                                     ({"version": "3.12"}, ["version"], "Python 是 3.12，需要 3.13 以上"),
+                                     ({"version": None}, ["version"], "Python 不能執行"),
+                                     ({"version": None, "dangling": True}, ["version"], "Python 不能執行")):
+            with self.subTest(**venv):
+                shutil.rmtree(self.sw.VENV, ignore_errors=True)
+                calls, removed, err = self.install_into_existing_venv(**venv)
+                self.assertEqual(calls, [*checks, "venv", "uninstall", "install"])
+                self.assertEqual(removed, 1)
+                self.assertIn(f"重建 .venv/（{reason}）", err)
+
+    def test_rebuild_stops_without_touching_venv(self):
+        for case in ("running from .venv", "no venv module"):
+            with self.subTest(case=case):
+                shutil.rmtree(self.sw.VENV, ignore_errors=True)
+                calls, run = self.existing_venv(pip=(1, 1))
+                real = importlib.util.find_spec
+                with mock.patch("subprocess.run", run), mock.patch("shutil.rmtree") as rmtree, contextlib.ExitStack() as stack:
+                    if case == "running from .venv":
+                        stack.enter_context(mock.patch.object(sys, "prefix", str(self.sw.VENV)))
+                    else:
+                        stack.enter_context(mock.patch("importlib.util.find_spec",
+                                                       lambda name: None if name == "venv" else real(name)))
+                    message = self.fail_message(lambda: self.sw.install(RELEASE.format("0.5.0")))
+                rmtree.assert_not_called()
+                self.assertEqual(calls, ["version", "pip?", "ensurepip", "pip?"])
+                self.assertTrue(self.sw.PYTHON.is_file())
+                if case == "running from .venv":
+                    self.assertIn(".venv/ 沒有 pip：請用 .venv/ 外的 Python 3.13 以上執行一次 sw.py", message)
+                    self.assertIn("請使用者核准在沙箱外執行", message)
+                else:
+                    self.assertIn("python3-venv", message)
+                    self.assertIn("沒有動 .venv/。", message)
+
     def test_reinstalls_only_when_the_source_changes(self):
         fake_engine(self.root, RELEASE.format("0.5.0"))
         with mock.patch.object(self.sw, "install") as install, \
@@ -130,6 +221,12 @@ class LauncherProcessTest(DataRepoTest):
         self.assertEqual(result.returncode, 3, result.stderr)
         self.assertEqual(result.stdout, "hook|git|pre-push|含 空白|stdin 內容")
         self.assertEqual(self.ok(self.git("config", "core.hooksPath")).strip(), ".githooks")
+        # 已經設好就不寫：.git 唯讀時寫入會失敗。git 寫設定是寫鎖檔再換名，有寫就會變
+        config = self.root / ".git/config"
+        before = config.stat()
+        self.assertEqual(self.sw("hook", "git", "pre-push", input="").returncode, 3)
+        after = config.stat()
+        self.assertEqual((after.st_ino, after.st_mtime_ns), (before.st_ino, before.st_mtime_ns))
 
     def test_fresh_workspace_installs_engine_into_venv_and_saves(self):
         """pip 安裝的引擎執行 init，之後只用 sw.py：第一次執行時 .venv/ 還不存在。"""
