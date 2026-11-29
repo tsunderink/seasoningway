@@ -319,7 +319,7 @@ class GitHooksTest(DataRepoTest):
         self.initialize()
 
     def test_only_git_hooks_remain(self):
-        """0.7.0 移除 hook claude|codex（design.md 第 3 節）：舊 hooks 呼叫時參數解析失敗。"""
+        """0.7.0 移除 hook claude|codex（design.md 第 7 節「舊資料 repo」）：舊 hooks 呼叫時參數解析失敗。"""
         for tool in ("claude", "codex"):
             with self.subTest(tool=tool):
                 self.assertEqual(self.cli("hook", tool, "session-start").returncode, 2)
