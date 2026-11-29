@@ -50,21 +50,22 @@ def pinned() -> str | None:
 def latest() -> str | None:
     """最新正式版：Release 檔案 releases/latest/download/ 第一次轉址的網址帶標籤。離線或被擋時回傳 None。
     不查 releases/latest 頁面：雲端 session 的代理可能擋頁面、放行 Release 檔案。"""
+    from http.client import HTTPException
     from urllib.error import HTTPError
-    from urllib.request import HTTPRedirectHandler, Request, build_opener
+    from urllib.request import HTTPRedirectHandler, build_opener
 
     class KeepRedirect(HTTPRedirectHandler):
         def redirect_request(self, *args, **kwargs):
             return None  # 不跟著轉址：之後的下載網址不帶標籤
 
     try:
-        with build_opener(KeepRedirect).open(Request(f"{REPO}/releases/latest/download/seasoningway.zip",
-                                                     method="HEAD"), timeout=10):
+        # 用 GET：雲端實測過放行的是 GET；不跟著轉址，所以不會下載檔案
+        with build_opener(KeepRedirect).open(f"{REPO}/releases/latest/download/seasoningway.zip", timeout=10):
             return None
     except HTTPError as error:
         location = error.headers.get("Location") or ""
         error.close()
-    except (OSError, ValueError):
+    except (OSError, ValueError, HTTPException):
         return None
     found = re.search(r"/releases/download/v(\d+\.\d+\.\d+)/", location)
     return found[1] if found else None

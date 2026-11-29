@@ -415,7 +415,7 @@ class RepoTest(unittest.TestCase):
 
     def test_unset_git_mode_only_warns(self):
         problems, warnings = checks.run_check(self.root, TODAY)
-        self.assertEqual(problems, [])  # ✗ 會讓 Stop hook 擋住回合，連問使用者的機會都沒有
+        self.assertEqual(problems, [])  # ✗ 會擋下 save，使用者回答前什麼都保存不了
         self.assertIn("還沒設定 git.mode", "\n".join(warnings))
         self.set_config('# mode = "main"', 'mode = "main"')
         self.assertNotIn("git.mode", "\n".join(checks.run_check(self.root, TODAY)[1]))

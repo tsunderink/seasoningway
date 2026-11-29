@@ -34,7 +34,6 @@ class DataRepoTest(unittest.TestCase):
                     "GIT_AUTHOR_NAME": "Example Test", "GIT_AUTHOR_EMAIL": "example@example.invalid",
                     "GIT_COMMITTER_NAME": "Example Test", "GIT_COMMITTER_EMAIL": "example@example.invalid",
                     INSTALL_ENV: TEST_SOURCE}
-        self.env.pop("CLAUDE_PROJECT_DIR", None)
         fake_engine(self.root)  # git hooks 透過 sw.py 執行測試中的引擎
 
     def process(self, args, *, input=None, cwd=None, timeout=30):

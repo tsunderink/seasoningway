@@ -82,12 +82,12 @@ class LauncherUnitTest(unittest.TestCase):
             self.assertEqual(self.sw.wanted("status"), "/tmp/example.zip")
 
     def test_latest_reads_tag_from_first_redirect_and_tolerates_offline(self):
-        """只問 Release 檔案的第一次轉址，不跟著轉址，也不查 releases/latest 頁面（雲端代理會擋）。"""
+        """只問 Release 檔案的第一次轉址，不查 releases/latest 頁面（雲端代理會擋）。"""
         requests = []
         replies = {}
 
         class Handler(http.server.BaseHTTPRequestHandler):
-            def do_HEAD(self):
+            def do_GET(self):
                 requests.append((self.command, self.path))
                 status, location = replies.get(self.path, (403, None))
                 self.send_response(status)
@@ -108,7 +108,7 @@ class LauncherUnitTest(unittest.TestCase):
         with mock.patch.object(self.sw, "REPO", base):
             replies[asset] = (302, f"{base}/releases/download/v0.7.2/seasoningway.zip")
             self.assertEqual(self.sw.latest(), "0.7.2")
-            self.assertEqual(requests, [("HEAD", asset)])
+            self.assertEqual(requests, [("GET", asset)])  # 不跟著轉址
             for reply in ((302, f"{base}/releases"), (200, None), (403, None)):
                 with self.subTest(reply=reply):
                     replies[asset] = reply

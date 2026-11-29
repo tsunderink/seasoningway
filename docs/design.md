@@ -57,7 +57,7 @@ AGENTS.md 等轉接檔     由 init、upgrade 產生（第 6 節）
 | `published <旅程> <版本>` | 發布後記錄來源和快取雜湊，第一次加 `--slug` | `published` |
 | `guide <主題>` | 印出流程說明（規劃、蒐集景點、重查、檢查頁面、定案、檢討） | `.agents/skills/` |
 | `init`、`upgrade` | 建立資料 repo；換版本後更新轉接檔並跑 `migrate`。2026-11-29 起，`init` 在引擎原始碼裡（`pyproject.toml` 的專案名稱是 `seasoningway`，含其子目錄）拒絕執行，請 agent 回到 workspace 根目錄；根目錄底下有引擎的 clone 時提醒刪掉 | 從模板建立、合併上游 |
-| `hook git <事件>` | 給 git hooks 呼叫。2026-11-28 起不再產生 Claude、Codex 的 hooks，`upgrade` 刪掉舊的；`hook claude\|codex <事件>` 0.7.0 移除（2026-11-29，使用者的資料 repo 都升級完；原本留給還沒升級的資料 repo，`session-start` 執行 `status`、其他事件不做事，更早 pre-edit、post-edit 檢查寫入，stop 執行 `save --check`）。沒升級的資料 repo 的舊 hooks 呼叫裸的 `seasoningway hook …`，只在有全域安裝的電腦上跑得到；裝的是 0.7.0 以後時參數解析失敗、以代碼 2 結束，Claude 每次編輯都會被擋，照 README 三步升級就會刪掉 | `core/hooks.py`、`core/githooks/` |
+| `hook git <事件>` | 給 git hooks 呼叫。2026-11-28 起不再產生 Claude、Codex 的 hooks（第 6 節 `.claude/settings.json` 那一列）；`hook claude\|codex <事件>` 0.7.0 移除（2026-11-29，使用者的資料 repo 都升級完；原本留給還沒升級的資料 repo，`session-start` 執行 `status`、其他事件不做事，更早 pre-edit、post-edit 檢查寫入，stop 執行 `save --check`）。沒升級的資料 repo 的舊 hooks 呼叫裸的 `seasoningway hook …`，只在有全域安裝的電腦上跑得到；裝的是 0.7.0 以後時參數解析失敗、以代碼 2 結束，Claude 每次編輯都會被擋，照 README 三步升級就會刪掉 | `core/hooks.py`、`core/githooks/` |
 
 **`save` 的行為：**
 
