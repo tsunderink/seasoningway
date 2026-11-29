@@ -1,6 +1,7 @@
 """用本機 Git repo 驗證保存與同步。"""
 import contextlib
 import io
+import os
 import subprocess
 import tempfile
 import tomllib
@@ -9,7 +10,7 @@ from datetime import date
 from pathlib import Path
 from unittest import mock
 
-from fixture_project import seed_project
+from fixture_project import INSTALL_ENV, TEST_SOURCE, fake_engine, seed_project
 from seasoningway import __version__, cli, gitops
 from seasoningway.config import FORMAT
 
@@ -230,7 +231,9 @@ class SaveTest(unittest.TestCase):
     def test_status_auto_upgrades_to_newer_released_engine_and_saves(self):
         self.remote("main")
         self.pin_old_engine()
-        with mock.patch("seasoningway.status.editable_install", return_value=False):
+        fake_engine(self.root)  # 升級寫出的 pre-commit hook 經 sw.py 執行測試中的引擎，不連網
+        with (mock.patch("seasoningway.status.editable_install", return_value=False),
+              mock.patch.dict(os.environ, {INSTALL_ENV: TEST_SOURCE})):
             output = self.ok("status")
         self.assertIn(f"已自動把資料 repo 從引擎 0.0.1 升級到 {__version__} 並保存", output)
         self.assertNotIn("指定引擎", output)

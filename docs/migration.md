@@ -81,10 +81,15 @@
 
 ## 第 7 階段：不依賴工具專屬功能
 
-完成時：從空的資料 repo 貼本 repo 網址開始，Claude Code 和 Codex 都只靠 `AGENTS.md`、`sw.py` 和 git hooks 運作；雲端新開的 session 不需要預先安裝引擎；不會產生 Claude、Codex 的 hooks。做法和理由見[計劃](plan-agent-neutral.md)，照順序一項一個 PR，中間的 PR 不改版本。
+完成時：從空的資料 repo 貼本 repo 網址開始，Claude Code 和 Codex 都只靠 `AGENTS.md`、`sw.py` 和 git hooks 運作；雲端新開的 session 不需要預先安裝引擎；不會產生 Claude、Codex 的 hooks。做法和理由已併入 [design.md](design.md)（第 1 節「使用情境」、第 3、5、6、7 節），照順序一項一個 PR，中間的 PR 不改版本。
 
-- [x] `sw.py` 啟動器：`init`、`upgrade` 產生；產生的指令文字、`.githooks/`、Claude 的預先允許規則改用它；`.venv/` 加進 `.gitignore`；`status` 時取最新正式版安裝（[計劃 4 節「`sw.py`」「指令的寫法」](plan-agent-neutral.md#4-實作細節)）。資料 repo `AGENTS.md` 改成不帶條件的開場和保存指示。
+- [x] `sw.py` 啟動器：`init`、`upgrade` 產生；產生的指令文字、`.githooks/`、Claude 的預先允許規則改用它；`.venv/` 加進 `.gitignore`；`status` 時取最新正式版安裝。資料 repo `AGENTS.md` 改成不帶條件的開場和保存指示。
 - [x] `check` 比對轉接檔，被改過就不准保存。
 - [x] 不再產生 Claude、Codex 的 hooks，舊事件保留一個 minor 版本的相容處理；讀網頁的 subagent 不寫檔。
 - [x] 入口：README 寫明不要 clone 及各種起始狀態的做法，引擎 `AGENTS.md` 開頭說明寫給誰，`init` 在引擎 repo 裡給出正確的錯誤。
-- [ ] design.md 照計劃改寫、刪掉計劃檔，版本升到 `0.5.0`。
+- [x] design.md 照計劃改寫、刪掉計劃檔，版本升到 `0.5.0`。
+- [ ] 發布 `0.5.0` 後實測（使用者或其授權的 session 做，引擎 repo 的 agent 跳過）：用 Claude Code 和 Codex 的雲端 session，各從一個空 repo 貼本 repo 網址，走一次 design.md 第 1 節「使用情境」的流程。
+
+## 第 8 階段：`0.6.0`
+
+- [ ] 移除 `hook claude|codex` 的相容處理：`hooks.LEGACY_EVENTS`、`legacy_agent_hook`、`cli.configure_hook` 的 `claude`、`codex` 選項和 `tests/test_adapters.py` 的 `LegacyAgentHooksTest`，改 design.md 第 3 節 `hook` 那一列。
