@@ -104,4 +104,5 @@
 
 - [x] 移除 `hook claude|codex` 的相容處理：`hooks.LEGACY_EVENTS`、`legacy_agent_hook`、`cli.configure_hook` 的 `claude`、`codex` 選項和 `tests/test_adapters.py` 的 `LegacyAgentHooksTest`（`upgrade` 刪掉舊 hooks 的測試移到 `AdapterTest`），改 design.md 第 3 節 `hook` 那一列。
 - [x] `sw.py` 從 Release 檔案的轉址查最新版，`status` 查不到時說明（0.6.0 雲端升級時發現，做法見 design.md 第 6 節 `sw.py` 那一列）；版本升到 `0.7.0`。
-- [ ] 使用者把 0.6.0 的資料 repo 升級一次（使用者或其授權的 session 做）：裡面的 `sw.py` 是舊查法，在雲端不會自己升級。雲端 session 執行 `SEASONINGWAY_INSTALL=https://github.com/tsunderink/seasoningway/releases/download/v0.7.0/seasoningway.zip python3 sw.py status`，或在本機執行 `python3 sw.py status`；之後 `sw.py` 換成新版。
+- [x] 使用者把 0.6.0 的資料 repo 升級一次（使用者或其授權的 session 做）：裡面的 `sw.py` 是舊查法，在代理擋頁面的雲端環境不會自己升級。雲端 session 執行 `SEASONINGWAY_INSTALL=https://github.com/tsunderink/seasoningway/releases/download/v0.7.0/seasoningway.zip python3 sw.py status`，或在本機執行 `python3 sw.py status`；之後 `sw.py` 換成新版。2026-11-29 使用者確認已升級到 0.7.0。
+- [ ] 在代理擋頁面的雲端環境實測 0.7.0 的 `python3 sw.py status`（使用者做，或由使用者決定不測）：不應印「查不到最新正式版」。目前只有 `tests/test_launcher.py` 涵蓋。
