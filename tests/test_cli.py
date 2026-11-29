@@ -42,7 +42,7 @@ class CliTest(unittest.TestCase):
         package = Path(cli.__file__).parent
         docs = Path(__file__).parents[1] / "docs"
         paths = [p for p in package.rglob("*") if p.is_file() and "__pycache__" not in p.parts]
-        paths += [docs / "tripmap.md", docs / "data-spec.md"]
+        paths += sorted(docs.glob("*.md"))
         self.assertGreater(len(paths), 50)
         found = [f"{path}:{text[:match.start()].count(chr(10)) + 1}"
                  for path in paths
