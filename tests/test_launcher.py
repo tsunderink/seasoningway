@@ -15,6 +15,7 @@ from unittest import mock
 from fixture_project import INSTALL_ENV, TEST_SOURCE, fake_engine
 from seasoningway import __version__
 from seasoningway.adapters import LAUNCHER, adapter_files
+from seasoningway.records import JSONSCHEMA_MISSING
 from test_adapters import DataRepoTest
 
 ENGINE_REPO = Path(__file__).resolve().parents[1]
@@ -163,6 +164,7 @@ class LauncherUnitTest(unittest.TestCase):
                 contextlib.redirect_stderr(io.StringIO()) as err:
             self.sw.install(RELEASE.format("0.5.0"))
         self.assertEqual(self.sw.MARKER.read_text(encoding="utf-8").strip(), RELEASE.format("0.5.0"))
+        self.assertIn(f"{self.sw.VENV.name}/{self.sw.MARKER.name} ", JSONSCHEMA_MISSING)  # 訊息叫人刪的就是這個檔
         return calls, rmtree.call_count, err.getvalue()
 
     def test_existing_venv_with_pip_installs_directly(self):
