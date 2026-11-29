@@ -32,7 +32,7 @@
 | `page-checker` | 在多種尺寸操作產生的頁面並截圖 | 有 shell；腳本與截圖放在 repo 外 |
 
 - 讀網頁的 subagent 無法執行 `guide`，定義檔內嵌對應主題的全文；成果（地點檔內容、逐行修改）放在回報裡，由主 session 寫入、檢查、保存。
-- Claude 的定義不給 `Write`、`Edit`。Codex 的定義檔無法單獨關閉寫檔（`sandbox_mode` 沿用主 session），只靠指示；轉接檔仍受「比對」保護。
+- 讀網頁的 subagent：Claude 的定義不給 `Write`、`Edit`；Codex 的定義檔無法單獨關閉寫檔（`sandbox_mode` 沿用主 session），只靠指示；轉接檔仍受「比對」保護。
 - 工具無法指定角色時（例如 Codex 的 `spawn_agent`，派出的 subagent 與主 session 工具相同），`scout`、`recheck` 的流程說明要求在訊息中附上該段全文或請它先執行 `guide`，並寫明不寫檔。
 
 ## `sw.py`

@@ -123,7 +123,7 @@ AGENTS.md 等轉接檔     由 init、upgrade 產生（adapters.md）
 | 狀態 | 處理 |
 |---|---|
 | `engine` 為 0.4.x：沒有 `sw.py`，留有呼叫全域 `seasoningway` 的 Claude、Codex hooks | 照 [README「建立資料 repo」](../README.md#建立資料-repo)執行即升級。`status` 判斷工作區是否乾淨時略過內容等於範本的未追蹤 `sw.py` 與 `.venv/` 下的未追蹤檔；`upgrade` 刪除舊 hooks。全域安裝為 0.7.0 以後時，舊 hooks 以結束碼 2 失敗、Claude 的編輯被擋下，升級後解除 |
-| `sw.py` 為 0.5.0–0.6.0 的版本，且環境的代理阻擋 GitHub 頁面 | 該版查不到最新正式版，不會自動升級。執行一次 `SEASONINGWAY_INSTALL=https://github.com/tsunderink/seasoningway/releases/download/v<版本>/seasoningway.zip python3 sw.py status`，升級後 `sw.py` 換成新版 |
+| `sw.py` 為 0.5.0–0.6.0 的版本，且環境的代理阻擋 GitHub 頁面 | 該版查不到最新正式版，不會自動升級。執行一次 `SEASONINGWAY_INSTALL=https://github.com/tsunderink/seasoningway/releases/download/v<版本>/seasoningway.zip python3 sw.py status`，`<版本>` 填 0.7.0 以後的版本；升級後 `sw.py` 換成新版 |
 
 ## 8. 不採用
 
@@ -131,11 +131,11 @@ AGENTS.md 等轉接檔     由 init、upgrade 產生（adapters.md）
 |---|---|
 | MCP 伺服器 | 各工具設定格式不同，需多跑一個伺服器，agent 仍可繞過它直接寫檔。出現沒有 shell 的 agent 時再評估，且只包 `check` 與 `save` |
 | 整個引擎做成 skill；全域 skill 或 plugin | 不保證載入，需先安裝，版本難以管理，或只限單一工具。skill 只作入口 |
-| 產生 Claude、Codex 的 hooks | 違反原則 2，且屬工具進階開關（Codex 的 hooks 內容一變即被靜默停用）。改由 `AGENTS.md` 的指示與 git hooks 把關 |
+| 產生 Claude、Codex 的 hooks | 屬工具的進階開關，使用情境（第 1 節）不依賴它；例如 Codex 的 hooks 內容一變即被靜默停用。改由 `AGENTS.md` 的指示與 git hooks 把關 |
 | 模板 repo、合併上游、submodule | 模板加合併上游（含 graft 歷史）是舊引擎已淘汰的流程，由 `sw.py` 與自動升級取代；`.claude/` 必須在根目錄，放不進 submodule |
 | 產物 commit 進 repo | 產物可重算；commit 後需維護產物清單與「是否最新」的檢查 |
 | 資料放在資料庫或服務後面 | 需帳號、密鑰與網路，個資交給第三方，失去 git 的歷史、差異與合併；資料庫檔案放進 git 則無法比對與合併。「檔案即事實來源」加 JSON Schema 是版本控制內容的通用做法 |
 | 自製 JSON Schema 驗證器以移除 `jsonschema` | 使用者決定：自製會增加維護複雜度 |
 | 依賴預先打包進 Release | `jsonschema` 依賴的 `rpds-py` 是編譯套件，需為每種作業系統與 Python 版本各打一包 |
-| `init` 偵測全域安裝並提醒 | 建立資料 repo 的流程已不含全域安裝；殘留的舊版全域安裝在首次 `save` 後的 `status` 會自動升級 |
+| `init` 偵測全域安裝並提醒 | 建立資料 repo 的流程已不含全域安裝；以殘留的舊版全域安裝執行 `init` 建出的資料 repo，在首次 `save` 後的 `status` 會自動升級 |
 | README 列出各種起始狀態的做法 | 使用者決定：過長降低遵從性，只留三步 |

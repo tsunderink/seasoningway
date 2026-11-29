@@ -10,7 +10,7 @@
 
 | 檔案 | 內容 | 來源 |
 |---|---|---|
-| `places/<id>.json` | 地點，一筆一檔（[place.schema.json](../src/seasoningway/schemas/place.schema.json)） | 規劃助理、`spot-scout` |
+| `places/<id>.json` | 地點，一筆一檔（[place.schema.json](../src/seasoningway/schemas/place.schema.json)） | 規劃助理（內容可來自 `spot-scout` 的回報） |
 | `map/config.json` | 頁面設定：標題、類別、評分網站、季節推薦度、開車參數、底圖範圍（[map.schema.json](../src/seasoningway/schemas/map.schema.json)）。有此檔的旅程才產生地圖 | 手寫 |
 | `README.md` 開頭的 `start`、`end` | 頁面的日期 | 手寫 |
 | `itinerary.json` | 每天的 `places`、`stay_place` 作為初始行程 | 手寫 |
@@ -29,12 +29,14 @@
 | 指令 | 輸入與結果 |
 |---|---|
 | `python3 sw.py render <旅程>` | 驗證後產生 `out/<旅程>/map/` |
-| `python3 sw.py fetch <旅程> drive` | 以 OSRM 試算逐日開車，寫入 `cache/drive.txt`。預設讀 `itinerary.json`，`--plan <JSON>` 改讀地圖頁匯出的行程 |
+| `python3 sw.py fetch <旅程> drive` | 以 OSRM 試算逐日開車，寫入 `cache/drive.txt`。預設讀 `itinerary.json`，`--plan <JSON>` 改讀 artifact 資料庫 `plan/itinerary` 存成的 JSON 檔 |
 | `python3 sw.py fetch <旅程> roads --pbf <檔案>` | 以已擷取旅程範圍的 OSM PBF 建路網。`--date YYYY-MM-DD` 記錄資料日期。須另外安裝 `osmium` |
 | `python3 sw.py fetch <旅程> basemap --work <資料夾> --rail <GeoJSON>` | 以 N02 鐵路與地圖設定繪製底圖。`--date YYYYMMDD` 指定 Protomaps 建置日期 |
 | `python3 sw.py fetch <旅程> place-ids --ids <ID …>` | 查指定地點的 Place ID；只查排進行程的點（demo key 額度有限）。不加 `--ids` 時查所有尚無 ID 的地點，`--all` 全部重查。距離座標 2–10 公里的候選須以 `--accept <ID>` 接受。金鑰取自環境變數 `GOOG_MAPS_DEMO_KEY`，未設定時由環境的網路密鑰補上。查完重新 `render` 並發布 |
 
 底圖工具的需求：工作目錄安裝 Node 的 `maplibre-gl@5`、`@protomaps/basemaps@5`、Playwright 與無頭 Chromium；執行引擎的 Python 環境安裝 `pmtiles shapely mapbox-vector-tile requests pillow numpy`；中日文字型用 Noto Sans CJK。細節見 [basemap_tiles.py](../src/seasoningway/tripmap/basemap_tiles.py)。
+
+測試：[tests/test_tripmap.py](../tests/test_tripmap.py) 以虛構資料 render。瀏覽器測試（`tripmap/test_page.js`）需要 Node 的 Playwright 與 Leaflet 1.9.4，在桌面與手機尺寸操作三個分頁並檢查 JS 錯誤；缺少時略過，CI 設 `SEASONINGWAY_BROWSER_TEST=require` 使其必跑。
 
 ## 發布
 
@@ -51,7 +53,7 @@ artifact 的一個版本最多 512 個檔，頁面、照片、底圖大圖合計
 - `plan/itinerary`：`days` 以日期為鍵；每天的 `ids` 是依序排列的地點 id，`stay` 是住宿 id。
 - 將 `plan/itinerary` 存成檔案後執行 `fetch <旅程> drive --plan <JSON>`，得到逐天的開車里程、時數、高速里程與預計抵達住處的時間。三種情況標 ⚠️：超過每日開車上限、晚於設定的 `arrive_by` 抵達、遇到公休日。
 
-## 修改地點
+## 改地點
 
 - 一個地點一個檔：`places/<id>.json`。修改後執行 `python3 sw.py check`。
 - `id` 與檔名不可變更：使用者的行程、星號、`photos.json`、`place_ids.json` 都以 id 記錄。刪除地點前確認行程與星號未使用它。
@@ -68,7 +70,3 @@ artifact 的一個版本最多 512 個檔，頁面、照片、底圖大圖合計
   - `map_query`：地圖 App 的搜尋文字，預設是「原文名稱＋地區」。名稱過長或含兩個地名時自行指定；泛指一類的店、列車等搜不到特定地點的填 `false`，改用座標。
   - `lodging`：住宿，填 `area`（溫泉鄉或城市）。使用者指名才加，規劃助理不代選旅館。
   - `rental`：租車的取車點填 `pickup`，還車點填 `dropoff`。
-
-## 測試
-
-[tests/test_tripmap.py](../tests/test_tripmap.py) 以虛構資料 render。瀏覽器測試（`tripmap/test_page.js`）需要 Node 的 Playwright 與 Leaflet 1.9.4，在桌面與手機尺寸操作三個分頁並檢查 JS 錯誤；缺少時略過，CI 設 `SEASONINGWAY_BROWSER_TEST=require` 使其必跑。
