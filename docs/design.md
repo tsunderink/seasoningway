@@ -12,6 +12,8 @@
 
 這是業界的慣例：靜態網站產生器的引擎是依賴、產物不 commit；格式工具的規則寫成設定檔，邏輯做成命令列工具，編輯器外掛只負責即時回饋，CI 才是關卡。
 
+使用情境（2026-11-29）：使用者不碰終端機。在 GitHub 開一個空的私人 repo，用它開雲端 agent session，貼上本 repo 的網址請 agent 規劃旅程，之後從同一個 repo 開新 session 接續。每個 session 都是新容器，所以資料 repo 只靠 `AGENTS.md`、`sw.py` 和 git hooks 運作，不需要預先安裝引擎、設定雲端環境的設定腳本或打開工具的進階開關（例如 Codex 的 hooks，內容一改就會被悄悄關掉）。
+
 ## 2. 兩個 repo
 
 | | 引擎 repo（這裡） | 資料 repo |
@@ -95,14 +97,20 @@ AGENTS.md 等轉接檔     由 init、upgrade 產生（第 6 節）
 | 檔案 | 內容 |
 |---|---|
 | `AGENTS.md`、`CLAUDE.md` | 硬性規則（個資、只做規劃）、`render` 和 `save` 什麼時候用、`guide` 有哪些主題。2026-11-28 起開場一律執行 `status`、每完成一件事執行 `save`，指令都寫成 `python3 sw.py <指令>`（原本有「hook 未執行時」的條件句） |
-| `sw.py` | 啟動器（2026-11-28），只用標準庫：把 `engine` 指定的版本從 GitHub Release 的 ZIP 裝進 `.venv/`；`status` 時改取最新正式版和 `engine` 中較新的，交給上面的自動升級。`.venv/seasoningway-install.txt` 記錄裝的來源，不同才重裝。每次設定 `core.hooksPath`，參數、stdin 和結束代碼原樣傳給 `.venv` 裡的 `seasoningway`。環境變數 `SEASONINGWAY_INSTALL` 給測試和開發用，以任意 pip 安裝來源取代 Release 的 ZIP |
+| `sw.py` | 啟動器（2026-11-28），只用標準庫：把 `engine` 指定的版本從 GitHub Release 的 ZIP 裝進 `.venv/`；`status` 時改取最新正式版和 `engine` 中較新的，交給上面的自動升級。`.venv/seasoningway-install.txt` 記錄裝的來源，不同才重裝。每次設定 `core.hooksPath`，參數、stdin 和結束代碼原樣傳給 `.venv` 裡的 `seasoningway`。環境變數 `SEASONINGWAY_INSTALL` 給測試和開發用，以任意 pip 安裝來源取代 Release 的 ZIP。Python 低於 3.13、缺 `venv` 模組時說明要裝什麼。執行 console script 而不是 `python -m seasoningway`，因為 Python 會先從目前目錄找模組 |
 | `.claude/settings.json` | 只有 `permissions`：預先允許執行 `python3 sw.py`、`py sw.py`，拒絕操作瀏覽器和電腦的 MCP 工具。2026-11-28 起不含 hooks，也不再產生 `.codex/hooks.json`，`upgrade` 刪掉舊的（原本兩者的 hook 都呼叫 `seasoningway hook …`，Claude 預先允許的是 `seasoningway`） |
-| `.claude/skills/`、`.agents/skills/` | 薄入口：什麼時候用，以及執行 `seasoningway guide <主題>` |
+| `.claude/skills/`、`.agents/skills/` | 薄入口：什麼時候用，以及執行 `python3 sw.py guide <主題>`（2026-11-28，原本是 `seasoningway guide`） |
 | `.claude/agents/`、`.codex/agents/` | subagent 定義。讀網頁的 subagent 沒有 shell，執行不了 `guide`，所以完整的做法要寫進定義檔。2026-11-28 起它們也不寫檔，地點檔或逐行修改放在回報裡交給主 session：Claude 的定義拿掉 `Write`、`Edit`；Codex 的定義檔不能單獨關掉寫檔（`sandbox_mode` 沿用主 session），只靠指示，轉接檔仍由 `check` 保護 |
 | `.githooks/` | 依序試 `python3`、`py`、`python`，用第一個能執行且是 3.13 以上的執行 `sw.py hook git <事件>`（2026-11-28，原本直接呼叫 `seasoningway`）；`init`、`upgrade`、`status`、`save` 會設定 `core.hooksPath` |
 | `.github/workflows/check.yml` | `uses: tsunderink/seasoningway@<版本>` |
 
 使用者自己的規則寫在 `profile/`。若同名轉接檔已有自訂內容，先備份並移出產生路徑，再執行 `init` 或 `upgrade`。
+
+不做（2026-11-29）：
+
+- 模板 repo：拿掉 hooks 後，主要的好處只剩不用 clone，貼網址的流程夠用就不做。
+- 全域 skill 或 plugin：要先安裝才能用，也不保證每個 session 都會載入。
+- `render`、`fetch`、`upgrade` 成功後自動保存：還沒評估，現在由 `AGENTS.md` 指示每完成一件事執行 `save`。
 
 ## 7. 版本
 
