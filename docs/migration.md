@@ -96,12 +96,7 @@
 
 - [x] 小修正，版本升到 `0.5.1`：旅程硬條件只用使用者說過的、`save` 先檢查 Git 作者、`core.hooksPath` 一樣就不寫、被沙箱擋下時請使用者核准、git hooks 先試 `.venv` 的 Python、`.venv/` 沒有 pip 時補上或重建、不能指定 subagent 角色時的派法；「0.6.0 移除」改成「0.7.0 移除」。
 - [x] 建立資料 repo 不用全域安裝，版本升到 `0.6.0`：Release 附 `sw.py`、`sw.py` 沒有設定檔時取最新正式版、舊資料 repo 升級不被未追蹤的 `sw.py` 和 `.venv/` 擋住、引擎訊息改成 `python3 sw.py`、README 精簡成三步；結論併入 design.md、刪掉計劃檔。
-- [ ] 發布 `0.6.0` 後實測（使用者或其授權的 session 做，引擎 repo 的 agent 跳過）。每次測試前確認電腦上沒有全域安裝的 `seasoningway`：`python -m pip uninstall -y seasoningway`，以及 `uv tool uninstall seasoningway`。
-  1. Codex 本機：新的空目錄，貼本 repo 網址，請它規劃。看它是否照 README 三步做，以及 `save` 被沙箱擋下時是否請求核准。
-  2. Claude Code 本機：同上，先設好 Git 作者。
-  3. Claude Code 雲端：用一個空的私人 repo 開 session，同上。
-  4. 兩個工具各開新 session 說「繼續規劃」：看第一個指令是不是 `python3 sw.py status`，以及沒給目的地時是否先問。
-  5. 使用者的 0.4.x 資料 repo：請 agent 照 README 三步升級。
+- [x] 發布 `0.6.0` 後實測（使用者做，2026-11-29）：只測 Claude Code 本機，從空目錄照 README 三步建立資料 repo、新 session 說「繼續規劃」都照預期；Codex 和雲端不測（使用者決定）。使用者的 0.4.x 資料 repo 還沒升級，見第 9 階段。
 
 ## 第 9 階段：`0.7.0`
 
