@@ -1,5 +1,7 @@
 # seasoningway 引擎 repo
 
+本檔寫給開發引擎的 agent；要用 seasoningway 規劃旅程，照 [README「建立資料 repo」](README.md#建立資料-repo)做。
+
 這是公開的引擎 repo。使用者的旅程資料在各自的私人資料 repo，不在這裡。
 
 ## 開工前

@@ -262,6 +262,39 @@ class AdapterTest(DataRepoTest):
         self.assertFalse((nested / "seasoningway.toml").exists())
 
 
+    def fake_engine_clone(self, name):
+        clone = self.root / name
+        (clone / "src").mkdir(parents=True)
+        (clone / "pyproject.toml").write_text('[project]\nname = "seasoningway"\n', encoding="utf-8")
+        (clone / "AGENTS.md").write_text("# 引擎 repo\n", encoding="utf-8")
+        return clone
+
+    def test_init_inside_engine_checkout_points_back_to_workspace_root(self):
+        clone = self.fake_engine_clone("seasoningway")
+        for cwd in (clone, clone / "src"):
+            with self.subTest(cwd=cwd.name):
+                result = self.cli("init", cwd=cwd)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("引擎的原始碼，不是資料 repo", result.stderr)
+                self.assertIn("workspace 根目錄", result.stderr)
+                self.assertNotIn("自訂檔案", result.stderr)
+        self.assertEqual((clone / "AGENTS.md").read_text(encoding="utf-8"), "# 引擎 repo\n")
+        self.assertFalse((clone / "seasoningway.toml").exists())
+
+    def test_init_keeps_existing_files_and_flags_engine_clone(self):
+        self.write("README.md", "# 我的旅行\n")
+        self.write("notes/idea.md", "想去的地方\n")
+        self.fake_engine_clone("engine")
+        output = self.ok(self.cli("init"))
+        self.assertIn("提醒：engine/ 是 clone 下來的引擎原始碼", output)
+        self.assertEqual((self.root / "README.md").read_text(encoding="utf-8"), "# 我的旅行\n")
+        self.assertEqual((self.root / "notes/idea.md").read_text(encoding="utf-8"), "想去的地方\n")
+        self.assertTrue((self.root / "seasoningway.toml").is_file())
+        result = self.cli("save")  # 提醒的理由：不刪掉 clone 就保存不了
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("engine/pyproject.toml", result.stdout + result.stderr)
+
+
 class LegacyAgentHooksTest(DataRepoTest):
     """0.5.0 以前產生的 Claude、Codex hooks 還會呼叫 hook claude|codex，到 0.6.0 都不能擋住 agent。"""
 

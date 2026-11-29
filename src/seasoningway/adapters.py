@@ -253,7 +253,23 @@ def configure_git(root: Path) -> None:
     checked_git(root, "config", "--local", "core.hooksPath", ".githooks")
 
 
+def engine_checkout(folder: Path) -> bool:
+    """folder 是不是引擎原始碼的 clone（pyproject.toml 的專案名稱是 seasoningway）。"""
+    try:
+        project = tomllib.loads((folder / "pyproject.toml").read_text(encoding="utf-8")).get("project")
+    except (OSError, UnicodeError, tomllib.TOMLDecodeError):
+        return False
+    return isinstance(project, dict) and project.get("name") == "seasoningway"
+
+
 def cmd_init(args, root: Path, today) -> int:
+    root = root.absolute()
+    for folder in (root, *root.parents):
+        if engine_checkout(folder):
+            raise Problem(f"{folder} 是 seasoningway 引擎的原始碼，不是資料 repo。回到 workspace 根目錄執行 init；"
+                          "workspace 本身就是引擎 repo 時，改用自己的私人 repo 開 session。規劃旅程不需要 clone 引擎。")
+    clones = sorted(child.name for child in root.iterdir() if child.is_dir() and engine_checkout(child)) \
+        if root.is_dir() else []
     root.mkdir(parents=True, exist_ok=True)
     if (root / CONFIG).exists():
         cfg = config.load_config(root)
@@ -275,6 +291,8 @@ def cmd_init(args, root: Path, today) -> int:
     configure_git(root)
     print(f"資料 repo 已備妥（引擎 {__version__}）。之後用 python3 {LAUNCHER} <指令> 執行引擎，"
           f"先執行 python3 {LAUNCHER} guide plan-trip 設定偏好。")
+    for name in clones:
+        print(f"提醒：{name}/ 是 clone 下來的引擎原始碼，規劃旅程用不到。刪掉它，否則 save 會因為它的檔案停下。")
     return 0
 
 
