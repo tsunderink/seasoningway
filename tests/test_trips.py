@@ -833,6 +833,12 @@ class RepoTest(unittest.TestCase):
         self.assertIn("research/gone3.md 指向不存在的檔案", problems[4])
         self.assertIn("不是可用的路徑", problems[5])  # 「待決定」連到太長的檔名不會中斷 stale_for_decisions
         self.assertNotIn("sample", "\n".join(problems))
+        for text, targets in (  # 程式碼區塊和註解從前往後一起找；``` 那一行後面還有 ` 的是行內程式碼
+                ("```[範例](a.md)``` 是範例\n- [壞](b.md)\n", ["b.md"]),
+                ("```html\n<!-- 範例\n```\n\n[壞](c.md)\n\n<!-- 註解 -->\n[壞2](d.md)\n", ["c.md", "d.md"]),
+                ("<!-- ``` -->\n[e](e.md)\n", ["e.md"]), ("````\n```\n[x](x.md)\n````\n[f](f.md)\n", ["f.md"])):
+            self.assertEqual(checks.link_targets(checks.prose(text)), targets, text)
+            self.assertEqual(checks.prose(text).count("\n"), text.count("\n"))
         self.assertEqual(view_links('[A](a.md "t")、[B](<my note.md>)、[C](https://x/a_(b))', "s"),
                          '[A](../../trips/s/a.md "t")、[B](<../../trips/s/my note.md>)、[C](https://x/a_(b))')
 

@@ -60,10 +60,11 @@ URL_RE = re.compile(r"(?<![A-Za-z0-9+.-])[a-z][a-z0-9+.-]*://[!-(*-~]+", re.I)
 CONFLICT_RE = re.compile(rb"^(?:<{7}|>{7})(?: |$)", re.M)
 BINARY_SUFFIXES = (".jpg", ".jpeg", ".png", ".webp", ".gif", ".pdf")
 CODE_RE = re.compile(r"(?<!`)(`+)(?!`)(?:(?!\n[ \t]*\n).)*?(?<!`)\1(?!`)", re.S)  # 行內程式碼：前後的 ` 一樣多，不跨空行（段落）
-# 圍起來的程式碼區塊（``` 或 ~~~，前面最多三個空白）；沒關的延伸到檔尾
-FENCE_RE = re.compile(r"^ {0,3}(`{3,}|~{3,}).*?(?:\n {0,3}\1[`~]*[ \t]*(?=\n|\Z)|\Z)", re.M | re.S)
+# 圍起來的程式碼區塊（``` 或 ~~~，前面最多三個空白；``` 那一行後面還有 ` 的是行內程式碼），用同一種字元關上，沒關的延伸到檔尾。
+# 和 HTML 註解從前往後一起找，先出現的算：程式碼區塊裡的 <!-- 不是註解，註解裡的 ``` 也不是區塊
+FENCE = r"^ {0,3}(?:(?P<bt>`{3,})[^`\n]*(?=\n|\Z)|(?P<tl>~{3,})[^\n]*)(?:.*?\n {0,3}(?:(?P=bt)`*|(?P=tl)~*)[ \t]*(?=\n|\Z)|.*\Z)"
+BLOCK_RE = re.compile(FENCE + r"|<!--.*?-->", re.M | re.S)
 ESCAPE_RE = re.compile(r"\\([!-/:-@\[-`{-~])")  # Markdown 的跳脫，例如 \_
-COMMENT_RE = re.compile(r"<!--.*?-->", re.S)
 REPEAT_CITES = 3
 CHAR_BUDGET = (  # （路徑樣式, 字數上限）：超過就提醒精簡，第一個符合的算數（PurePath.full_match，** 可以是零層）
     ("AGENTS.md", 5000),  # 兩個助理每個 session 都讀；Claude 另外讀 .claude/CLAUDE.md
@@ -83,7 +84,7 @@ def link_targets(text: str) -> list[str]:
 def prose(text: str) -> str:
     """去掉 HTML 註解、程式碼區塊和行內程式碼，裡面的範例連結不算。跨行的只留下換行，後面的行號不變。"""
     keep_lines = lambda m: "\n" * m[0].count("\n")
-    return CODE_RE.sub(keep_lines, FENCE_RE.sub(keep_lines, COMMENT_RE.sub(keep_lines, text)))
+    return CODE_RE.sub(keep_lines, BLOCK_RE.sub(keep_lines, text))
 
 
 def research_refs(text: str, slug: str) -> list[str]:
