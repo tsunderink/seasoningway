@@ -203,7 +203,7 @@ def upgrade_v5(root: Path) -> list[str]:
     return changed
 
 
-# 第 6 版：地點卡片的欄位。只搬欄位，不改寫句子；要改寫的文字由 check 提醒。
+# 第 6 版：地點卡片的欄位。只搬欄位，不改寫句子。
 LABEL_SOURCE = re.compile(r"(.*?)\s*[（(]([^（）()]*)[）)]\s*")
 TITLE_DATE = re.compile(r"(.*?)\s*[（(]\s*查詢於\s*(\d{4}-\d{2}-\d{2})\s*[）)]\s*")
 # 明確同義的項目名稱 → 固定項目；那個地點已經有固定項目時不改，免得併成兩列同名
@@ -325,7 +325,7 @@ def upgrade_v6(root: Path) -> list[str]:
         try:  # 評分網站的名稱：認項目名稱括號裡的出處用。設定檔壞掉由 check 報
             ratings = parse_json((folder.parent / "map/config.json").read_text(encoding="utf-8"), rel_folder)["ratings"]
             sites = tuple(name for r in ratings for name in (r.get("name"), r.get("site")) if isinstance(name, str) and name)
-        except (OSError, Problem, KeyError, TypeError, AttributeError):
+        except (OSError, ValueError, Problem, KeyError, TypeError, AttributeError):
             sites = ()
         for path in sorted(folder.glob("*.json")):
             rel = path.relative_to(root).as_posix()

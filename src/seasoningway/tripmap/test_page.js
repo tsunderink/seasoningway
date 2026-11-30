@@ -157,6 +157,19 @@ async function transferPlan(browser, url) {
           bare: text(detailHTML({ ...base, summary: '第一句', detail: '第二句' }), '.what'),
         };
       });
+      if (id === 'view-list') r.layout = await page.evaluate(() => {  // 長的選項值、英文項目名稱、長網址：不擠成一字一行、不重疊、不撐寬卡片
+        const box = document.createElement('div');
+        box.className = 'mini';
+        box.innerHTML = '<div class="body">' + detailHTML({ id: 'x', name: 'x', sources: [], as_of: '2099-01-10', summary: '甲。',
+          season_notes: ['https://example.com/' + 'a'.repeat(120)],
+          facts: [{ l: 'Snowboardpark', v: '9:00–16:00' }, { l: '營業', i: [['冬季（12–3 月）', '9:00–16:30（最後入場 16:00）']] }] }) + '</div>';
+        document.getElementById('list').appendChild(box);
+        const dt = box.querySelector('.kv dt'), dd = box.querySelector('.kv dd'), name = box.querySelector('.opts li span');
+        const out = { nameWidth: name.getBoundingClientRect().width, overlap: dt.getBoundingClientRect().right > dd.getBoundingClientRect().left,
+          wider: box.querySelector('.detail').scrollWidth > box.querySelector('.body').clientWidth };
+        box.remove();
+        return out;
+      });
     }
     r.plan = await planCards(page);
     r.maptoggle = await page.isVisible('#maptoggle');  // 只有窄螢幕有「收起地圖」

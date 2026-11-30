@@ -132,7 +132,7 @@ main { padding: 0 12px 40px; display: grid; grid-template-columns: minmax(0, 1fr
 .mini img { aspect-ratio: 12 / 5; }  /* 小卡展開後的照片矮一半 */
 .card figcaption, .mini figcaption { font-size: 11px; color: var(--muted); padding: 4px 12px 0; line-height: 1.4; }
 .card figcaption a, .mini figcaption a { color: inherit; }
-.body { padding: 12px 16px 16px; display: grid; gap: 8px; }
+.body { padding: 12px 16px 16px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
 .mini .body { padding: 10px 14px 14px; }
 .head { display: flex; gap: 10px; align-items: baseline; }
 .num { flex: none; font-family: var(--font-display); font-weight: 700; font-size: 15px; width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; color: #fff; background: var(--t3); transform: translateY(-2px); }
@@ -157,19 +157,20 @@ main { padding: 0 12px 40px; display: grid; grid-template-columns: minmax(0, 1fr
 .detail .verdict .who { font-size: 13px; color: var(--muted); }
 .detail .verdict p { font-size: 16px; font-weight: 700; line-height: 1.5; margin-top: 5px; text-wrap: pretty; }
 .detail .what { margin-bottom: 12px; text-wrap: pretty; }
+.detail { overflow-wrap: anywhere; }
 .detail .sec { border-top: 1px solid var(--rule); padding: 11px 0; }
 .detail .sec > h3 { font-size: 13px; font-weight: 700; color: var(--muted); margin: 0 0 4px; }
 .watch { margin: 0; padding-left: 1.15em; }
 .watch li { margin: 2px 0; }
 /* 實用資訊：左欄項目名稱（最寬 5.5 個字，再長就折行），右欄是值；值不拉到整張卡寬，金額才不會離名稱太遠 */
 .kv { margin: 0; display: grid; grid-template-columns: fit-content(5.5em) minmax(0, 1fr); gap: 7px 10px; line-height: 1.5; }
-.kv dt { color: var(--muted); font-size: 13px; padding-top: 2px; min-width: 58px; }
+.kv dt { color: var(--muted); font-size: 13px; padding-top: 2px; min-width: 58px; overflow-wrap: anywhere; }
 .kv dd { margin: 0; font-variant-numeric: tabular-nums; max-width: 22em; overflow-wrap: anywhere; }
 .kv dd small, .kv .cond { color: var(--muted); font-size: 13px; }
 .kv .cond { display: block; line-height: 1.5; }
 /* 一個項目有好幾個選項：一行一個，名稱在左、金額或時間靠右，條件在下一行 */
 .opts { list-style: none; margin: 0; padding: 0; display: grid; gap: 3px; }
-.opts li { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 10px; align-items: baseline; }
+.opts li { display: grid; grid-template-columns: minmax(4em, 1fr) fit-content(60%); column-gap: 10px; align-items: baseline; }
 .opts li b { font-weight: 500; text-align: right; }
 .opts li small { grid-column: 1 / -1; line-height: 1.45; }
 .acts { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: 8px; }
