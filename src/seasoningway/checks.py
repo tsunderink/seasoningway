@@ -342,6 +342,7 @@ CARD_ASIDE = re.compile(r"[（(][^（）()]*[）)]|「[^「」]*」")  # 括號�
 # 助理名稱只在它當主詞做規劃的事時才算（「Claude 估計」），人名裡的同一個字（Claude Monet）不算
 CARD_PROCESS = re.compile(r"使用者|(?:" + "|".join(ASSISTANTS) + r")\s*(?:估|評估|推算|抓|查|找|認為|判斷|建議|排)|查詢於|搜尋摘要|二手轉述|沒有找到|[\w-]+\.(?:json|md)\b")
 CARD_LINK = re.compile(r"\[([^\]]*)\]\([^)\s]+\)")  # 卡片上只看得到連結文字：字數和用語都照連結文字算
+CARD_BOOKED = re.compile(r"已訂(?!滿)|已預訂(?!滿)|已預約(?!滿)|已經?訂好|已付")  # 「常已訂滿」說的是地點、「要提早訂好」是建議，不是這趟
 CARD_RULES = {  # 規則 → 提醒的說法；一趟旅程一條規則彙整成一行
     "prose": "的判斷、介紹或停留依據要改寫（各欄只寫規定的句數、不用分號串句、不超過上限）",
     "notes": "的「要注意」超過 {0} 條或有一條超過 {1} 字".format(*CARD_NOTES),
@@ -349,12 +350,14 @@ CARD_RULES = {  # 規則 → 提醒的說法；一趟旅程一條規則彙整成
     "labels": "的實用資訊沒用固定的項目名稱、名稱結尾帶括號，或同一個名稱出現兩次",
     "process": "的卡片文字寫了查證過程或檔名（搬到 agent_notes）",
     "roles": "的卡片文字提到同行者（這趟的安排寫進行程或預訂清單）",
-    "titles": "的來源標題寫了日期（搬到那個來源的 as_of）",
+    "titles": "的來源標題寫了查詢日期（搬到那個來源的 as_of）",
+    "booked": "的卡片文字寫了訂好的事，預訂清單卻沒有已訂且指向它的項目（寫進 bookings.json 並填 place，或把那筆改成已訂，卡片會顯示「你的預訂」；再刪掉地點檔裡的）",
 }
 
 
-def card_rules(place: dict, roles: tuple[str, ...]) -> set[str]:
-    """一筆地點的卡片文字違反了哪幾條規則（CARD_RULES 的鍵）。型別由 schema 擋，這裡遇到不對的就跳過。"""
+def card_rules(place: dict, roles: tuple[str, ...], in_bookings: bool = True) -> set[str]:
+    """一筆地點的卡片文字違反了哪幾條規則（CARD_RULES 的鍵）；in_bookings＝預訂清單有沒有指向它的項目。
+    型別由 schema 擋，這裡遇到不對的就跳過。"""
     hit, shown = set(), []
     season, visit = place.get("season") or {}, place.get("visit") or {}
     prose = {"season.why": season.get("why"), "summary": place.get("summary"), "detail": place.get("detail"), "visit.note": visit.get("note")}
@@ -390,8 +393,10 @@ def card_rules(place: dict, roles: tuple[str, ...]) -> set[str]:
         hit.add("process")
     if any(role in text for role in roles if role.strip() for text in sentences):
         hit.add("roles")
+    if not in_bookings and any(CARD_BOOKED.search(text) for text in shown):
+        hit.add("booked")
     sources = [*(place.get("sources") or []), *(visit.get("sources") or [])]
-    if any(isinstance(source, dict) and isinstance(source.get("title"), str) and re.search(r"查詢於|\d{4}-\d{2}-\d{2}", source["title"]) for source in sources):
+    if any(isinstance(source, dict) and isinstance(source.get("title"), str) and re.search(r"查詢於", source["title"]) for source in sources):
         hit.add("titles")
     return hit
 
@@ -402,12 +407,16 @@ def card_warnings(trip: Trip, roles: tuple[str, ...]) -> list[str]:
     if not folder.is_dir():
         return []
     planned = plan_place_ids(trip)
+    try:
+        linked = {b.get("place") for b in json.loads((trip.path / "bookings.json").read_text(encoding="utf-8"))["items"] if b.get("status") == "已訂"}  # 和卡片的「你的預訂」同一個條件
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        linked = set()
     ids = sorted((path.stem for path in folder.glob("*.json")), key=lambda i: (planned.index(i) if i in planned else len(planned), i))
     found: dict[str, list[str]] = {rule: [] for rule in CARD_RULES}
     for i in ids:
         try:
             place = json.loads((folder / f"{i}.json").read_text(encoding="utf-8"))
-            rules = card_rules(place, roles) if isinstance(place, dict) else set()
+            rules = card_rules(place, roles, i in linked) if isinstance(place, dict) else set()
         except (OSError, ValueError, TypeError, AttributeError):  # 壞掉的紀錄由 check_records 擋
             continue
         for rule in rules:

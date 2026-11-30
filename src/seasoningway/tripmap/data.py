@@ -148,6 +148,30 @@ def page_spot(p: dict, cfg: dict, place_ids: dict, photos: dict) -> dict:
     return s
 
 
+def booked_places(t: MapTrip) -> dict[str, list[dict]]:
+    """bookings.json 裡已訂、指向地點的項目 → {地點 id: [頁面欄位]}，卡片的「你的預訂」用：
+    i＝項目、d／e＝第一天／最後一天、c＝免費取消期限、p＝平台（寫成一個連結時 pu＝網址）、r＝明細 [名稱, 值]。"""
+    root, path = t.dir.parents[1], t.dir / "bookings.json"
+    if not path.is_file():
+        return {}
+    data = read_record(root, path)
+    problems = ref_problems(root, path.relative_to(root).as_posix(), "bookings", data)
+    if problems:
+        raise Problem("\n".join(problems))
+    out: dict[str, list[dict]] = {}
+    for b in sorted(data["items"], key=lambda b: b.get("date", "9999")):
+        if b["status"] != "已訂" or "place" not in b:
+            continue
+        s = {"i": b["item"], **{short: b[key] for short, key in (("d", "date"), ("e", "end_date"), ("c", "cancel_by")) if key in b}}
+        if "platform" in b:
+            link = re.fullmatch(r"\[([^\]]+)\]\((https?://[^)\s]+)\)", b["platform"])
+            s.update({"p": link[1], "pu": link[2]} if link else {"p": b["platform"]})
+        if "details" in b:
+            s["r"] = [[d["label"], d["value"]] for d in b["details"]]
+        out.setdefault(b["place"], []).append(s)
+    return out
+
+
 def page_data(t: MapTrip) -> dict:
     """頁面內嵌的 DATA：地點、類別、旅程骨架、開車參數、頁面文字。"""
     cfg = t.config
@@ -172,6 +196,8 @@ def page_data(t: MapTrip) -> dict:
         day["date"]: {target: day[source] for source, target in (("places", "ids"), ("stay_place", "stay")) if source in day}
         for day in itinerary["days"]
     }
+    booked = booked_places(t)
+    spots = [page_spot(p, cfg, place_ids, photos) | ({"booked": booked[p["id"]]} if p["id"] in booked else {}) for p in t.places]
     dates = sorted(p["as_of"] for p in t.places)
     lat = [p["location"]["lat"] for p in t.places]
     lon = [p["location"]["lon"] for p in t.places]
@@ -180,7 +206,7 @@ def page_data(t: MapTrip) -> dict:
     network = drive.get("network", {"speed": [80, 55, 50, 45, 35, 25], "link": 45})
     return {
         "as_of": f"{dates[0]}～{dates[-1]}" if dates else "",
-        "spots": [page_spot(p, cfg, place_ids, photos) for p in t.places],
+        "spots": spots,
         "cats": [[c["id"], c["glyph"], c["name"]] for c in cfg["categories"]],
         "trip": {"start": t.start, "end": t.end, "home": home, "holidays": cfg.get("holidays", {}),
                  "notes": cfg.get("notes", {}), "preset": preset},

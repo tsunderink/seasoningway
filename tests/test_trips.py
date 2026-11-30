@@ -361,7 +361,7 @@ class RepoTest(unittest.TestCase):
         self.assertEqual(config.load_config(self.root).format, config.FORMAT)
         self.assertIn("trips/2099-01-example-city/places：2 個地點檔改成新欄位（項目名稱的出處移到 source 3 項、同義的項目改用固定名稱 2 項、"
                       "season.note 改成條列的 season.notes 1 筆、停留時間標成來源建議 1 筆、停留時間標成估計 1 筆、來源標題裡的查詢日期移到 as_of 2 項）", out.getvalue())
-        self.assertIn("第 6 版：句子沒有改寫：要照新規則改寫的地點由 check 以 ⚠️ 列出，照 python3 sw.py guide rewrite-cards 分批改", out.getvalue())
+        self.assertIn("第 6 版：句子沒有改寫：還沒結束的旅程裡要照新規則改寫的地點由 check 以 ⚠️ 列出，照 python3 sw.py guide rewrite-cards 分批改", out.getvalue())
         garden = json.loads((self.trip.path / "places/garden.json").read_text(encoding="utf-8"))
         self.assertEqual(garden["season"], {"tier": 3, "why": "雪吊已經架好", "notes": ["池面可能結冰", "步道（北側。）封閉", "茶屋冬季休息"]})
         self.assertEqual(garden["facts"], [
@@ -420,8 +420,10 @@ class RepoTest(unittest.TestCase):
         self.assertEqual(checks.card_rules(ok, ("長輩",)), set())
         linked = {"detail": "先逛池子。再喝茶。比較見[筆記](research/" + "a" * 150 + ".md)。"}  # 只算看得到的連結文字
         self.assertEqual(checks.card_rules(linked, ()), set())
-        for place in ({"summary": "Claude Monet 晚年住的故居。"}, {"summary": "Yahoo!巨蛋旁的商場。"}, {"detail": "本殿（建於江戶時代。（現存）木造）的寺院。"}):
-            self.assertEqual(checks.card_rules(place, ("",)), set(), place)  # 人名、店名、巢狀括號、空的代稱都不算
+        for place in ({"summary": "Claude Monet 晚年住的故居。"}, {"summary": "Yahoo!巨蛋旁的商場。"}, {"detail": "本殿（建於江戶時代。（現存）木造）的寺院。"},
+                      {"sources": [{"url": "https://example.com", "title": "2099-01-15 臨時休館公告"}]},
+                      {"summary": "假日常已訂滿的人氣餐廳。"}, {"detail": "旺季要提早訂好位。週末常已預約滿。"}):
+            self.assertEqual(checks.card_rules(place, ("",), in_bookings=False), set(), place)  # 人名、店名、巢狀括號、空的代稱都不算
         cases = {
             "prose": [{"summary": "庭園。有茶屋。"}, {"season": {"why": "值得；人少"}}, {"detail": "一。二。三。四。"}, {"detail": "字" * 161},
                       {"visit": {"note": "先逛池子。再喝茶。"}}, {"season": {"why": "字" * 51}}],
@@ -436,13 +438,15 @@ class RepoTest(unittest.TestCase):
                         {"visit": {"note": "沒有找到公開的建議時間"}}, {"facts": [{"label": "費用", "items": [{"name": "大人", "value": "¥1", "note": "查詢於 2098-11-10"}]}]}],
             "roles": [{"detail": "長輩在茶屋等"}],
             "titles": [{"sources": [{"url": "https://example.com", "title": "官網（查詢於 2098-11-10）"}]},
-                       {"visit": {"sources": [{"url": "https://example.com", "title": "官網 2098-11-10"}]}}],
+                       {"visit": {"sources": [{"url": "https://example.com", "title": "官網 查詢於 2098-11-10"}]}}],
+            "booked": [{"detail": "已訂兩晚和室。"}, {"facts": [{"label": "預約", "value": "已預約 18:30"}]}],
         }
         self.assertEqual(set(cases), set(checks.CARD_RULES))
         for rule, places in cases.items():
             for place in places:
                 with self.subTest(rule, place=place):
-                    self.assertEqual(checks.card_rules(place, ("長輩",)), {rule})
+                    self.assertEqual(checks.card_rules(place, ("長輩",), in_bookings=rule != "booked"), {rule})
+        self.assertEqual(checks.card_rules(cases["booked"][0], ()), set())  # 預訂清單有指向它的項目就不提醒
 
     def test_check_lists_cards_to_rewrite_with_planned_places_first(self):
         self.assertEqual(checks.card_warnings(self.trip, ()), [])  # 還沒有 places/
@@ -460,6 +464,13 @@ class RepoTest(unittest.TestCase):
         problems, warnings = checks.run_check(self.root, TODAY)
         self.assertEqual(problems, [])
         self.assertIn(expected, warnings)
+        self.write_record("places/fine.json", {"id": "fine", "name": "範例", "summary": "已訂好的庭園。", **base})
+        booked = "trips/2099-01-example-city/places：1 個地點的卡片文字寫了訂好的事，預訂清單卻沒有已訂且指向它的項目"
+        self.assertTrue(any(w.startswith(booked) for w in checks.card_warnings(self.trip, ())))
+        self.write_record("bookings.json", {"items": [{"id": "tea", "item": "茶席", "status": "待訂", "place": "fine"}]})
+        self.assertTrue(any(w.startswith(booked) for w in checks.card_warnings(self.trip, ())))  # 還沒訂的不算
+        self.write_record("bookings.json", {"items": [{"id": "tea", "item": "茶席", "status": "已訂", "place": "fine"}]})
+        self.assertEqual(checks.card_warnings(self.trip, ()), [expected])
         readme = self.trip.path / "README.md"
         readme.write_text(readme.read_text(encoding="utf-8").replace("status: 規劃中", "status: 已結束"), encoding="utf-8")
         self.assertNotIn(expected, checks.run_check(self.root, TODAY)[1])  # 結束的旅程不提醒改寫
@@ -918,7 +929,8 @@ class RepoTest(unittest.TestCase):
 
     def test_bookings_view_sorts_and_warns(self):
         self.write_record("bookings.json", {"note": "取消期限是當地時間 23:59。", "items": [
-            {"id": "hotel", "item": "1/3 飯店", "date": "2099-01-03", "status": "已訂", "status_note": "1/1 前免費取消"},
+            {"id": "hotel", "item": "1/3 飯店", "date": "2099-01-03", "end_date": "2099-01-05", "status": "已訂", "status_note": "現場付款", "cancel_by": "2099-01-01",
+             "details": [{"label": "房型", "value": "雙床房"}, {"label": "餐食", "value": "含早餐"}], "note": "停車另計"},
             {"id": "museum", "item": "博物館門票", "status": "待訂", "when": "12/1 開賣", "book_on": "2026-12-01",
              "platform": "[官網](https://example.com)"},
             {"id": "inn", "item": "1/1 旅館", "date": "2099-01-01", "status": "已訂", "platform": "Booking.com"},
@@ -931,7 +943,8 @@ class RepoTest(unittest.TestCase):
         self.assertIn("取消期限是當地時間 23:59。\n\n## 待訂", text)
         rows = [l.split(" | ")[0][2:] for l in text.splitlines() if l.startswith("| ") and not l.startswith("| 項目")]
         self.assertEqual(rows, ["盡早訂的", "晚到的票", "博物館門票", "1/1 旅館", "1/3 飯店", "機場巴士"])
-        self.assertIn("| 1/3 飯店 | 已訂（1/1 前免費取消） | （待補） |  |", text)
+        self.assertIn("| 1/3 飯店 | 2099-01-03–2099-01-05 | 已訂（現場付款；2099-01-01 前可免費取消） | （待補） | 房型：雙床房；餐食：含早餐；停車另計 |", text)
+        self.assertIn("| 1/1 旅館 | 2099-01-01 | 已訂 | Booking.com |  |", text)
         self.assertIn("| 晚到的票 | — | 待訂 | — |  |", text)
         self.assertIn("| 機場巴士 | 改搭計程車 |", text)
         _, _, warnings = views.trip_views(trip, self.root, TODAY)
@@ -968,6 +981,10 @@ class RepoTest(unittest.TestCase):
         path = self.trip.path / "bookings.json"
         bookings = records.record_problems(path.relative_to(self.root).as_posix(), path.read_text(encoding="utf-8"))
         self.assertEqual(bookings, [f"trips/{self.trip.slug}/bookings.json：items[1]：id a 重複"])
+        self.write_record("bookings.json", {"items": [{"id": "a", "item": "x", "status": "已訂", "date": "2099-01-03", "end_date": "2099-01-02"},
+                                                     {"id": "b", "item": "y", "status": "已訂", "date": "2099-01-03", "end_date": "2099-01-03"}]})
+        bookings = records.record_problems(path.relative_to(self.root).as_posix(), path.read_text(encoding="utf-8"))
+        self.assertEqual(bookings, [f"trips/{self.trip.slug}/bookings.json：items[0]：end_date 2099-01-02 早於 date 2099-01-03"])
         self.assertIn("itinerary.json：days 要依日期排", joined)
         self.assertIn("JSON 格式錯誤", records.record_problems(f"trips/{self.trip.slug}/budget.json", "{")[0])
         readme = (self.trip.path / "README.md").read_text(encoding="utf-8")

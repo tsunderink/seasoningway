@@ -145,7 +145,7 @@ async function transferPlan(browser, url) {
         const card = document.getElementById('card-temple');
         card.open = true;
         fillMini(card);
-        return card.querySelector('.detail').innerText;
+        return card.querySelector('.body').innerText;
       });
       if (id === 'view-list') r.pieces = await page.evaluate(() => {  // 卡片的函式直接餵資料：來源那一行、介紹那一段
         const text = (html, sel) => new DOMParser().parseFromString(html, 'text/html').querySelector(sel).textContent;
