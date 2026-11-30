@@ -147,7 +147,24 @@ def adapter_problems(root: Path, engine: str) -> list[str]:
         State.MARKED: f" 被改過，{restore}",
         State.CUSTOM: f"：已有自訂檔案，請先備份並把個人規則移到 profile/，再執行 {RUN} upgrade",
     }
-    return [name + messages[state] for name, state in states.items() if state is not State.SAME]
+    problems = []
+    for name, state in states.items():
+        if linked := linked_parent(root, name):
+            problems.append(f"{name}：上層的 {linked} 是連結，換成一般目錄後{restore}")
+        elif state is not State.SAME:
+            problems.append(name + messages[state])
+        elif name.startswith(".githooks/") and os.name != "nt" and not os.stat(root / name).st_mode & 0o100:
+            problems.append(f"{name}：沒有執行權限，Git 不會執行它；{restore}")  # Windows 由 save 寫進 Git 索引
+    return list(dict.fromkeys(problems))
+
+
+def linked_parent(root: Path, name: str) -> str | None:
+    """轉接檔在 repo 內的上層目錄中，第一個是連結的（相對路徑）；都不是時回傳 None。"""
+    for parent in reversed(Path(name).parents[:-1]):
+        path = root / parent
+        if path.is_symlink() or path.is_junction():
+            return parent.as_posix()
+    return None
 
 
 def adapter_path(rel: str) -> bool:
@@ -176,13 +193,16 @@ def gitignore_update(root: Path) -> str | None:
     path = safe_destination(root, ".gitignore")
     if not path.is_file():
         return project_files()[".gitignore"]
+    data = path.read_bytes()
+    lines = data.splitlines()
+    missing = [line for line in project_files()[".gitignore"].splitlines() if line.encode("utf-8") not in lines]
+    if not missing:
+        return None
     try:
-        previous = path.read_text(encoding="utf-8")
+        previous = data.decode("utf-8")
     except UnicodeError:
         raise Problem(".gitignore：不是 UTF-8，無法補上忽略規則，請先轉成 UTF-8") from None
-    lines = previous.splitlines()
-    missing = [line for line in project_files()[".gitignore"].splitlines() if line not in lines]
-    return previous.rstrip("\n") + "\n" + "".join(f"{line}\n" for line in missing) if missing else None
+    return previous.rstrip("\n") + "\n" + "".join(f"{line}\n" for line in missing)
 
 
 def safe_destination(root: Path, name: str) -> Path:
@@ -338,6 +358,8 @@ def upgrade_repo(root: Path) -> None:
         raise Problem(f"{CONFIG} 的格式為第 {cfg.format} 版；這版引擎可升級第 {OLDEST} 至 {config.FORMAT} 版")
     if error := git_repo_problem(root):
         raise Problem(error)
+    if cfg.format < config.FORMAT and (bad := not_utf8_trip_files(root)):  # migrate 讀不了，先擋下，不停在升級到一半
+        raise Problem("這些檔案不是 UTF-8，migrate 讀不了，用 UTF-8 重新存檔後再升級：\n" + "\n".join(bad))
     updates = adapter_updates(root)
     obsolete, custom = obsolete_adapters(root, updates)
     updates[CONFIG] = upgrade_config(path.read_text(encoding="utf-8"))
@@ -351,6 +373,18 @@ def upgrade_repo(root: Path) -> None:
         print(f"提醒：保留自訂轉接檔 {name}")
     migrate(root)
     enable_hooks(root)
+
+
+def not_utf8_trip_files(root: Path) -> list[str]:
+    """旅程裡 migrate 會讀的 Markdown 與 JSON 中，不是 UTF-8 的（相對路徑）。"""
+    bad = []
+    for path in sorted((root / TRIPS).rglob("*")):
+        if path.suffix in (".md", ".json") and path.is_file():
+            try:
+                path.read_bytes().decode("utf-8")
+            except UnicodeDecodeError:
+                bad.append(path.relative_to(root).as_posix())
+    return bad
 
 
 def cmd_upgrade(args, root: Path, today) -> int:

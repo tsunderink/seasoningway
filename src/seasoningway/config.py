@@ -36,7 +36,10 @@ def load_config(root: Path, validate: bool = True) -> Config:
     path = root / CONFIG
     if not path.is_file():
         return Config()
-    text = path.read_text(encoding="utf-8")
+    try:
+        text = path.read_text(encoding="utf-8")
+    except UnicodeDecodeError:
+        raise Problem(f"{CONFIG}：不是 UTF-8，用 UTF-8 重新存檔") from None
     try:
         data = tomllib.loads(text)
     except tomllib.TOMLDecodeError as e:
