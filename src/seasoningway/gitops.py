@@ -171,6 +171,12 @@ def trust(path: Path) -> None:
             checked_git(cwd, "config", "--global", "--add", "safe.directory", value)
 
 
+def distrust(path: Path) -> None:
+    """移除 trust 加進全域 safe.directory 的暫存路徑。"""
+    for value in dict.fromkeys((path.as_posix(), path.resolve().as_posix())):
+        run_git(Path.cwd(), "config", "--global", "--fixed-value", "--unset-all", "safe.directory", value)
+
+
 def sync_target(root: Path, mode: str) -> Target | None:
     """依 git.mode 決定保存到哪個遠端分支；local 不同步，回傳 None。"""
     if mode == "local":

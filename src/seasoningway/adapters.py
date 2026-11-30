@@ -7,12 +7,13 @@ import shutil
 import tomllib
 from enum import Enum
 from pathlib import Path
-from tempfile import TemporaryDirectory
+from tempfile import TemporaryDirectory, mkdtemp
 
 from . import __version__, config, storage
 from .common import CONFIG, LAUNCHER, RUN, TRIPS, VENV, Problem
 from .files import replace_paths, write_text
-from .gitops import checked_git, enable_hooks, git_repo_problem, identity_problem, run_git, trust
+from .gitops import checked_git, enable_hooks, git_repo_problem, identity_problem, run_git, trust, \
+    distrust
 from .guides import TOPICS, guide
 from .project import OLDEST, TEMPLATES, migrate, template_files
 
@@ -348,6 +349,26 @@ def undo_project(bare: Path, clone: Path) -> None:
                 shutil.rmtree(child) if child.is_dir() and not child.is_symlink() else child.unlink()
 
 
+def create_shared_repo(bare: Path) -> None:
+    """先在不重複的暫存名稱建好 bare repo 再改名：兩個對話同時建立時，晚一步的改名失敗而停下，
+    不會各自推送不相干的歷史，也不動對方建好的 data.git。"""
+    staging = Path(mkdtemp(prefix=f".{bare.name}-", dir=storage.data_dir()))
+    trust(staging)
+    try:
+        checked_git(staging.parent, "init", "--bare", "--initial-branch=main", staging.name)
+        # 保留分支的移動紀錄供救回；不自動 gc，避免兩個對話同時改寫共用的 packed-refs
+        checked_git(staging, "config", "core.logAllRefUpdates", "true")
+        checked_git(staging, "config", "gc.auto", "0")
+        staging.rename(bare)
+    except BaseException as error:
+        shutil.rmtree(staging, ignore_errors=True)
+        if isinstance(error, OSError) and bare.exists():
+            raise Problem(storage.init_route(False)) from None
+        raise
+    finally:
+        distrust(staging)
+
+
 def init_project(today) -> int:
     """在 project 資料夾建立 bare repo 當 origin，在容器家目錄建立工作 clone，保存並推送第一個 commit。"""
     folder, bare, clone = storage.shared_folder(), storage.data_git(), storage.clone_dir()
@@ -363,18 +384,8 @@ def init_project(today) -> int:
         raise Problem(error)
     storage.data_dir().mkdir(exist_ok=True)
     trust(bare)
+    create_shared_repo(bare)
     try:
-        # 先在暫存名稱建好再改名：兩個對話同時建立時，晚一步的改名失敗，不會各自推送不相干的歷史
-        staging = storage.data_dir() / f".{bare.name}-{os.getpid()}"
-        checked_git(storage.data_dir(), "init", "--bare", "--initial-branch=main", staging.name)
-        # 保留分支的移動紀錄供救回；不自動 gc，避免兩個對話同時改寫共用的 packed-refs
-        checked_git(staging, "config", "core.logAllRefUpdates", "true")
-        checked_git(staging, "config", "gc.auto", "0")
-        try:
-            staging.rename(bare)
-        except OSError:
-            shutil.rmtree(staging, ignore_errors=True)
-            raise Problem(storage.init_route(False)) from None
         clone.mkdir(parents=True, exist_ok=True)
         checked_git(clone, "init", "--initial-branch=main")
         checked_git(clone, "remote", "add", "origin", bare.as_posix())

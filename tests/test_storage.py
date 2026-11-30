@@ -100,8 +100,13 @@ class ProjectFolderTest(ProjectFolderBase):
         from seasoningway import cli
         with mock.patch.object(Path, "rename", rename):
             self.assertEqual(cli.main(["init", "--project"]), 1)
-        self.assertEqual([p.name for p in (self.folder / "seasoningway").iterdir() if p.name.startswith(".")], [])
+        shared = self.folder / "seasoningway"
+        self.assertEqual([p.name for p in shared.iterdir() if p.name.startswith(".")], [])
+        self.assertTrue((shared / "data.git" / "HEAD").is_file())  # 對方建好的 data.git 不刪
         self.assertEqual(sorted(p.name for p in self.clone.iterdir()), [".venv"])
+        trusted = subprocess.run(["git", "config", "--global", "--get-all", "safe.directory"],
+                                 capture_output=True, text=True).stdout
+        self.assertNotIn("/.data.git-", trusted)
 
     def test_init_in_a_repo_with_origin_outside_a_project_keeps_the_github_route(self):
         self.ok(self.git("init", "--initial-branch=main"))
