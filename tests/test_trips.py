@@ -340,13 +340,16 @@ class RepoTest(unittest.TestCase):
             "facts": [{"label": "營業時間（官網）", "value": "9:00–16:30"}, {"label": "門票（範例評網）(範例園官網)", "value": "¥600"},
                       {"label": "公休", "value": "週二"}, {"label": "休息", "value": "年底"},
                       {"label": "茶屋（官網）", "value": "10:00–15:00"}, {"label": "茶屋（example-site）", "value": "10:00–16:00"},
-                      {"label": "租借（大人）", "value": "¥300"}, {"label": "租借（小孩）", "value": "¥100"}, {"label": ["不是文字"], "value": "x"}],
+                      {"label": "租借（大人）", "value": "¥300"}, {"label": "租借（小孩）", "value": "¥100"},
+                      {"label": "停車（官方停車場）", "value": "50 格"}, {"label": "座位（官網／範例評網）", "value": "20 席"},
+                      {"label": ["不是文字"], "value": "x"}],
             "sources": [source, {"url": "https://example.com/other", "title": "（查詢於 2098-13-40）"}],
             "visit": {"min": 60, "max": 90, "note": "沒有找到公開的建議時間，Claude 依園區大小估", "sources": [], "as_of": "2098-11-10"},
             "as_of": "2098-11-10"})
         self.write_record("places/tower.json", {
             "id": "tower", "name": "範例塔", "region": "範例縣", "location": {"lat": 30.0, "lon": 140.0}, "categories": ["sight"],
             "summary": "展望塔", "season": {"tier": 4, "why": "冬天空氣清澈"}, "sources": [{"url": "https://example.com/tower"}],
+            "facts": [{"label": "營業時間（官網）", "value": "9:00–17:00"}, {"label": "營業（範例評網）", "value": "9:00–18:00"}],
             "visit": {"min": 30, "max": 45, "note": "官網建議", "sources": [source], "as_of": "2098-11-10"}, "as_of": "2098-11-10"})
         untouched = self.trip.path / "places/old-town.json"
         shutil.copy(FIXTURES / "demo/trips/2099-01-example-city/places/old-town.json", untouched)
@@ -355,8 +358,8 @@ class RepoTest(unittest.TestCase):
         with contextlib.redirect_stdout(io.StringIO()) as out:
             self.assertEqual(cli.main(["migrate"], root=self.root, today=TODAY), 0)
         self.assertEqual(config.load_config(self.root).format, config.FORMAT)
-        self.assertIn("trips/2099-01-example-city/places：2 個地點檔改成新欄位（項目名稱的出處移到 source 2 項、同義的項目改用固定名稱 2 項、"
-                      "season.note 改成條列的 season.notes 1 筆、停留時間標明依據 2 筆、來源標題裡的查詢日期移到 as_of 2 項）", out.getvalue())
+        self.assertIn("trips/2099-01-example-city/places：2 個地點檔改成新欄位（項目名稱的出處移到 source 3 項、同義的項目改用固定名稱 2 項、"
+                      "season.note 改成條列的 season.notes 1 筆、停留時間標成來源建議 1 筆、停留時間標成估計 1 筆、來源標題裡的查詢日期移到 as_of 2 項）", out.getvalue())
         garden = json.loads((self.trip.path / "places/garden.json").read_text(encoding="utf-8"))
         self.assertEqual(garden["season"], {"tier": 3, "why": "雪吊已經架好", "notes": ["池面可能結冰", "步道（北側。）封閉", "茶屋冬季休息"]})
         self.assertEqual(garden["facts"], [
@@ -366,6 +369,8 @@ class RepoTest(unittest.TestCase):
             {"label": "休息", "value": "年底"},
             {"label": "茶屋（官網）", "value": "10:00–15:00"}, {"label": "茶屋（example-site）", "value": "10:00–16:00"},  # 拆了會同名：留著括號才分得出誰說的
             {"label": "租借（大人）", "value": "¥300"}, {"label": "租借（小孩）", "value": "¥100"},  # 不是出處的括號不拆
+            {"label": "停車（官方停車場）", "value": "50 格"},  # 只是包含「官方」的限定詞不拆
+            {"label": "座位", "value": "20 席", "source": "官網／範例評網"},  # 每一段都是已知的出處才拆
             {"label": ["不是文字"], "value": "x"}])
         self.assertEqual(garden["sources"], [{"url": "https://example.com/garden", "title": "範例園官網", "as_of": "2098-11-12"},
                                              {"url": "https://example.com/other", "title": "（查詢於 2098-13-40）"}])  # 不是真的日期就不動
@@ -373,23 +378,37 @@ class RepoTest(unittest.TestCase):
         self.assertEqual(garden["visit"]["by"], "estimate")
         tower = json.loads((self.trip.path / "places/tower.json").read_text(encoding="utf-8"))
         self.assertEqual((tower["visit"]["by"], tower["visit"]["sources"][0]["as_of"]), ("source", "2098-11-12"))
+        # 拆完再換成固定名稱會同名的也不拆
+        self.assertEqual([f["label"] for f in tower["facts"]], ["營業時間（官網）", "營業（範例評網）"])
         self.assertEqual(untouched.read_bytes(), before)  # 已經是新欄位的檔案一個位元組都不動
         problems = [p for p in checks.run_check(self.root, TODAY)[0] if "/places/" in p]
         self.assertEqual(len(problems), 1, problems)  # 只剩本來就壞的那一項，帶括號的名稱不擋
-        self.assertIn("facts[8].label", problems[0])
+        self.assertIn("facts[10].label", problems[0])
 
     def test_migrate_v6_helpers(self):
         self.assertEqual(migration.split_label("營業（官網）"), ("營業", "官網"))
         self.assertEqual(migration.split_label("費用 (A)（B）"), ("費用", "A、B"))
         self.assertEqual(migration.split_label("纜車（山頂線）時刻"), ("纜車（山頂線）時刻", ""))  # 中間的括號是名稱的一部分
         self.assertEqual(migration.split_label("（官網）"), ("（官網）", ""))  # 拆掉就沒有名稱的不拆
-        self.assertEqual(migration.split_label("費用（大人）（官網）", migration.OFFICIAL.search), ("費用（大人）", "官網"))
-        self.assertEqual(migration.split_label("費用（官網）（大人）", migration.OFFICIAL.search), ("費用（官網）（大人）", ""))
+        self.assertEqual(migration.split_label("費用（大人）（官網）", {"官網"}.__contains__), ("費用（大人）", "官網"))
+        self.assertEqual(migration.split_label("費用（官網）（大人）", {"官網"}.__contains__), ("費用（官網）（大人）", ""))
         self.assertEqual(migration.split_sentences("甲。「乙。丙」丁。\n\n戊"), ["甲", "「乙。丙」丁", "戊"])
         place = {"visit": {"min": 10, "max": 20, "note": "使用者定的時間：只拍照", "sources": []}, "season": {"note": " \n"}}
-        self.assertEqual(migration.card_fields_v6(place), {"source": 0, "synonym": 0, "notes": 1, "by": 1, "date": 0})
+        none = dict.fromkeys(("source", "synonym", "notes", "by_source", "by_estimate", "by_user", "date"), 0)
+        self.assertEqual(migration.card_fields_v6(place), none | {"notes": 1, "by_user": 1})
         self.assertEqual(place, {"visit": {"min": 10, "max": 20, "by": "user", "note": "使用者定的時間：只拍照", "sources": []}, "season": {}})
-        self.assertEqual(migration.card_fields_v6(place), dict.fromkeys(("source", "synonym", "notes", "by", "date"), 0))  # 再跑一次不再改
+        self.assertEqual(migration.card_fields_v6(place), none)  # 再跑一次不再改
+        cited = [{"url": "https://example.com/a", "title": "出處甲"}]
+        for note, sources, by in (("官網建議 60 分鐘", cited, "source"), ("官網沒有寫建議時間，依園區大小估", cited, "estimate"),
+                                  ("出處甲只寫開放時間，停留時間是 Claude 抓的", cited, "estimate"), ("走完一圈", [], "estimate")):
+            place = {"visit": {"min": 10, "max": 20, "note": note, "sources": sources}}
+            self.assertEqual(migration.card_fields_v6(place), none | {"by_" + by: 1}, note)
+            self.assertEqual(place["visit"]["by"], by, note)
+        # 括號裡要正好是已知的出處：評分網站、來源標題（不含查詢日期）；包含那些字的不算
+        place = {"facts": [{"label": "營業（出處甲）", "value": "a"}, {"label": "費用（出處）", "value": "b"}, {"label": "預約（範例評網站內）", "value": "c"}],
+                 "sources": [{"url": "https://example.com/a", "title": "出處甲（查詢於 2098-11-12）"}], "visit": {"by": "user", "sources": "不是清單"}}
+        self.assertEqual(migration.card_fields_v6(place, ("範例評網",)), none | {"source": 1, "date": 1})
+        self.assertEqual([f["label"] for f in place["facts"]], ["營業", "費用（出處）", "預約（範例評網站內）"])
 
     def test_migrate_refuses_versions_it_cannot_upgrade(self):
         self.set_config(f"format = {config.FORMAT}", f"format = {config.FORMAT + 1}")

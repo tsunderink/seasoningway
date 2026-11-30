@@ -949,12 +949,13 @@ function ratingHTML(s) {
   });
   return rows ? '<section class="sec"><div class="rate">' + rows + "</div></section>" : "";
 }
-// 來源：地點的來源和停留時間的來源，同一個網址只列一次。查詢日期和整筆不同的來源（單獨重查的、停留時間的）在名稱後標日期，
-// 最後是整筆的查詢日期。官網在按鈕、評分頁在評分那一列已經連出去，日期和整筆相同就不重複列
+// 來源：地點的來源和停留時間的來源，同一個網址、同一個查詢日期只列一次。查詢日期和整筆不同的來源（單獨重查的、停留時間的）在名稱後標日期，
+// 最後是整筆的查詢日期。官網在按鈕、評分頁在評分那一列已經連出去，日期和整筆相同就不重複列；出發點不顯示評分，評分頁改列在這裡
 function srcHTML(s) {
-  const linked = [s.website].concat(s.id === HOME ? [] : (s.ratings || []).map(r => r.url)), items = [];
+  const home = s.id === HOME, linked = [s.website].concat(home ? [] : (s.ratings || []).map(r => r.url)), items = [];
   const own = x => x.d !== s.as_of;
-  const add = x => { if (x.u && (own(x) || !linked.includes(x.u)) && !items.some(y => y.u === x.u)) items.push(x); };
+  const add = x => { if (x.u && (own(x) || !linked.includes(x.u)) && !items.some(y => y.u === x.u && y.d === x.d)) items.push(x); };
+  if (home) PAGE.ratings.forEach(site => ratingsOf(s, site.site).forEach(r => add({ t: site.name + (r.name ? "：" + r.name : ""), u: r.url, d: s.as_of })));
   s.sources.forEach(add);
   if (s.visit) s.visit.sources.forEach(add);
   const list = items.map(x => '<a href="' + esc(x.u) + '">' + esc(x.t) + "</a>" + (own(x) ? '<span class="redo"> ' + esc(x.d) + " 查詢</span>" : "")).join("、");
@@ -1000,7 +1001,7 @@ function verdictHTML(s) {
     (s.tier_why ? "<p>" + esc(s.tier_why) + "</p>" : "") + "</div>";
 }
 function detailHTML(s) {
-  const what = s.summary + (s.detail ? (/[。！？!?.]$/.test(s.summary) ? "" : "。") + s.detail : "");
+  const summary = s.summary.trim(), what = summary + (s.detail ? (/[。！？!?.][」』）)”"]*$/.test(summary) ? "" : "。") + s.detail : "");
   const notes = s.season_notes ? '<section class="sec"><h3>' + esc(SEASON) + '要注意</h3><ul class="watch">' + s.season_notes.map(n => "<li>" + esc(n) + "</li>").join("") + "</ul></section>" : "";
   return '<div class="detail">' + verdictHTML(s) + '<p class="what">' + esc(what) + "</p>" + notes + factsHTML(s) + actsHTML(s) + ratingHTML(s) + srcHTML(s) + "</div>";
 }
@@ -1829,7 +1830,7 @@ async function connectDoc(db, path, o) {
   connectDoc(db, "plan/itinerary", { what: "行程", ui: planSyncUI, setRef: r => { planRef = r; }, remote: remotePlan, hasLocal: () => hasSavedPlan && Object.keys(planDoc().days).length > 0, at: () => plan.updated, push: () => pushPlan() });
 })();
 function planText() {
-  const out = [PAGE.short + "：我的行程（開車時數是" + (NET ? "沿 OpenStreetMap 道路估算，不含塞車、天候" : "直線估算") + "，停留時間是 Claude 估計）"];
+  const out = [PAGE.short + "：我的行程（開車時數是" + (NET ? "沿 OpenStreetMap 道路估算，不含塞車、天候" : "直線估算") + "，停留時間的依據寫在各景點的卡片）"];
   DAYS.forEach((d, i) => {
     const x = PI.days[i]; if (!x.ids.length && !x.stay) return;
     const vt = dayVisitText(x);

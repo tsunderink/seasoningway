@@ -147,6 +147,16 @@ async function transferPlan(browser, url) {
         fillMini(card);
         return card.querySelector('.detail').innerText;
       });
+      if (id === 'view-list') r.pieces = await page.evaluate(() => {  // 卡片的函式直接餵資料：來源那一行、介紹那一段
+        const text = (html, sel) => new DOMParser().parseFromString(html, 'text/html').querySelector(sel).textContent;
+        const src = { t: '甲', u: 'https://example.com/1', d: '2099-01-10' }, base = { id: 'x', sources: [], as_of: '2099-01-10' };
+        return {
+          redo: text(srcHTML({ ...base, sources: [src, src], visit: { sources: [{ ...src, d: '2099-01-12' }] } }), '.srcs'),
+          home: text(srcHTML({ ...base, id: HOME, ratings: [{ site: 'a-site', name: '別名', url: 'https://example.com/r' }] }), '.srcs'),
+          quoted: text(detailHTML({ ...base, summary: '第一句（附註。） ', detail: '第二句' }), '.what'),
+          bare: text(detailHTML({ ...base, summary: '第一句', detail: '第二句' }), '.what'),
+        };
+      });
     }
     r.plan = await planCards(page);
     r.maptoggle = await page.isVisible('#maptoggle');  // 只有窄螢幕有「收起地圖」

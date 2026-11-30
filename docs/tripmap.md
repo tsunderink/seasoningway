@@ -36,7 +36,7 @@
 
 底圖工具的需求：工作目錄安裝 Node 的 `maplibre-gl@5`、`@protomaps/basemaps@5`、Playwright 與無頭 Chromium；執行引擎的 Python 環境安裝 `pmtiles shapely mapbox-vector-tile requests pillow numpy`；中日文字型用 Noto Sans CJK。細節見 [basemap_tiles.py](../src/seasoningway/tripmap/basemap_tiles.py)。
 
-測試：[tests/test_tripmap.py](../tests/test_tripmap.py) 以虛構資料 render。瀏覽器測試（`tripmap/test_page.js`）需要 Node 的 Playwright 與 Leaflet 1.9.4，在桌面與手機尺寸操作三個分頁並檢查 JS 錯誤；缺少時略過，CI 設 `SEASONINGWAY_BROWSER_TEST=require` 使其必跑。
+測試：[tests/test_tripmap.py](../tests/test_tripmap.py) 以虛構資料 render。瀏覽器測試（`tripmap/test_page.js`）需要 Node 的 Playwright 與 Leaflet 1.9.4，在桌面與手機尺寸操作三個分頁、展開一張地點卡片，並檢查 JS 錯誤；缺少時略過，CI 設 `SEASONINGWAY_BROWSER_TEST=require` 使其必跑。
 
 ## 發布
 

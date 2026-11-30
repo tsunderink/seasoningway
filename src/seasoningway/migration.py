@@ -209,10 +209,11 @@ TITLE_DATE = re.compile(r"(.*?)\s*[（(]\s*查詢於\s*(\d{4}-\d{2}-\d{2})\s*[�
 # 明確同義的項目名稱 → 固定項目；那個地點已經有固定項目時不改，免得併成兩列同名
 CORE_SYNONYMS = {"營業時間": "營業", "開放時間": "營業", "定休日": "休息", "公休": "休息", "公休日": "休息",
                  "門票": "費用", "票價": "費用", "入場費": "費用", "停車場": "停車", "訂位": "預約"}
-VISIT_BY = (("沒有找到公開的建議時間", "estimate"), ("使用者定的時間", "user"))
-
-
-OFFICIAL = re.compile(r"官網|官方|公式")
+VISIT_USER = "使用者定的時間"
+# 備註有這些字就當估計：有來源的估計（來源只佐證別的事）標成「來源建議」會誤導，反過來只是保守
+VISIT_ESTIMATE = re.compile(r"估|沒有找到|沒有寫|沒寫|未提供|Claude|Codex")
+OFFICIAL = frozenset({"官網", "官方", "官方網站", "公式", "公式サイト"})
+SOURCE_SEP = re.compile(r"[、・,，/／]")
 
 
 def split_label(label: str, is_source=lambda text: True) -> tuple[str, str]:
@@ -249,20 +250,28 @@ def swap_key(record: dict, key: str, pairs: list[tuple]) -> dict:
 def card_fields_v6(place: dict, sites: tuple[str, ...] = ()) -> dict[str, int]:
     """就地把一筆地點改成第 6 版的欄位，回傳各種改動的數量；sites 是地圖設定裡評分網站的名稱。
     型別不對的欄位不動，留給 check 報。"""
-    done = dict.fromkeys(("source", "synonym", "notes", "by", "date"), 0)
+    done = dict.fromkeys(("source", "synonym", "notes", "by_source", "by_estimate", "by_user", "date"), 0)
     facts = place.get("facts")
     if isinstance(facts, list):
         facts = [fact for fact in facts if isinstance(fact, dict) and isinstance(fact.get("label"), str)]
-        titles = [s["title"] for holder in (place, place.get("visit")) if isinstance(holder, dict)
-                  for s in holder.get("sources") or [] if isinstance(s, dict) and isinstance(s.get("title"), str)]
+        known = {*OFFICIAL, *sites}
+        for holder in (place, place.get("visit")):
+            sources = holder.get("sources") if isinstance(holder, dict) else None
+            for s in sources if isinstance(sources, list) else []:
+                if isinstance(s, dict) and isinstance(s.get("title"), str):
+                    m = TITLE_DATE.fullmatch(s["title"])
+                    known.add((m[1] if m else s["title"]).strip())
 
-        def is_source(text: str) -> bool:  # 括號裡是出處：官網、評分網站，或這筆的來源標題裡出現的名字
-            return bool(OFFICIAL.search(text)) or any(site in text or text in site for site in sites) or any(text in title for title in titles)
+        def is_source(text: str) -> bool:
+            # 括號裡每一段都要正好是官網、評分網站或這筆的來源標題才算出處；
+            # 只是包含那些字的（「官方停車場」「平日」）是限定詞，留在名稱裡
+            parts = [part.strip() for part in SOURCE_SEP.split(text)]
+            return all(part in known for part in parts)
         split = [split_label(fact["label"], is_source) for fact in facts]
-        names = [label for label, _ in split]
+        names = [CORE_SYNONYMS.get(label, label) for label, _ in split]
         for fact, (label, source) in zip(facts, split):
-            # 拆完會和另一列同名（兩個網站各說各的營業時間）就不拆：留著括號才分得出是誰說的
-            if label != fact["label"] and names.count(label) == 1:
+            # 拆完會和另一列同名或同義（兩個網站各說各的營業時間）就不拆：留著括號才分得出是誰說的
+            if label != fact["label"] and names.count(CORE_SYNONYMS.get(label, label)) == 1:
                 fact["label"] = label
                 fact.setdefault("source", source)
                 done["source"] += 1
@@ -281,9 +290,14 @@ def card_fields_v6(place: dict, sites: tuple[str, ...] = ()) -> dict[str, int]:
     visit = place.get("visit")
     if isinstance(visit, dict) and "by" not in visit:
         note = visit.get("note") if isinstance(visit.get("note"), str) else ""
-        by = next((kind for start, kind in VISIT_BY if note.startswith(start)), "source" if visit.get("sources") else "estimate")
+        if note.startswith(VISIT_USER):
+            by = "user"
+        elif not visit.get("sources") or VISIT_ESTIMATE.search(note):
+            by = "estimate"
+        else:
+            by = "source"
         place["visit"] = visit = swap_key(visit, "max", [("max", visit["max"]), ("by", by)]) if "max" in visit else {**visit, "by": by}
-        done["by"] += 1
+        done["by_" + by] += 1
     for holder in (place, visit):
         sources = holder.get("sources") if isinstance(holder, dict) else None
         if not isinstance(sources, list):
@@ -301,7 +315,8 @@ def upgrade_v6(root: Path) -> list[str]:
     """地點卡片的欄位：項目出處、當月注意、停留時間的依據、來源日期各有自己的欄位。"""
     updates, changed = {}, []
     words = {"source": "項目名稱的出處移到 source {} 項", "synonym": "同義的項目改用固定名稱 {} 項", "notes": "season.note 改成條列的 season.notes {} 筆",
-             "by": "停留時間標明依據 {} 筆", "date": "來源標題裡的查詢日期移到 as_of {} 項"}
+             "by_source": "停留時間標成來源建議 {} 筆", "by_estimate": "停留時間標成估計 {} 筆", "by_user": "停留時間標成使用者定的 {} 筆",
+             "date": "來源標題裡的查詢日期移到 as_of {} 項"}
     for folder in sorted(path for path in (root / TRIPS).glob("*/places") if path.is_dir()):
         rel_folder = folder.relative_to(root).as_posix()
         if not folder.resolve().is_relative_to(root.resolve()):
