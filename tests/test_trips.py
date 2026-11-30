@@ -811,14 +811,16 @@ class RepoTest(unittest.TestCase):
             "- 2026-11-17：[官網](https://example.com)research/after.md、research/a\\_b.md\n"
             "- 2026-11-17：`沒關的反引號\n\n- 2026-11-17：[壞](research/gone.md)、[標題壞](research/gone2.md 'x')、[零](research/%00.md)"
             "、[長](research/" + "a" * 300 + ".md)、``[程式](research/code.md)``\n"
-            "- 2026-11-17：提到 research/missing.md、`research/missing2.md`\n")), encoding="utf-8")
+            "- 2026-11-17：提到 research/missing.md、`research/missing2.md`、[research/gone3.md](research/gone3.md)\n\n"
+            "```md\n- [範例](research/sample.md)\n\n- [範例](research/sample2.md)\n```\n"
+            "## 待決定\n\n- [長](research/" + "b" * 300 + ".md)\n")), encoding="utf-8")
         problems, warnings = checks.run_check(self.root, TODAY)
         joined = "\n".join(warnings)
         for name in ("titled.md", "my note.md", "paren_(a).md", "after.md", "a_b.md"):  # 帶標題、角括號、成對括號的連結；緊接連結、跳脫底線的提及
             self.assertNotIn(f"{name}：沒有任何檔案連到它", joined)
         lines = readme.read_text(encoding="utf-8").splitlines()
         line = next(n for n, l in enumerate(lines, 1) if "research/gone.md" in l)
-        self.assertEqual(len(problems), 4, problems)  # 反引號沒關不會吞掉下一段的連結；行內程式碼裡的不算
+        self.assertEqual(len(problems), 6, problems)  # 反引號沒關不會吞掉下一段的連結；行內程式碼、程式碼區塊裡的不算
         self.assertIn(f"README.md:{line}：連結 research/gone.md 指向不存在的檔案", problems[0])  # 行號照原檔
         self.assertIn("research/gone2.md 指向不存在的檔案", problems[1])
         self.assertIn("research/%00.md 指向不存在的檔案", problems[2])  # 以前 resolve() 會中斷檢查
@@ -827,6 +829,10 @@ class RepoTest(unittest.TestCase):
         self.assertIn("README.md：提到的 research/missing2.md 不存在", joined)
         self.assertNotIn("research/code.md", joined)
         self.assertNotIn("gone.md 不存在", joined)  # 加了連結的由連結檢查報
+        self.assertNotIn("gone3.md 不存在", joined)  # 連結文字就是路徑的也是
+        self.assertIn("research/gone3.md 指向不存在的檔案", problems[4])
+        self.assertIn("不是可用的路徑", problems[5])  # 「待決定」連到太長的檔名不會中斷 stale_for_decisions
+        self.assertNotIn("sample", "\n".join(problems))
         self.assertEqual(view_links('[A](a.md "t")、[B](<my note.md>)、[C](https://x/a_(b))', "s"),
                          '[A](../../trips/s/a.md "t")、[B](<../../trips/s/my note.md>)、[C](https://x/a_(b))')
 

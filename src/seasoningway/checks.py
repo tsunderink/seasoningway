@@ -60,6 +60,8 @@ URL_RE = re.compile(r"(?<![A-Za-z0-9+.-])[a-z][a-z0-9+.-]*://[!-(*-~]+", re.I)
 CONFLICT_RE = re.compile(rb"^(?:<{7}|>{7})(?: |$)", re.M)
 BINARY_SUFFIXES = (".jpg", ".jpeg", ".png", ".webp", ".gif", ".pdf")
 CODE_RE = re.compile(r"(?<!`)(`+)(?!`)(?:(?!\n[ \t]*\n).)*?(?<!`)\1(?!`)", re.S)  # 行內程式碼：前後的 ` 一樣多，不跨空行（段落）
+# 圍起來的程式碼區塊（``` 或 ~~~，前面最多三個空白）；沒關的延伸到檔尾
+FENCE_RE = re.compile(r"^ {0,3}(`{3,}|~{3,}).*?(?:\n {0,3}\1[`~]*[ \t]*(?=\n|\Z)|\Z)", re.M | re.S)
 ESCAPE_RE = re.compile(r"\\([!-/:-@\[-`{-~])")  # Markdown 的跳脫，例如 \_
 COMMENT_RE = re.compile(r"<!--.*?-->", re.S)
 REPEAT_CITES = 3
@@ -79,9 +81,9 @@ def link_targets(text: str) -> list[str]:
 
 
 def prose(text: str) -> str:
-    """去掉 HTML 註解和行內程式碼，裡面的範例連結不算。跨行的只留下換行，後面的行號不變。"""
+    """去掉 HTML 註解、程式碼區塊和行內程式碼，裡面的範例連結不算。跨行的只留下換行，後面的行號不變。"""
     keep_lines = lambda m: "\n" * m[0].count("\n")
-    return CODE_RE.sub(keep_lines, COMMENT_RE.sub(keep_lines, text))
+    return CODE_RE.sub(keep_lines, FENCE_RE.sub(keep_lines, COMMENT_RE.sub(keep_lines, text)))
 
 
 def research_refs(text: str, slug: str) -> list[str]:
@@ -195,6 +197,13 @@ def safe_resolve(path: Path) -> Path | None:
         return None
 
 
+def safe_is_file(path: Path) -> bool:
+    try:
+        return path.is_file()
+    except (OSError, ValueError):  # 含 %00、檔名太長
+        return False
+
+
 def missing_mentions(root: Path, texts: dict[Path, str]) -> list[str]:
     """旅程裡的 Markdown 沒加連結提到的研究筆記不存在。JSON 指向筆記的欄位由 x-ref 檢查（records.ref_problems）。"""
     warnings = []
@@ -203,12 +212,9 @@ def missing_mentions(root: Path, texts: dict[Path, str]) -> list[str]:
         if path.suffix != ".md" or parts[:1] != (TRIPS,) or len(parts) <= 2:
             continue
         trip = root.joinpath(*parts[:2])
+        linked = {link_path(t).removeprefix("./") for t in link_targets(prose(text))}  # [research/x.md](research/x.md)：連結檢查已經報了
         for ref in dict.fromkeys(research_refs(mention_text(path, text), parts[1])):
-            try:
-                found = (trip / ref).is_file()
-            except (OSError, ValueError):
-                found = False
-            if not found:
+            if ref not in linked and not safe_is_file(trip / ref):
                 warnings.append(f"{path.relative_to(root).as_posix()}：提到的 {ref} 不存在；改成現有的筆記，或刪掉這段提及")
     return warnings
 
@@ -319,7 +325,7 @@ def stale_for_decisions(root: Path, trip: Trip, today: date) -> list[str]:
     for line in section_lines(trip.path / "README.md", "待決定"):
         for target in link_targets(prose(line)):
             path = trip.path / link_path(target)
-            if "/research/" in path.as_posix() and path.suffix == ".md" and safe_resolve(path) and path.is_file() and path not in targets:
+            if "/research/" in path.as_posix() and path.suffix == ".md" and safe_is_file(path) and path not in targets:
                 targets.append(path)
     warnings = []
     for path in targets:
