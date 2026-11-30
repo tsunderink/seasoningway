@@ -60,10 +60,34 @@ a:focus-visible, button:focus-visible, select:focus-visible, [tabindex]:focus-vi
 header.top { padding: 20px 20px 12px; max-width: 1400px; margin: 0 auto; display: grid; gap: 10px; }
 h1 { font-family: var(--font-display); font-size: 26px; line-height: 1.3; margin: 0; text-wrap: balance; }
 .lede { margin: 0; color: var(--muted); }  /* 和下面的統計卡同寬，不限行長（只佔左半邊看起來像被切掉） */
-.summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px; }
-.stat { background: var(--surface); border: 1px solid var(--rule); border-radius: 10px; padding: 8px 12px; }
-.stat b { display: block; font-size: 18px; font-variant-numeric: tabular-nums; }
-.stat span { color: var(--muted); font-size: 13px; }
+/* 頁首卡片：出發倒數（旅途中是今天）、下一個要做的事；沒話說的卡片不出現 */
+.summary { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-start; }
+.summary[hidden] { display: none; }
+.sc { background: var(--surface); border: 1px solid var(--rule); border-radius: 12px; padding: 10px 14px 12px; flex: 1 1 360px; min-width: 0; }
+.sc.when { flex: 0 1 280px; }
+@media (max-width: 640px) { .sc, .sc.when { flex-basis: 100%; } }
+.sc h2 { margin: 0; font-size: 13px; font-weight: 600; color: var(--muted); letter-spacing: .02em; }
+.sc .big { display: block; font-family: var(--font-display); font-size: 26px; line-height: 1.25; margin-top: 2px; font-variant-numeric: tabular-nums; }
+.sc .big small { font-size: 15px; font-family: var(--font-body); margin-left: 2px; }
+.sc .sub { margin: 2px 0 0; color: var(--muted); font-size: 14px; }
+.sc .go { margin-top: 8px; }
+.todo { list-style: none; margin: 6px 0 0; padding: 0; }
+/* 像行事曆：左欄是什麼時候前要訂，右欄是訂什麼和為什麼 */
+.todo li { display: grid; grid-template-columns: 7.5em 1fr; column-gap: 12px; padding: 7px 0; border-top: 1px solid var(--rule); }
+.todo li:first-child { border-top: 0; padding-top: 2px; }
+.todo .by { color: var(--muted); font-size: 14px; line-height: 1.75; font-variant-numeric: tabular-nums; }
+.todo .by.late { color: var(--warn); font-weight: 600; }
+.todo .it { font-weight: 600; min-width: 0; }
+.todo .why { display: block; color: var(--muted); font-size: 13px; font-weight: 400; }
+.todo .why a { white-space: nowrap; }
+/* 手機：倒數排成一行；日期放在項目上面，項目才有整行寬 */
+@media (max-width: 640px) {
+  .sc.when:not(.now) { display: grid; grid-template-columns: auto 1fr; column-gap: 14px; align-items: baseline; }
+  .sc.when h2, .sc.when .go { grid-column: 1 / -1; }
+  .sc.when .go { justify-self: start; }
+  .todo li { grid-template-columns: 1fr; }
+  .todo .by { font-size: 13px; line-height: 1.5; }
+}
 .notes { margin: 0; padding-left: 20px; color: var(--ink); }
 .notes li { margin: 2px 0; }
 
@@ -844,7 +868,7 @@ function carSpan() {
 // PI：每天的路線點（前一晚住的地方 → 景點 → 今晚住）、開車估算，每個點排在哪天、第幾站
 let PI = null;
 function planInfo() {
-  const info = { days: [], dayOf: {}, noOf: {}, stayDays: {}, n: 0, km: 0, h: 0, over: 0, stays: 0, must: 0 };
+  const info = { days: [], dayOf: {}, noOf: {}, stayDays: {}, n: 0, km: 0, h: 0, over: 0, stays: 0 };
   let pos = ll(HOME), posId = HOME, no = 0;
   const span = carSpan();
   DAYS.forEach((d, i) => {
@@ -861,7 +885,7 @@ function planInfo() {
       if (r) { km += r.km; h += r.h; line.push(...r.line); continue; }
       const [a, b] = leg(pts[k - 1], pts[k]); km += a; h += b; line.push(pts[k - 1], pts[k]); if (a > 0.5) est++;
     }
-    p.ids.forEach(id => { info.dayOf[id] = i; info.noOf[id] = ++no; if (byId[id].tier === 5) info.must++; });
+    p.ids.forEach(id => { info.dayOf[id] = i; info.noOf[id] = ++no; });
     if (p.stay) { (info.stayDays[p.stay] = info.stayDays[p.stay] || []).push(i); info.stays++; }
     const moved = km > 0.5, vs = p.ids.map(id => byId[id].visit).filter(Boolean);
     info.days.push({ pts: moved ? pts : [], line: moved ? line : [], est: NET ? est : -1, car, stops: moved ? stops : [], km: Math.round(km), h: Math.round(h * 2) / 2, rawH: h, ids: p.ids.slice(), stay: p.stay || null,
@@ -1369,13 +1393,49 @@ function activateDay(i) {
 function zoomDay(i) { const b = dayBounds(i); if (!b) return; map.flyToBounds(b, { paddingTopLeft: [40, 40], paddingBottomRight: [76, 40], maxZoom: 10, duration: reduce() ? 0 : .6, animate: !reduce() }); }
 function panDay(i) { const b = dayBounds(i); if (b) map.panTo(b.getCenter(), { animate: !reduce() }); }
 
+// 頁首卡片。頁面是靜態檔，「今天」在打開頁面時用裝置的日期算（旅途中裝置通常在當地時區）
+const isoOf = d => d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+const mdOf = iso => { const d = new Date(iso + "T00:00:00Z"); return (d.getUTCMonth() + 1) + "/" + d.getUTCDate() + "（" + WD[d.getUTCDay()] + "）"; };
+const daysBetween = (a, b) => Math.round((Date.parse(b + "T00:00:00Z") - Date.parse(a + "T00:00:00Z")) / 864e5);
+// 出發前：倒數；旅途中：今天第幾天、第一站、今晚住哪；旅程結束後不顯示
+function whenCard(today) {
+  const span = DAYS.length + " 天" + (LAST ? " " + LAST + " 晚" : "");
+  if (today < TRIP.start) {
+    const n = daysBetween(today, TRIP.start);
+    return '<section class="sc when"><h2>出發倒數</h2><b class="big">' + (n === 1 ? "明天出發" : n + "<small>天</small>") + '</b><p class="sub">' +
+      esc(DAYS[0].md + "（" + DAYS[0].wd + "）出發・" + span) + "</p></section>";
+  }
+  const i = DAYS.findIndex(d => d.iso === today);
+  if (i < 0) return "";
+  const x = PI.days[i], first = x.ids[0];
+  const sub = [x.ids.length > 1 ? "共 " + x.ids.length + " 個景點" : "", i < LAST ? (x.stay ? "今晚住 " + short(byId[x.stay]) : "還沒定今晚住哪") : "最後一天"].filter(Boolean).join("・");
+  return '<section class="sc when now"><h2>今天・第 ' + (i + 1) + " 天，" + esc(shortDate(DAYS[i].date)) + '</h2><b class="big">' +
+    (first ? '<small style="margin:0 6px 0 0">第一站</small>' + esc(short(byId[first])) : "還沒排景點") + '</b><p class="sub">' + esc(sub) + "</p>" +
+    '<button type="button" class="chipbtn go" data-act="today" data-day="' + i + '">看今天的行程</button></section>';
+}
+// 還沒訂的（bookings.json 的待訂、看需要）；使用日已過的不列，全部訂好就不顯示
+function todoCard(today) {
+  const items = TRIP.todo.filter(b => !b.d || b.d >= today);
+  if (!items.length) return "";
+  const must = items.filter(b => b.k === "待訂").length;
+  const row = b => {
+    const late = b.k === "待訂" && b.b && b.b < today;
+    const by = b.k !== "待訂" ? "看需要" : b.b ? (late ? "已過 " + mdOf(b.b) : mdOf(b.b) + "前") : "盡早";
+    // 待訂的建議預訂時間裡和左欄重複的日期拿掉（看需要的左欄不寫日期，照留），其他日期寫成 11/20
+    const when = b.w ? b.w.replace(new RegExp("^" + (b.k === "待訂" && b.b || "_") + "\\s*前?[，、；]?\\s*"), "").replace(/\b(\d{4})-(\d\d)-(\d\d)\b/g, (m, y, mo, d) => Number(mo) + "/" + Number(d)) : "";
+    const why = [when,
+      b.p ? (b.pu ? '<a href="' + esc(b.pu) + '" target="_blank" rel="noopener">' + esc(b.p) + " ↗</a>" : esc(b.p)) : ""];
+    const w = [why[0] ? esc(why[0]) : "", why[1]].filter(Boolean).join("・");
+    return '<li><span class="by' + (late ? " late" : "") + '">' + esc(by) + '</span><span class="it">' + esc(b.i) + (w ? '<span class="why">' + w + "</span>" : "") + "</span></li>";
+  };
+  return '<section class="sc"><h2>下一個要做的事' + (must ? "・還有 " + must + " 件要訂" : "") + '</h2><ul class="todo">' +
+    items.map(row).join("") + "</ul></section>";
+}
 function summaryUI() {
-  const stat = (b, t, warn) => '<div class="stat"><b' + (warn ? ' style="color:var(--warn)"' : "") + ">" + b + "</b><span>" + t + "</span></div>";
-  document.getElementById("summary").innerHTML =
-    stat(PI.n + " 個", "排進行程的景點（必去 " + PI.must + " 個）") +
-    stat(PI.stays + " / " + LAST + " 晚", "住宿已定") +
-    (DRIVES ? stat("約 " + PI.h + " 小時", "開車合計（約 " + PI.km.toLocaleString() + " km，粗估）") +
-      stat(PI.over + " 天", "開車超過每天 " + DATA.max_h + " 小時", PI.over > 0) : "");
+  const today = isoOf(new Date()), el = document.getElementById("summary");
+  el.innerHTML = whenCard(today) + todoCard(today);
+  el.hidden = !el.innerHTML;
+  const go = el.querySelector('[data-act="today"]'); if (go) go.addEventListener("click", () => gotoDay(Number(go.dataset.day)));
 }
 // 地圖：每天一段線（前一晚住的地方 → 景點 → 今晚住，路網載入後沿路畫，之前和接不上路網的段落是直線）、排進行程的景點（編號）、住宿、還沒排的點（類別符號；我的行程不畫）
 function renderMap() {
@@ -1414,7 +1474,7 @@ function render() {
 function renderPlan() {
   const list = document.getElementById("list"), sights = DATA.spots.filter(s => s.id !== HOME && !isLodging(s)), allN = sights.length;
   let html = '<header class="day-head lv-head" id="planhead"><div class="dn">我的行程</div><h2 class="day-title">' + esc(DAYS[0].date) + "–" + esc(DAYS[LAST].date) + "・" + DAYS.length + " 天</h2>" +
-    '<div class="day-meta">已排 ' + PI.n + " 個景點（必去 " + PI.must + "）・住宿已定 " + PI.stays + " / " + LAST + " 晚" + (DRIVES ? "・開車合計約 " + PI.h + " 小時（粗估）" : "") + (PI.over ? '・<span class="warn">⚠️ ' + PI.over + " 天超過 " + DATA.max_h + " 小時</span>" : "") + "</div>" +
+    '<div class="day-meta">共 ' + PI.n + " 個景點・住宿已定 " + PI.stays + " / " + LAST + " 晚" + (DRIVES ? "・開車合計約 " + PI.h + " 小時（粗估）" : "") + (PI.over ? '・<span class="warn">⚠️ ' + PI.over + " 天超過 " + DATA.max_h + " 小時</span>" : "") + "</div>" +
     '<p class="day-note">到「景點清單」按住每列左邊的 ⠿ 拖到下面的日期，或按 ＋ 選日期；住宿到「住宿清單」選。這裡按住 ⠿ 可以調整順序、移到別天，拖到「今晚住哪」就是住宿；按 ⋯ 可以上下移、移除，或跳到它在景點清單的位置。</p>' +
     '<div class="lv-actions"><button type="button" class="chipbtn" data-act="copy-plan">複製行程文字</button>' +
     '<button type="button" class="chipbtn" data-act="export-plan">匯出行程</button><button type="button" class="chipbtn" data-act="import-plan">匯入行程</button>' +

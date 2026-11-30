@@ -1,5 +1,5 @@
 // 地圖頁的瀏覽器煙霧測試，由 test_tripmap.py 呼叫：node test_page.js <index.html>
-// 桌面與手機檢查初始行程、三個分頁、一張展開的卡片和地圖收合，桌面再檢查已存行程與資料庫同步的優先順序。
+// 桌面與手機檢查初始行程、三個分頁、一張展開的卡片和地圖收合，桌面再檢查已存行程與資料庫同步的優先順序、頁首卡片隨日期的變化。
 // 判斷對不對由 test_tripmap.py 做。Leaflet 用和頁面 CDN 相同的版本，由本機套件提供。
 const { pathToFileURL } = require('node:url');
 let chromium;
@@ -121,6 +121,25 @@ async function transferPlan(browser, url) {
   }
 }
 
+// 頁首卡片照打開頁面那天的日期變：出發前、前一天、旅途中（按「看今天的行程」跳到那天）、結束後
+async function headerCards(browser, url) {
+  const out = {};
+  for (const today of ['2098-11-01', '2098-12-31', '2099-01-02', '2099-02-10']) {
+    const ctx = await browser.newContext({ viewport: SIZES.desktop });
+    await routeLeaflet(ctx);
+    const page = await ctx.newPage();
+    await page.clock.setFixedTime(new Date(today + 'T10:00:00'));
+    await page.goto(url, { waitUntil: 'domcontentloaded' });
+    const r = await page.evaluate(() => ({ text: document.getElementById('summary').textContent, hidden: document.getElementById('summary').hidden,
+      late: Array.from(document.querySelectorAll('#summary .late'), e => e.textContent) }));
+    const go = page.getByRole('button', { name: '看今天的行程' });
+    if (await go.count()) { await go.click(); r.activeDay = await page.evaluate(() => activeDay); }
+    out[today] = r;
+    await ctx.close();
+  }
+  return out;
+}
+
 (async () => {
   const browser = await launch();
   const url = pathToFileURL(process.argv[2]).href;
@@ -184,6 +203,7 @@ async function transferPlan(browser, url) {
   }
   out.desktop.saved = await savedPlans(browser, url);
   out.desktop.transfer = await transferPlan(browser, url);
+  out.desktop.cards = await headerCards(browser, url);
   await browser.close();
   console.log(JSON.stringify(out));
 })().catch(e => { console.log(JSON.stringify({ error: String(e) })); process.exit(1); });
