@@ -233,6 +233,10 @@ class ProjectFolderTest(ProjectFolderBase):
         self.ok(self.git("init", "--bare", "--initial-branch=main", str(remote)))
         output = self.ok(self.cli("init", "--repo", str(remote), "--preview"))
         self.assertIn(f"已有旅程資料（{self.bare}）", output)
+        self.assertIn("這份是舊資料、不要用", self.cli("init").stderr)  # 換到 repo 後不回舊資料
+        output = self.ok(self.cli("init", "--project", "--preview"))  # 換回 project 資料夾：沿用舊資料
+        self.assertIn("沿用那份資料", output)
+        self.assertIn(f"確認有了才執行 python3 {self.folder.as_posix()}/seasoningway/sw.py status，安裝完成", output)
 
     def test_concurrent_saves_keep_both_commits(self):
         self.create_project()

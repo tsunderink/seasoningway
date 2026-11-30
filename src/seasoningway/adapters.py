@@ -404,7 +404,12 @@ def remote_head(cwd: Path, remote: str, url: str) -> str:
 
 def init_preview(args) -> int:
     """只檢查並印出 project 指示與貼上步驟，不建立任何東西。"""
-    if args.project:
+    if args.project and storage.data_git().exists():
+        # 換回 project 資料夾（使用者決定：換位置＝重新安裝）：已有資料就沿用，只重新加 project 指示
+        print(f"這個 project 資料夾已有旅程資料（{storage.data_git()}），換回這裡會沿用那份資料，不重建。")
+        text = storage.project_instructions()
+        check = command = f"{storage.folder_launcher()} status"
+    elif args.project:
         check_project()
         text, check, command = (storage.project_instructions(), f"{storage.folder_launcher()} status",
                                 f"{RUN} init --project")

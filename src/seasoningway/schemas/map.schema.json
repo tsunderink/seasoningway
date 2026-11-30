@@ -158,7 +158,7 @@
       "type": "object",
       "additionalProperties": false,
       "required": ["wide", "fine"],
-      "description": "專用底圖（basemap_tiles.py 畫成 cache/base/；沒有則地圖頁用 OpenStreetMap 線上圖磚）：圖磚範圍 [基準縮放, x 起, x 迄, y 起, y 迄]，外圍拉遠看全程，細緻是景點所在的地區；和引擎固定用的 OpenStreetMap、山影以外的資料出處",
+      "description": "底圖（basemap_tiles.py 畫成 cache/base/；沒有則地圖頁不畫底圖）：圖磚範圍 [基準縮放, x 起, x 迄, y 起, y 迄]，外圍拉遠看全程，細緻是景點所在的地區；和引擎固定用的 OpenStreetMap、山影以外的資料出處",
       "properties": {
         "wide": {"type": "array", "items": {"type": "integer"}, "minItems": 5, "maxItems": 5},
         "fine": {"type": "array", "items": {"type": "integer"}, "minItems": 5, "maxItems": 5},
