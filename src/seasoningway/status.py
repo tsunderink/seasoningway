@@ -13,9 +13,9 @@ from .checks import print_issues, run_check
 from .common import LAUNCHER, RUN, TRIPS, VENV, Problem
 from .config import FORMAT, Config, config_problems, engine_warning, load_config
 from .files import write_text
-from .save import cmd_save, names
-from .gitops import (active_operation, checked_git, contains, enable_hooks, git_repo_problem, git_sync,
-                     identity_problem, remote_sessions, run_git, sync_target, unmerged_sessions)
+from .save import cmd_save, names, pull_main
+from .gitops import (active_operation, checked_git, contains, dirty, enable_hooks, git_path, git_repo_problem,
+                     git_sync, identity_problem, remote_sessions, run_git, sync_target)
 from .storage import SESSION_DAYS, SESSIONS
 from .trips import load_trips, section_lines
 
@@ -64,15 +64,13 @@ def prune_sessions(root: Path, remote: str, today: date) -> None:
 
 
 def sync_project(root: Path, target, today: date) -> bool:
-    """project 模式：抓取 main 與所有 sessions/* 並快轉。回傳本地或 sessions/* 是否有 main 沒有的 commit，
-    有的話由 cmd_status 交給 save 併回並推送（要升級時由升級後的 save 一起做）。"""
-    git_sync(root, "fetch", "--prune", target.remote)
+    """project 模式：照 save 的方式在本地併入 main 與還沒進 main 的 sessions/*，先於升級判斷。
+    回傳本地是否有 main 沒有的 commit，有的話由 cmd_status 交給 save 驗證並推送。"""
+    pull_main(root, target, git_path(root, "seasoningway-sync"))
     if run_git(root, "show-ref", "--verify", "--quiet", target.tracking).returncode:
         return False  # 遠端還沒有 main：下一次 save 建立
-    if contains(root, "HEAD", target.tracking):
-        checked_git(root, "merge", "--ff-only", target.tracking)
     prune_sessions(root, target.remote, today)
-    return not contains(root, "HEAD", target.tracking) or bool(unmerged_sessions(root, target))
+    return not contains(root, "HEAD", target.tracking)
 
 
 def sync_status(root: Path, mode: str, today: date) -> bool:
@@ -166,13 +164,17 @@ def cmd_status(args, root: Path, today: date) -> int:
         except Problem as error:
             notes.append(f"還沒自動升級到引擎 {__version__}：{error}" if upgrade else str(error))
         else:
-            try:
-                if upgrade:
-                    notes.append(auto_upgrade(root, today))  # 升級後的 save 也併回 sessions/*
-                elif pending:
+            if upgrade:
+                try:
+                    notes.append(auto_upgrade(root, today))
+                except Problem as error:
+                    notes.append(str(error))
+            # 併入的 commit 還沒推（沒有升級、升級不必保存或升級失敗）：工作區乾淨就保存推送
+            if pending and not dirty(root) and not contains(root, "HEAD", "refs/remotes/origin/main"):
+                try:
                     cmd_save(argparse.Namespace(check=False, message="併回其他對話的保存"), root, today)
-            except Problem as error:
-                notes.append(str(error) if upgrade else f"併回其他對話的保存沒有完成：{error}")
+                except Problem as error:
+                    notes.append(f"併回其他對話的保存沒有完成：{error}")
     notes = [note for note in notes if note]
     print_active_trips(root)
     problems, warnings = run_check(root, today)

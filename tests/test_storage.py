@@ -182,28 +182,27 @@ class ProjectFolderTest(ProjectFolderBase):
         self.create_project()  # 復原後可以重來
         self.on_main(self.clone, "AGENTS.md")
 
-    def test_save_pushes_a_session_branch_that_lags_behind(self):
-        self.create_project()
-        before = self.remote("rev-parse", "main").strip()
-        session = "sessions/" + self.ok(self.git("config", "seasoningway.session", cwd=self.clone)).strip()
-        self.edit(self.clone, "profile/a.md", "甲\n")
-        self.ok(self.cli("save", cwd=self.clone))
-        self.remote("update-ref", f"refs/heads/{session}", before)  # 模擬只有 main 推上
-        self.ok(self.git("fetch", "--quiet", "origin", cwd=self.clone))
-        self.ok(self.cli("save", cwd=self.clone))
-        self.assertEqual(self.remote("rev-parse", session), self.remote("rev-parse", "main"))
-
-    def test_status_with_an_upgrade_due_leaves_merging_to_the_upgrade_save(self):
+    def test_status_merges_before_upgrading_and_pushes_when_the_upgrade_does_not_save(self):
         from seasoningway import cli, status
         self.create_project()
         other = self.second_clone()
+        before = self.remote("rev-parse", "main").strip()
         self.edit(other, "profile/b.md", "乙\n")
         self.ok(self.cli("save", cwd=other))
+        self.remote("update-ref", "refs/heads/main", before)  # 只剩 sessions/<other> 指著 b.md
+        self.edit(self.clone, "profile/a.md", "甲\n")
+        self.ok(self.git("add", "--all", cwd=self.clone))
+        self.ok(self.git("commit", "--quiet", "-m", "保存", cwd=self.clone))  # 本地與 main 分岔
+
+        def upgrade(root, today):  # 例如別處已升級，這裡不必保存
+            self.assertTrue((root / "profile/b.md").is_file())  # 升級前已併入
+            return None
+
         with mock.patch.object(status, "upgrade_due", return_value=True), \
-                mock.patch.object(status, "auto_upgrade", return_value="已自動升級") as upgrade, \
-                mock.patch.object(status, "cmd_save", side_effect=AssertionError("不該在升級前保存")):
+                mock.patch.object(status, "auto_upgrade", side_effect=upgrade) as called:
             cli.main(["status"], root=self.clone)
-        upgrade.assert_called_once()
+        called.assert_called_once()
+        self.on_main(self.clone, "profile/a.md", "profile/b.md")
 
     def test_prune_keeps_a_session_that_moved_since_the_fetch(self):
         self.create_project()

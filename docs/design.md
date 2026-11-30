@@ -51,8 +51,8 @@ project 模式：
 - project 資料夾是 Claude Code project 每個對話的容器都掛載的同一份目錄（rclone FUSE，後寫者勝、寫入有數秒延遲、沒有 symlink 與執行權限）。`seasoningway/data.git` 是 bare repo，當作 `origin`；`seasoningway/sw.py` 是啟動器的複本，`init` 與 `upgrade` 更新它。
 - 工作用的 clone 在容器的 `~/seasoningway-data/`，`git.mode = "main"`。工作區留在容器的磁碟：git 在 FUSE 上直接當工作區會受延遲與後寫者勝影響。
 - 資料夾的擁有者與容器使用者不同，Git 要求 `data.git` 列在全域 `safe.directory`（`-c` 無效）。`sw.py`、`save`、`status` 用到它之前，只把這一個路徑加進去。
-- `init --project` 建 bare repo 時設 `core.logAllRefUpdates = true`（分支移動留紀錄，可救回）與 `gc.auto = 0`（避免兩個對話同時改寫 `packed-refs`），接著保存並推送第一個 commit，印出 project 指示（`templates/project-instructions.md`）。
-- 兩個對話同時 push 時，資料夾後寫者勝，`main` 可能指向對方的 commit 而少了自己的；物件以雜湊命名，不會損壞。因此每個 clone 第一次 push 時取隨機名稱，記在本機設定 `seasoningway.session`，之後每次 push 同時更新 `main` 與只有自己會寫的 `sessions/<名稱>`。`save` 與 `status` 抓取遠端後，把還沒進 `main` 的 `sessions/*` 逐一合併並推送，衝突照 `save` 的規則停在衝突處。`status` 刪除已進 `main`、最後 commit 超過 7 天的 `sessions/*`。被蓋掉的 commit 在下一次 `status` 或 `save` 前不在 `main` 上，但不會遺失。
+- `init --project` 建 bare repo 時設 `core.logAllRefUpdates = true`（分支移動留紀錄，可救回）與 `gc.auto = 0`（避免兩個對話同時改寫 `packed-refs`），接著保存並推送第一個 commit，印出 project 指示（`templates/project-instructions.md`）。clone 的位置只接受空目錄（可以有 `.venv/`）；第一次推送前失敗時刪除 `data.git`、資料夾的 `sw.py` 與 clone 的內容，可以直接重新執行。
+- 兩個對話同時 push 時，資料夾後寫者勝，`main` 可能指向對方的 commit 而少了自己的；物件以雜湊命名，不會損壞。因此每個 clone 第一次 push 時取隨機名稱，記在本機設定 `seasoningway.session`，之後每次 push 以 `--atomic` 同時更新 `main` 與只有自己會寫的 `sessions/<名稱>`，兩者一起成功或一起失敗。`save` 與 `status` 抓取遠端後，把還沒進 `main` 的 `sessions/*` 逐一合併，衝突照 `save` 的規則停在衝突處。`status` 在本地合併完才判斷自動升級；合併出的 commit 沒有由升級的保存推出去時，工作區乾淨就執行 `save` 驗證並推送。`status` 以 `--force-with-lease` 刪除已進 `main`、最後 commit 超過 7 天的 `sessions/*`，抓取後又有新 push 的留著。被蓋掉的 commit 在下一次 `status` 或 `save` 前不在 `main` 上，但不會遺失。
 - `origin` 指向 project 資料夾、資料夾卻不存在（在 project 外開的對話）時，`status`、`save` 拒絕並說明。
 - 分享頁與資料分開：要分享時，有發布 artifact 的工具就發布 `render` 的產物（[tripmap.md](tripmap.md)），沒有就告知使用者不能分享。
 
