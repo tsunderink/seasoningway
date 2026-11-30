@@ -16,7 +16,7 @@ from pathlib import Path
 from fixture_project import seed_project
 from seasoningway import checks, cli, common, records
 from seasoningway.tripmap import plan_drive, render, roads
-from seasoningway.tripmap.data import MapTrip, map_query, page_data, visit_text
+from seasoningway.tripmap.data import MapTrip, links, map_query, page_data, visit_text
 
 CONFIG = {
     "title": "測試地圖 /*__DATA__*/null", "short_title": "測試", "storage_prefix": "test", "home": "station",
@@ -67,12 +67,19 @@ class MapTest(unittest.TestCase):
                                                 contact={"address": "某處 1-1", "phone": "+81-3-0000-0000"}))
         self.write("places/inn.json", place("inn", categories=["base"], season={}, lodging={"area": "測試市"}))
         self.write("places/temple.json", place("temple", local_name="寺【本堂】（東）", summary=INJECTED,
+                                               website="https://example.com/visit",
                                                sources=[{"url": "https://example.com/temple", "title": "來源"}, {"url": "research/a.md"},
-                                                        {"url": "https://www.example.org/untitled"}], ratings=[
+                                                        {"url": "https://www.example.org/untitled"}, {"url": "https://example.com/a", "title": "評分頁"}], ratings=[
             {"site": "a-site", "score": 4.1, "scale": 5, "url": "https://example.com/a"},
             {"site": "b-site", "score": "3.5–3.6", "scale": 5, "url": "https://example.com/b"},
             {"site": "other", "score": 1, "scale": 5, "url": "https://example.com/o"}],
-            visit={"min": 60, "max": 90, "note": "依據", "sources": [], "as_of": "2099-01-10"}))
+            visit={"min": 60, "max": 90, "by": "source", "note": "依據", "as_of": "2099-01-10",
+                   "sources": [{"url": "https://example.com/visit", "title": "時間", "as_of": "2099-01-12"}]},
+            season={"tier": 3, "why": "理由", "notes": ["注意一", "注意二"]}, agent_notes=["查證過程"], facts=[
+                {"label": "其他", "value": "值"},
+                {"label": "費用", "note": "條件", "source": "出處甲", "items": [
+                    {"name": "大人", "value": "¥500"}, {"name": "小孩", "value": "¥200", "note": "備註"}]},
+                {"label": "營業", "value": "9:00–17:00"}]))
         self.write("cache/place_ids.json", {"asof": "2099-01-10", "note": "測試", "ids": {"temple": "ChIJ-test"}})
 
     def tearDown(self):
@@ -89,11 +96,20 @@ class MapTest(unittest.TestCase):
         temple, station = spots["temple"], spots["station"]
         self.assertEqual((temple["local"], temple["region"], temple["tier"], temple["tier_why"]), ("寺【本堂】（東）", "測試縣", 3, "理由"))
         self.assertEqual([r["site"] for r in temple["ratings"]], ["b-site", "a-site"])  # 照設定排、設定沒有的網站不放
-        self.assertEqual(temple["sources"], [{"t": "來源", "u": "https://example.com/temple"},  # 研究筆記的相對路徑不放
-                                             {"t": "www.example.org", "u": "https://www.example.org/untitled"}])  # 沒標題用網域
+        self.assertEqual(temple["sources"], [{"t": "來源", "u": "https://example.com/temple", "d": "2099-01-10"},  # 研究筆記的相對路徑不放
+                                             {"t": "www.example.org", "u": "https://www.example.org/untitled", "d": "2099-01-10"},  # 沒標題用網域
+                                             {"t": "評分頁", "u": "https://example.com/a", "d": "2099-01-10"}])
+        self.assertEqual(links([{"url": "https://example.com/x"}, {"url": "research/a.md"}], "2099-01-15"),
+                         [{"t": "example.com", "u": "https://example.com/x", "d": "2099-01-15"}])  # 停留時間的來源帶停留時間的查詢日期
         self.assertEqual((temple["gq"], temple["gpid"]), ("寺 東 測試県", "ChIJ-test"))
-        self.assertEqual(temple["visit"]["min"], 60)
-        self.assertEqual(station["facts"], [["地址", "某處 1-1"], ["電話", "+81-3-0000-0000"]])
+        self.assertEqual(temple["visit"], {"min": 60, "max": 90, "by": "source", "note": "依據", "sources": [
+            {"t": "時間", "u": "https://example.com/visit", "d": "2099-01-12"}]})  # 來源自己的查詢日期，沒寫就是停留時間的
+        self.assertEqual(temple["facts"], [{"l": "其他", "v": "值"},  # 出處（source）和 agent_notes 不進頁面
+                                           {"l": "費用", "i": [["大人", "¥500"], ["小孩", "¥200", "備註"]], "n": "條件"},
+                                           {"l": "營業", "v": "9:00–17:00"}])
+        self.assertEqual((temple["season_notes"], temple["as_of"]), (["注意一", "注意二"], "2099-01-10"))
+        self.assertNotIn("查證過程", json.dumps(data, ensure_ascii=False))
+        self.assertEqual(station["facts"], [{"l": "地址", "v": "某處 1-1"}, {"l": "電話", "v": "+81-3-0000-0000"}])
         self.assertNotIn("tier", station)
         self.assertEqual(data["trip"], {"start": "2099-01-01", "end": "2099-02-02", "home": "station", "holidays": {},
                                         "notes": {}, "preset": {
@@ -192,7 +208,7 @@ class MapTest(unittest.TestCase):
                 self.assertEqual(v, round(v, 6))
 
     def test_page_runs_in_browser(self):
-        """模板的 JS 只有這裡測：桌面、手機尺寸各開一次，切三個分頁、收合地圖（只有手機有），不能有 JS 錯誤。
+        """模板的 JS 只有這裡測：桌面、手機尺寸各開一次，切三個分頁、展開一張卡片、收合地圖（只有手機有），不能有 JS 錯誤。
         要 Node 的 playwright 和 leaflet 套件。CI 設 SEASONINGWAY_BROWSER_TEST=require，缺了就算失敗。"""
         self.write_map_inputs()
         self.write("places/garden.json", place("garden"))
@@ -223,6 +239,22 @@ class MapTest(unittest.TestCase):
                 self.assertIn("第 2 天・1/2（五）", spots)
                 self.assertIn("已定住宿 2 / 32 晚", hotels)
                 self.assertEqual(r["maptoggle"], size == "phone")
+                card = " ".join(r["card"].split())
+                order = ["第 3 級", "（1 月，Claude 評估）", "理由", "1 月要注意", "注意一", "營業 9:00–17:00", "費用 條件", "大人 ¥500",
+                         "小孩 ¥200 備註", "停留 1–1.5 小時 來源建議 依據", "其他 值", "Google 地圖", "官網", "B 3.5–3.6", "A 4.1", "來源：",
+                         "時間 2099-01-12 查詢", "其餘查詢於 2099-01-10"]
+                at = [card.find(text) for text in order]
+                self.assertEqual(at, sorted(at), card)  # 固定項目照固定順序，其他項目接在後面
+                self.assertNotIn(-1, at, card)
+                self.assertNotIn("查證過程", card)
+                self.assertNotIn("出處甲", card)  # 項目的出處不顯示
+                self.assertEqual(r["pieces"], {
+                    "redo": "來源：甲、甲 2099-01-12 查詢　其餘查詢於 2099-01-10",  # 同一個網址，查詢日期不同的另外列
+                    "home": "來源：A：別名　查詢於 2099-01-10",  # 出發點不顯示評分，評分頁列在來源
+                    "quoted": "第一句（附註。）第二句", "bare": "第一句。第二句"})
+                self.assertGreater(r["layout"].pop("nameWidth"), 40, size)  # 選項名稱不被值擠成一字一行
+                self.assertEqual(r["layout"], {"overlap": False, "wider": False}, size)  # 摘要結尾已經有句號（後面跟括號、引號也算）就不再補
+                self.assertNotIn("評分頁", card)  # 評分那一列已經連出去、日期又和整筆相同的來源不重複列；官網按鈕連出去的那筆日期不同，照列
         saved = result["desktop"]["saved"]
         self.assertEqual(saved["local"], {"stops": [], "stays": []})
         self.assertEqual(saved["remote"], {"stops": [], "stays": [["0", "inn"]]})

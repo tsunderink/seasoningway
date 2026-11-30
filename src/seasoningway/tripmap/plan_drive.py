@@ -56,10 +56,20 @@ class Drive:
         self.arrive_by = hours(d.get("arrive_by"), 24.0)
 
 
+def fact_text(fact: dict) -> str:
+    """實用資訊的一個項目寫成一段文字（比對公休用）：單一值，或每個選項的名稱接值（「火曜日」「休館」要連著才比對得到）。
+    條件（note）不算：「週一是假日就改休週二」的週二不是公休。
+
+    >>> fact_text({"label": "休息", "items": [{"name": "冬季", "value": "週三", "note": "假日改休週四"}, {"name": "火曜日", "value": "休館"}], "note": "看積雪"})
+    '冬季週三；火曜日休館'
+    """
+    return fact["value"] if "value" in fact else "；".join(i["name"] + i["value"] for i in fact["items"])
+
+
 def spots_of(t: MapTrip) -> dict:
-    """id → {lat, lon, visit, facts, rental}（plan_drive 用到的欄位）"""
+    """id → {lat, lon, visit, facts, rental}（plan_drive 用到的欄位）；facts 是 [項目名稱, 文字]"""
     return {p["id"]: {"id": p["id"], "lat": p["location"]["lat"], "lon": p["location"]["lon"], "visit": p.get("visit"),
-                      "facts": [[f["label"], f["value"]] for f in p.get("facts", [])], "rental": p.get("rental")}
+                      "facts": [[f["label"], fact_text(f)] for f in p.get("facts", [])], "rental": p.get("rental")}
             for p in t.places}
 
 
@@ -95,22 +105,31 @@ def closed(spot: dict, day: str) -> bool:
     """那天（YYYY-MM-DD）是不是公休。改規則後跑 python3 -m unittest discover -s core（tripmap 的測試會跑這裡的 doctest）。
 
     >>> f = lambda label, text: {"facts": [[label, text]]}
-    >>> closed(f("休息（官網）", "週三、週四；看生長情況臨時休息"), "2099-01-08")  # 週四
+    >>> closed(f("休息", "週三、週四；看生長情況臨時休息"), "2099-01-08")  # 週四
     True
-    >>> closed(f("休息（官網）", "週一（週一是假日就改休週二）"), "2099-01-06")  # 括號裡的週二不算
+    >>> closed(f("休息", "週一（週一是假日就改休週二）"), "2099-01-06")  # 括號裡的週二不算
     False
-    >>> closed(f("營業（じゃらん）", "9:00–16:30 火曜定休"), "2099-01-13")  # 週二
+    >>> closed(f("營業", "9:00–16:30 火曜定休"), "2099-01-13")  # 週二
     True
-    >>> closed(f("營業（じゃらん）", "毎週金曜日は20:00まで"), "2099-01-09")  # 週五；營業欄的「毎週」不是公休
+    >>> closed(f("營業", "毎週金曜日は20:00まで"), "2099-01-09")  # 週五；營業欄的「毎週」不是公休
     False
-    >>> closed(f("休息（じゃらん）", "12月–3月 第4水曜日休館"), "2099-01-07")  # 第 1 個週三；「第幾個週幾」不判斷，也不當成每週
+    >>> closed(f("休息", "12月–3月 第4水曜日休館"), "2099-01-07")  # 第 1 個週三；「第幾個週幾」不判斷，也不當成每週
     False
-    >>> closed(f("休館（官網）", "2098-12-03、2099-01-15"), "2099-01-15")
+    >>> closed(f("休館", "2098-12-03、2099-01-15"), "2099-01-15")
+    True
+    >>> closed(f("公休", "週二"), "2099-01-13"), closed(f("定休日", "週二"), "2099-01-13")  # 「休息」的同義名稱
+    (True, True)
+    >>> g = lambda fact: {"facts": [[fact["label"], fact_text(fact)]]}
+    >>> closed(g({"label": "休息", "value": "週一", "note": "週一是假日就改休週二"}), "2099-01-06")  # 條件裡的週二不算
+    False
+    >>> closed(g({"label": "休息", "items": [{"name": "冬季", "value": "週一", "note": "遇假日順延至週二"}]}), "2099-01-06")
+    False
+    >>> closed(g({"label": "休息", "items": [{"name": "火曜日", "value": "休館"}]}), "2099-01-13")
     True
     """
     d = datetime.date.fromisoformat(day)
     for label, text in spot.get("facts", []):
-        rest = label.startswith("休")
+        rest = label.startswith(("休", "公休", "定休"))
         ja = {c for m in re.finditer(r"(?<!第\d)毎週([月火水木金土日])曜|(?<!第\d)([月火水木金土日](?:・[月火水木金土日])*)曜日?(?:定休|休)", text)
               if m.group(2) or rest for c in (m.group(1) or m.group(2)) if c != "・"}
         if WEEKDAYS_JA[d.weekday()] in ja:

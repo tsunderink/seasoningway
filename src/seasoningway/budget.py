@@ -105,7 +105,7 @@ def cell(text: str) -> str:
 
 
 def source_cell(source: dict | None) -> str:
-    """schemas/common.schema.json 的 source：{url, title, via}。"""
+    """schemas/common.schema.json 的 source：{url, title, as_of, via}。"""
     if not source:
         return ""
     text = f"[{cell(source.get('title', '連結'))}]({source['url']})"

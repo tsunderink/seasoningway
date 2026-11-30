@@ -50,7 +50,8 @@
           "x-ref": "file",
           "description": "網址；或旅程研究筆記的相對路徑（research/xxx.md），check 確認筆記存在"
         },
-        "title": {"type": "string", "minLength": 1, "description": "來源標題"},
+        "title": {"type": "string", "minLength": 1, "description": "來源的短名稱，例如「官網（票價）」；不寫查詢日期"},
+        "as_of": {"$ref": "#/$defs/date", "description": "這個來源單獨重查的日期；沒寫＝和整筆的查詢日期同一天。整筆過不過期仍看那一筆自己的 as_of"},
         "via": {
           "enum": ["搜尋摘要", "二手轉述"],
           "description": "只讀到搜尋摘要或二手轉述時註明；沒寫＝讀了頁面本身"
