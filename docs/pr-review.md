@@ -43,9 +43,20 @@
 
 ## 2. 安全審查
 
-每輪都對這輪的 commit 執行 `/security-review`，範圍是整個 PR。本機切到這輪的 commit、工作區乾淨；`origin/HEAD` 要指向 PR 的 base：base 不是預設分支時，先 `git symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/<base>`，跑完還原。第 1 輪和程式碼審查同時進行；第 2 輪起的程式碼審查要把 `origin/HEAD` 改到上一輪的 commit，安全審查在派 subagent 前跑完，或等 `origin/HEAD` 還原後再跑。
+每輪都派 subagent 對這輪的 commit 執行 `/security-review`，範圍是整個 PR。主 session 不自己執行：這個 skill 要求回覆只放報告，在主 session 執行時回合會停在報告，不再接著判定與合併。
 
-`/security-review` 要求回覆只放報告，但報告不是本程序的終點，寫完後在同一回合接著做：程式碼審查還沒派出就派出；已派出但還沒回報，就結束回合等它的通知；已回報就依第 1 節判定或照第 3 節合併。停在報告不會再有事件喚醒 session。安全審查的問題比照 `important` 處理。
+派出前，主 session 把本機切到這輪的 commit、確認工作區乾淨，並讓 `origin/HEAD` 指向 PR 的 base：base 不是預設分支時，先 `git symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/<base>`。subagent 和主 session 共用這個 clone，所以 `origin/HEAD` 不能同時給兩個審查用：
+
+- 第 1 輪：程式碼審查以 PR 編號為目標、不讀 `origin/HEAD`，兩個 subagent 同時派出。
+- 第 2 輪起：程式碼審查要把 `origin/HEAD` 改到上一輪的 commit。先派安全審查，等它回報後再照第 1 節改 `origin/HEAD`、派程式碼審查。
+
+**給 subagent 的訊息**：給 PR 編號、這輪的 commit 與 base 分支；不附自己的結論。寫明要它做的事，不假設它讀過本檔：
+
+- 先確認 `git rev-parse HEAD` 是這輪的 commit、`git symbolic-ref refs/remotes/origin/HEAD` 是 `refs/remotes/origin/<base>`；不符就不審，回報差異。
+- 執行內建的 `security-review` skill，不改檔、不切換 commit、不動 `origin/HEAD`。
+- 回報報告全文與審查的 commit；不做程式碼審查、不在 GitHub 留言、不合併。
+
+**收到回報後**：subagent 的報告是給主 session 的輸入，不是給使用者的回覆。主 session 在同一回合接著做：`origin/HEAD` 為了 base 改過就還原；程式碼審查還沒派出就派出；已派出但還沒回報，就結束回合等它的通知；兩個審查都回報了，就依第 1 節判定，或照第 3 節合併。只寫報告就結束回合，不會再有事件喚醒 session。安全審查的問題比照 `important` 處理。
 
 ## 3. 合併
 
