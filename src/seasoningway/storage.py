@@ -85,17 +85,26 @@ def installer() -> str:
             f"問題：「要把 seasoningway 安裝在哪裡？」選項：\n{lines}\n{relay}")
 
 
+RELAY_PREFERENCE = ("幫我把下面這段加進 project 指示：\n"
+                    "在主對話轉達 thread 的成果時，把 thread 的問題、行程草案和頁面連結的重點完整告訴我，不要只有一句摘要。"
+                    "第一次提到某個 thread 時，附上以 thread 標題為文字的連結，方便我點開看完整內容。")
+
+
 def paste_steps(check: str, command: str) -> str:
-    """init --preview 的步驟：使用者貼好 project 指示並經確認，才建立資料（使用者決定：只有安裝完成與沒安裝）。"""
-    return ("還沒建立任何東西。安裝要等使用者把下面的 project 指示貼進 Project settings 才算完成，"
+    """init --preview 的步驟：project 指示加進 Project settings 並確認後才建立資料（使用者決定：只有安裝完成與沒安裝）。
+    指示只含資料讀寫；主對話代加這種內容會通過，含「主對話該怎麼轉達」的規則則會被擋。"""
+    return ("還沒建立任何東西。安裝要等下面的 project 指示加進 Project settings 並確認，"
             "結果只有「安裝完成」和「沒安裝」兩種：\n"
-            "1. 單獨發一則訊息，把下面的原文交給使用者，附上 Project settings 的連結，請他加在現有 project 指示的後面。\n"
-            "2. 發選項卡，選項「我貼好了」與「取消安裝」，停下等使用者按。在 project 的 thread 裡，"
-            "請主對話用這張卡的編號顯示同一張卡。\n"
-            f"3. 使用者按「我貼好了」：確認 project 指示裡有 `{check}`。自己能讀 Project settings 就自己讀；"
-            "在 thread 裡請主對話用讀取 Project settings 的工具確認後回覆這個 thread；都讀不到時，"
-            "請使用者把 project 指示裡的那一段複製回對話。確認有了才執行 "
-            f"{command} 建立資料，安裝完成，然後才開始規劃。沒找到就告訴使用者缺什麼，再發一次這張選項卡。\n"
+            "1. 單獨發一則訊息附上下面的原文，接著發選項卡，問題「把上面這段加進 project 指示並完成安裝？」，"
+            "選項「加入並安裝」與「取消安裝」，停下等使用者按。在 project 的 thread 裡，請主對話（coordinator）"
+            "用這張卡的編號在主對話顯示同一張卡，並把原文一起貼出，讓使用者看到要寫入的內容。\n"
+            "2. 使用者按「加入並安裝」：在 thread 裡請主對話用修改 Project settings 的工具，把原文逐字加在現有 project 指示"
+            f"後面、不覆蓋，再用讀取 Project settings 的工具讀回，確認有 `{check}` 後回覆這個 thread。"
+            "自己有這些工具就自己做。確認有了才執行 "
+            f"{command} 建立資料，安裝完成，然後才開始規劃。\n"
+            "3. 寫入被擋下或讀回找不到那一行：還沒安裝。告訴使用者，並給他一則可以直接複製的訊息："
+            "「幫我把下面這段加進 project 指示：」接原文，請他自己傳到主對話（或在桌面版貼進 Project settings 的 project 指示），"
+            "傳好後再讀回確認。\n"
             "4. 使用者按「取消安裝」：沒有安裝，什麼都沒建立。告訴使用者沒安裝就不能規劃，"
             "之後再貼一次 seasoningway 的網址就能重新安裝，然後停止。\n"
             "安裝完成之前不問旅程的問題、不開始規劃；主對話請你先繼續也一樣等。\n")
