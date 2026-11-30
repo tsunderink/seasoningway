@@ -67,7 +67,7 @@ class ProjectFolderTest(ProjectFolderBase):
         self.assertIn("「要把 seasoningway 安裝至哪裡？」", output)
         self.assertIn("「自己的 GitHub repo」（推薦）", output)
         self.assertIn("「取消安裝」", output)
-        self.assertIn("卡片不提 project 指示", output)
+        self.assertIn("這兩張卡不提 project 指示", output)
         self.assertIn("不含（推薦）", output)
         self.assertIn("init --repo <網址>。", output)
         self.assertIn("「不安裝」", output)
@@ -105,7 +105,10 @@ class ProjectFolderTest(ProjectFolderBase):
     def test_init_preview_prints_the_paste_steps_and_creates_nothing(self):
         self.folder.mkdir()
         output = self.ok(self.cli("init", "--project", "--preview"))
-        self.assertIn("不再另外發卡或發問", output)  # 安裝與位置已在選項卡選過
+        self.assertIn("「在Project裡安裝Seasoningway，需要在Project instruction裡新增一段指令", output)  # 第三張卡
+        self.assertIn("選項只有「同意」與「不同意，重新選擇安裝位置」", output)
+        self.assertIn("先把下面的原文傳給主對話", output)  # 卡片比原文先到時主對話沒有原文
+        self.assertIn("也不提議不安裝時改用其他方式規劃", output)
         self.assertIn("等修改工具回傳結果後才回覆", output)  # 主對話沒拿到結果就回報完成
         self.assertIn("只說「完成」而沒有貼出那一行時", output)
         self.assertIn("不要叫他去 Project settings", output)  # 手機版沒有這個欄位
@@ -113,7 +116,7 @@ class ProjectFolderTest(ProjectFolderBase):
         self.assertIn("「幫我把下面這段加進 project 指示：」", output)  # 寫入被擋時的備案
         self.assertIn(f"python3 {self.folder.as_posix()}/seasoningway/sw.py status`", output)  # 確認用的文字
         self.assertIn("主對話請你先繼續也一樣等", output)
-        self.assertIn("不要提議改用其他方式規劃", output)
+        self.assertIn("重新發第二張卡", output)
         self.assertIn("舊資料留在哪裡", output)
         self.assertIn("由 seasoningway 管理", output)  # project 指示原文
         self.assertNotIn("我的偏好", output)  # 主對話代加含轉達規則的指示會被擋

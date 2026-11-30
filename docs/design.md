@@ -40,7 +40,7 @@ AGENTS.md 等轉接檔     由 init、upgrade 產生（adapters.md）
 | `init` 時的環境 | 結果 |
 |---|---|
 | 有 project 資料夾 `/mnt/project-files/`，裡面已有 `seasoningway/data.git` | 不建立，指向資料夾裡的 `sw.py status`；project 指示改用自己的 repo 時（換過位置），那份是舊資料、不用。換回 project 資料夾時，`--project --preview` 沿用這份資料：印出 project 指示與加入步驟，確認後執行資料夾的 `sw.py status`，不重建 |
-| 有 project 資料夾，沒有 `data.git` | 不建立，印出兩張選項卡的步驟（使用者決定：像安裝程式）：先問「要不要安裝 seasoningway？」（「安裝」「不安裝」），再問「要把 seasoningway 安裝至哪裡？」（「project 資料夾」（推薦，`--project`）、「自己的 GitHub repo」（`--repo`）、「取消安裝」）；卡片不提 project 指示。選了位置後先執行 `--preview`：只檢查並印出 project 指示與加入步驟（不再發卡；主對話等寫入工具回傳後貼回含確認行的那一行才算確認、被擋時在主對話給複製訊息），確認加入後才執行建立資料的指令。目前目錄是有 `origin` 的 Git repo 或指定 `--root` 時停下，由 agent 選 `--project`（預設）或 `--here` |
+| 有 project 資料夾，沒有 `data.git` | 不建立，印出兩張選項卡的步驟（使用者決定：像安裝程式）：先問「要不要安裝 seasoningway？」（「安裝」「不安裝」），再問「要把 seasoningway 安裝至哪裡？」（「project 資料夾」（推薦，`--project`）、「自己的 GitHub repo」（`--repo`）、「取消安裝」）；卡片不提 project 指示。選了位置後先執行 `--preview`：只檢查並印出 project 指示與加入步驟（原文先交給主對話，再發第三張卡問是否同意新增 project 指示，選項「同意」「不同意，重新選擇安裝位置」；主對話等寫入工具回傳後貼回含確認行的那一行才算確認、被擋時在主對話給複製訊息），確認加入後才執行建立資料的指令。目前目錄是有 `origin` 的 Git repo 或指定 `--root` 時停下，由 agent 選 `--project`（預設）或 `--here` |
 | 沒有 project 資料夾，目前目錄是有 `origin` 的 Git repo | 照舊在目前目錄建立（repo 模式） |
 | 都沒有 | 不建立，印出兩張選項卡的步驟，安裝位置只有「自己的 GitHub repo」（推薦）與「取消安裝」；`--here` 才在目前目錄建立只存在本機的資料 |
 
