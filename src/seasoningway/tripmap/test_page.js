@@ -1,5 +1,5 @@
 // 地圖頁的瀏覽器煙霧測試，由 test_tripmap.py 呼叫：node test_page.js <index.html>
-// 桌面與手機檢查初始行程、三個分頁和地圖收合，桌面再檢查已存行程與資料庫同步的優先順序。
+// 桌面與手機檢查初始行程、三個分頁、一張展開的卡片和地圖收合，桌面再檢查已存行程與資料庫同步的優先順序。
 // 判斷對不對由 test_tripmap.py 做。Leaflet 用和頁面 CDN 相同的版本，由本機套件提供。
 const { pathToFileURL } = require('node:url');
 let chromium;
@@ -141,6 +141,35 @@ async function transferPlan(browser, url) {
     for (const id of ['view-list', 'view-hotels', 'view-days']) {
       await page.click('#' + id);
       r.views[id] = await text('#list');
+      if (id === 'view-list') r.card = await page.evaluate(() => {  // 展開一張卡片，看卡片各段的文字
+        const card = document.getElementById('card-temple');
+        card.open = true;
+        fillMini(card);
+        return card.querySelector('.detail').innerText;
+      });
+      if (id === 'view-list') r.pieces = await page.evaluate(() => {  // 卡片的函式直接餵資料：來源那一行、介紹那一段
+        const text = (html, sel) => new DOMParser().parseFromString(html, 'text/html').querySelector(sel).textContent;
+        const src = { t: '甲', u: 'https://example.com/1', d: '2099-01-10' }, base = { id: 'x', cats: ['sight'], sources: [], as_of: '2099-01-10' };
+        return {
+          redo: text(srcHTML({ ...base, sources: [src, src], visit: { sources: [{ ...src, d: '2099-01-12' }] } }), '.srcs'),
+          home: text(srcHTML({ ...base, id: HOME, ratings: [{ site: 'a-site', name: '別名', url: 'https://example.com/r' }] }), '.srcs'),
+          quoted: text(detailHTML({ ...base, summary: '第一句（附註。） ', detail: '第二句' }), '.what'),
+          bare: text(detailHTML({ ...base, summary: '第一句', detail: '第二句' }), '.what'),
+        };
+      });
+      if (id === 'view-list') r.layout = await page.evaluate(() => {  // 長的選項值、英文項目名稱、長網址：不擠成一字一行、不重疊、不撐寬卡片
+        const box = document.createElement('div');
+        box.className = 'mini';
+        box.innerHTML = '<div class="body">' + detailHTML({ id: 'x', name: 'x', cats: ['sight'], sources: [], as_of: '2099-01-10', summary: '甲。',
+          season_notes: ['https://example.com/' + 'a'.repeat(120)],
+          facts: [{ l: 'Snowboardpark', v: '9:00–16:00' }, { l: '營業', i: [['冬季（12–3 月）', '9:00–16:30（最後入場 16:00）']] }] }) + '</div>';
+        document.getElementById('list').appendChild(box);
+        const dt = box.querySelector('.kv dt'), dd = box.querySelector('.kv dd'), name = box.querySelector('.opts li span');
+        const out = { nameWidth: name.getBoundingClientRect().width, overlap: dt.getBoundingClientRect().right > dd.getBoundingClientRect().left,
+          wider: box.querySelector('.detail').scrollWidth > box.querySelector('.body').clientWidth };
+        box.remove();
+        return out;
+      });
     }
     r.plan = await planCards(page);
     r.maptoggle = await page.isVisible('#maptoggle');  // 只有窄螢幕有「收起地圖」

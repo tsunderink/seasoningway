@@ -34,33 +34,59 @@
       "items": {"type": "string", "pattern": "^[a-z0-9_]+$", "x-ref": "category"},
       "description": "類別代號，第一個是主要類別；代號定義在地圖設定 map/config.json 的 categories。base＝住宿基地（城市、溫泉鄉、旅館），car＝租車取還車點"
     },
-    "summary": {"$ref": "common.schema.json#/$defs/text", "description": "一句話介紹"},
-    "detail": {"$ref": "common.schema.json#/$defs/text", "description": "補充"},
+    "summary": {"$ref": "common.schema.json#/$defs/text", "description": "一句話回答「這是什麼地方」；卡片上和 detail 接成同一段"},
+    "detail": {
+      "$ref": "common.schema.json#/$defs/text",
+      "description": "最多三句，回答「去了怎麼玩」，照遊客的動線寫：先做什麼、再做什麼、怎麼回來。summary、season 講過的不重複"
+    },
     "season": {
       "type": "object",
       "additionalProperties": false,
       "description": "旅行月份的評估（月份寫在地圖設定的 season.label）；和整年的口碑分開看",
       "properties": {
         "tier": {"type": "integer", "minimum": 1, "maximum": 5, "description": "推薦度，每級的意思在地圖設定的 season.tiers（5＝最值得專程去）；規劃助理的評估"},
-        "why": {"$ref": "common.schema.json#/$defs/text", "description": "推薦度的理由"},
-        "note": {"$ref": "common.schema.json#/$defs/text", "description": "旅行月份會遇到的狀況：休業、封路、天候、季節活動"}
+        "why": {"$ref": "common.schema.json#/$defs/text", "description": "一句話回答「這個月值不值得去」，卡片最上面的粗體字"},
+        "notes": {
+          "type": "array",
+          "minItems": 1,
+          "items": {"$ref": "common.schema.json#/$defs/text"},
+          "description": "旅行月份要注意的事，一條一件事：休業、封路、天候、季節活動。卡片上條列"
+        }
       },
       "dependentRequired": {"tier": ["why"]}
     },
     "facts": {
       "type": "array",
-      "description": "營業時間、休息、費用等；營業時間、公休以官網為準",
+      "description": "實用資訊，一個項目一筆；營業時間、公休以官網為準。卡片先照固定順序列固定項目，其他項目照這裡的順序接在後面",
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["label", "value"],
+        "required": ["label"],
+        "oneOf": [{"required": ["value"]}, {"required": ["items"]}],
         "properties": {
           "label": {
             "type": "string",
             "minLength": 1,
-            "description": "項目，括號寫出處，例如「營業（官網）」；公休的項目用「休息」開頭，週幾寫「週二」或原文「火曜定休」、日期寫 YYYY-MM-DD（plan_drive.py 才比對得到）"
+            "description": "項目名稱，不寫出處（出處寫 source）。固定項目用固定名稱：營業、休息、費用、停車、預約；住宿另有入住、退房、餐食。公休的項目用「休息」開頭，週幾寫「週二」或原文「火曜定休」、日期寫 YYYY-MM-DD（plan_drive.py 才比對得到）"
           },
-          "value": {"type": "string", "minLength": 1}
+          "value": {"type": "string", "minLength": 1, "description": "只有一個值時寫這裡"},
+          "items": {
+            "type": "array",
+            "minItems": 1,
+            "description": "有好幾個選項時（票種、時段、平日與假日）一個選項一筆，不擠成一句；選項不省略",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["name", "value"],
+              "properties": {
+                "name": {"type": "string", "minLength": 1, "description": "選項名稱，例如「1 日券」「平日」"},
+                "value": {"type": "string", "minLength": 1, "description": "金額或時間，卡片上靠右對齊"},
+                "note": {"type": "string", "minLength": 1, "description": "這個選項的條件，卡片上用小字寫在下一行"}
+              }
+            }
+          },
+          "note": {"type": "string", "minLength": 1, "description": "整個項目共用的條件，例如哪一季、大人票價"},
+          "source": {"type": "string", "minLength": 1, "description": "這一項的出處，例如「官網」；重查時用，卡片不逐列顯示"}
         }
       }
     },
@@ -76,7 +102,7 @@
     "website": {
       "type": "string",
       "pattern": "^https?://",
-      "description": "景點、店家、旅館自己經營的網站首頁；比價、訂房、旅遊情報網站不算。卡片的資料來源第一個列它"
+      "description": "景點、店家、旅館自己經營的網站首頁；比價、訂房、旅遊情報網站不算。卡片上是「官網」按鈕"
     },
     "ratings": {
       "type": "array",
@@ -112,14 +138,18 @@
     "visit": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["min", "max", "note", "sources", "as_of"],
+      "required": ["min", "max", "by", "note", "sources", "as_of"],
       "description": "預計停留時間（分鐘），含排隊、買票、從停車場走過去，不含交通；有自己的來源和查詢日期",
       "properties": {
         "min": {"type": "integer", "minimum": 1},
         "max": {"type": "integer", "minimum": 1},
+        "by": {
+          "enum": ["source", "estimate", "user"],
+          "description": "時間是誰定的，卡片上標出來：source＝來源建議的，estimate＝沒有公開的建議時間、規劃助理估的，user＝使用者定的"
+        },
         "note": {
           "$ref": "common.schema.json#/$defs/text",
-          "description": "來源怎麼說，規劃助理依旅行月份怎麼調整；沒有公開的建議時間就以「沒有找到公開的建議時間」開頭，使用者定的寫「使用者定的時間」和日期"
+          "description": "一句話寫時間怎麼分配，卡片上看得到；查證過程寫進 agent_notes"
         },
         "sources": {"type": "array", "items": {"$ref": "common.schema.json#/$defs/source"}},
         "as_of": {"$ref": "common.schema.json#/$defs/as_of"}
@@ -142,7 +172,13 @@
     "unconfirmed": {
       "type": "array",
       "items": {"$ref": "common.schema.json#/$defs/text"},
-      "description": "查不到可靠來源的事，寫明缺什麼"
+      "description": "查不到可靠來源的事，寫明缺什麼；頁面不顯示"
+    },
+    "agent_notes": {
+      "type": "array",
+      "minItems": 1,
+      "items": {"$ref": "common.schema.json#/$defs/text"},
+      "description": "給規劃助理看的備註，頁面不顯示：誰說的、怎麼查的、來源不一致時採哪個、下次重查要確認什麼。這類內容不寫進會顯示的欄位"
     },
     "as_of": {
       "$ref": "common.schema.json#/$defs/as_of",

@@ -36,7 +36,7 @@
 
 底圖工具的需求：工作目錄安裝 Node 的 `maplibre-gl@5`、`@protomaps/basemaps@5`、Playwright 與無頭 Chromium；執行引擎的 Python 環境安裝 `pmtiles shapely mapbox-vector-tile requests pillow numpy`；中日文字型用 Noto Sans CJK。細節見 [basemap_tiles.py](../src/seasoningway/tripmap/basemap_tiles.py)。
 
-測試：[tests/test_tripmap.py](../tests/test_tripmap.py) 以虛構資料 render。瀏覽器測試（`tripmap/test_page.js`）需要 Node 的 Playwright 與 Leaflet 1.9.4，在桌面與手機尺寸操作三個分頁並檢查 JS 錯誤；缺少時略過，CI 設 `SEASONINGWAY_BROWSER_TEST=require` 使其必跑。
+測試：[tests/test_tripmap.py](../tests/test_tripmap.py) 以虛構資料 render。瀏覽器測試（`tripmap/test_page.js`）需要 Node 的 Playwright 與 Leaflet 1.9.4，在桌面與手機尺寸操作三個分頁、展開一張地點卡片，並檢查 JS 錯誤；缺少時略過，CI 設 `SEASONINGWAY_BROWSER_TEST=require` 使其必跑。
 
 ## 發布
 
@@ -63,10 +63,10 @@ artifact 的一個版本最多 512 個檔，頁面、照片、底圖大圖合計
 - 欄位用法（完整定義在 schema 的 `description`）：
   - `categories`：第一個是主要類別，都須定義在設定的 `categories`。
   - `season.tier`：旅行月份的推薦度 1–5，各級的意義寫在設定的 `season.tiers`。住宿與租車點不填。
-  - `facts`：標籤寫成「項目（來源）」。公休的標籤以「休息」開頭，星期寫「週二」或原文（例如「火曜定休」），日期寫 YYYY-MM-DD，`fetch drive` 才比對得到。
+  - `facts`：公休的 `label` 以「休息」開頭，星期寫「週二」或原文（例如「火曜定休」），日期寫 YYYY-MM-DD，`fetch drive` 才比對得到；比對只看值和選項，不看條件（`note`）。
   - `contact`：地址、電話。
   - `website`：地點自己經營的官網；比價、訂房、旅遊情報網站不算。
-  - `visit`：預計停留時間，排進行程的點才加。單位是分鐘，含排隊、買票、從停車場步行，不含開車。找不到公開的建議時間時，`note` 開頭寫「沒有找到公開的建議時間」；使用者自訂的寫「使用者定的時間」和日期。
+  - `visit`：預計停留時間，排進行程的點才加。單位是分鐘，含排隊、買票、從停車場步行，不含開車。時間由誰定記在 `by`。
   - `map_query`：地圖 App 的搜尋文字，預設是「原文名稱＋地區」。名稱過長或含兩個地名時自行指定；泛指一類的店、列車等搜不到特定地點的填 `false`，改用座標。
   - `lodging`：住宿，填 `area`（溫泉鄉或城市）。使用者指名才加，規劃助理不代選旅館。
   - `rental`：租車的取車點填 `pickup`，還車點填 `dropoff`。
