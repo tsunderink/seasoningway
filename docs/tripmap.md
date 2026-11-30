@@ -2,7 +2,7 @@
 
 將一趟旅程的地點產生為互動地圖頁（單一 `index.html`，發布成私人 artifact），含「我的行程」「景點清單」「住宿清單」三個分頁。使用者在頁面上排行程、加星號，資料存在 artifact 資料庫與瀏覽器。
 
-限制：開車時數只算自駕；底圖只支援日本。完整清單見 [roadmap.md](roadmap.md)。介面行為見 [tripmap-ui.md](tripmap-ui.md)（修改 `tripmap/template.html` 前必讀）。
+限制：開車時數只算自駕；專用底圖只支援日本，其他地區的地圖頁用 OpenStreetMap 線上圖磚（[tripmap-ui.md](tripmap-ui.md) 的「底圖」）。完整清單見 [roadmap.md](roadmap.md)。介面行為見 [tripmap-ui.md](tripmap-ui.md)（修改 `tripmap/template.html` 前必讀）。
 
 ## 一趟旅程的檔案
 
@@ -15,10 +15,10 @@
 | `README.md` 開頭的 `start`、`end` | 頁面的日期 | 手寫 |
 | `itinerary.json` | 每天的 `places`、`stay_place` 作為初始行程 | 手寫 |
 | `bookings.json` | 已訂且 `place` 指向地點的項目，顯示在那張卡片的「你的預訂」；沒有這個檔就不顯示 | 手寫 |
-| `map/regions.json` | 一級行政區界（GeoJSON），`properties` 須有 `zh`（名稱）、`focus`（是否重點地區）；拉遠時在圖磚上畫界線與名稱 | 自行政區界開放資料轉換，出處寫進設定的 `basemap.credits` |
+| `map/regions.json` | 一級行政區界（GeoJSON），`properties` 須有 `zh`（名稱）、`focus`（是否重點地區）；拉遠時在圖磚上畫界線與名稱。有專用底圖時必填 | 自行政區界開放資料轉換，出處寫進設定的 `basemap.credits` |
 | `map/photos.json`、`map/photos/` | 照片與授權資訊（選用），`photos.json` 的鍵是地點 id | 手動 |
 | `map/README.md` | 這趟旅程的地圖說明：artifact 連結、照片進度、底圖已知限制 | 手寫 |
-| `cache/base/` | 底圖：`tiles/` 圖磚大圖、`tiles.json` 範圍、`places.json` 地名 | `fetch basemap` |
+| `cache/base/` | 專用底圖：`tiles/` 圖磚大圖、`tiles.json` 範圍、`places.json` 地名。沒有則用線上圖磚 | `fetch basemap` |
 | `cache/roads.txt`、`cache/roads.json` | 開車路網與每個地點接上的路口（選用；沒有則全用直線估算） | `fetch roads` |
 | `cache/place_ids.json` | Google 地圖的 Place ID（選用）；只存 ID，不存 Google 的名稱、座標 | `fetch place-ids` |
 | `cache/drive.txt` | 逐日開車試算 | `fetch drive` |
@@ -29,7 +29,7 @@
 
 | 指令 | 輸入與結果 |
 |---|---|
-| `python3 sw.py render <旅程>` | 驗證後產生 `out/<旅程>/map/` |
+| `python3 sw.py render <旅程>` | 驗證後產生 `out/<旅程>/map/`。地圖頁只由此產生，不手寫 HTML |
 | `python3 sw.py fetch <旅程> drive` | 以 OSRM 試算逐日開車，寫入 `cache/drive.txt`；改讀使用者在地圖頁排的行程見[「讀取使用者在頁面上的資料」](#讀取使用者在頁面上的資料) |
 | `python3 sw.py fetch <旅程> roads --pbf <檔案>` | 以已擷取旅程範圍的 OSM PBF 建路網。須另外安裝 `osmium` |
 | `python3 sw.py fetch <旅程> basemap --work <資料夾> --rail <GeoJSON>` | 以 N02 鐵路與地圖設定繪製底圖 |

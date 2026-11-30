@@ -62,7 +62,9 @@ class ProjectFolderTest(ProjectFolderBase):
         output = self.ok(self.cli("init"))  # 沒有 project：只有 GitHub repo 與不安裝
         self.assertIn("用自己的 GitHub repo」（推薦）", output)
         self.assertIn("「不安裝」", output)
-        self.assertNotIn("project 資料夾", output)
+        self.assertIn("不要提議改用其他方式規劃", output)  # 不安裝＝不規劃
+        self.assertIn("當作重新安裝", output)
+        self.assertNotIn("project 資料夾」", output)
         self.assertFalse((self.root / "seasoningway.toml").exists())
 
         self.folder.mkdir()
@@ -89,6 +91,8 @@ class ProjectFolderTest(ProjectFolderBase):
         self.assertIn("「幫我把下面這段加進 project 指示：」", output)  # 寫入被擋時的備案
         self.assertIn(f"python3 {self.folder.as_posix()}/seasoningway/sw.py status`", output)  # 確認用的文字
         self.assertIn("主對話請你先繼續也一樣等", output)
+        self.assertIn("不要提議改用其他方式規劃", output)
+        self.assertIn("舊資料留在哪裡", output)
         self.assertIn("由 seasoningway 管理", output)  # project 指示原文
         self.assertNotIn("我的偏好", output)  # 主對話代加含轉達規則的指示會被擋
         self.assertFalse((self.folder / "seasoningway").exists())
@@ -224,6 +228,11 @@ class ProjectFolderTest(ProjectFolderBase):
         self.assertEqual(result.returncode, 1)
         self.assertIn("已有旅程資料", result.stderr)
         self.assertIn("已有旅程資料", self.cli("init").stderr)
+        self.assertIn(f"舊資料留在 {self.bare}", self.cli("init").stderr)  # 換到 repo＝重新安裝
+        remote = self.root.parent / "my-trips.git"
+        self.ok(self.git("init", "--bare", "--initial-branch=main", str(remote)))
+        output = self.ok(self.cli("init", "--repo", str(remote), "--preview"))
+        self.assertIn(f"已有旅程資料（{self.bare}）", output)
 
     def test_concurrent_saves_keep_both_commits(self):
         self.create_project()

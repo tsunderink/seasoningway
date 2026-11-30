@@ -186,10 +186,33 @@ class MapTest(unittest.TestCase):
         self.write("cache/base/places.json", [])
 
     def test_render_explains_missing_map_inputs(self):
+        self.write("cache/base/tiles.json", {})
         with contextlib.redirect_stdout(io.StringIO()) as out:
             self.assertEqual(cli.main(["render", self.slug], root=self.root, today=self.today), 1)
-        self.assertIn("還缺 map/regions.json、cache/base/tiles.json、cache/base/places.json", out.getvalue())
+        self.assertIn("還缺 map/regions.json、cache/base/places.json", out.getvalue())
         self.assertFalse((self.root / "out").exists())
+
+    def test_render_without_basemap_uses_online_osm_tiles(self):
+        """沒畫過專用底圖、也沒有行政區界：照樣產生地圖頁，底圖改用 OpenStreetMap 線上圖磚。"""
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(cli.main(["render", self.slug], root=self.root, today=self.today), 0)
+        out = self.root / "out" / self.slug / "map"
+        page = (out / "index.html").read_text(encoding="utf-8")
+        base = json.loads(re.search(r"const BASE = (\{.*?\});", page).group(1))
+        self.assertTrue(base["osm"])
+        self.assertEqual(base["places"], [])
+        self.assertLess(base["wide"]["south"], base["fine"]["south"])
+        self.assertIn("https://tile.openstreetmap.org/{z}/{x}/{y}.png", page)
+        self.assertFalse((out / "base").exists())
+        result = browse(out / "index.html")
+        if "skip" in result:
+            if os.environ.get("SEASONINGWAY_BROWSER_TEST") == "require":
+                self.fail("瀏覽器測試跑不起來：" + result["skip"])
+            self.skipTest(result["skip"])
+        self.assertNotIn("error", result)
+        for size, r in result.items():
+            with self.subTest(size):
+                self.assertEqual(r["errors"], [])
 
     def test_check_reports_malformed_basemap_cache(self):
         self.write_map_inputs()

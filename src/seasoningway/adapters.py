@@ -415,6 +415,9 @@ def init_preview(args) -> int:
         if error := identity_problem(Path.home()):
             raise Problem(error)
         remote_head(Path.home(), args.repo, args.repo)
+        if storage.data_git().exists():
+            print(f"這個 project 資料夾已有旅程資料（{storage.data_git()}）。改存到 repo 是重新安裝，"
+                  "舊資料留在原處、不會搬移或刪除，請告訴使用者。")
         text, check, command = (storage.repo_instructions(args.repo, f"~/{dest.name}"), f"git clone {args.repo}",
                                 f"{RUN} init --repo {args.repo}")
     else:
@@ -475,7 +478,7 @@ def init_repo(url: str, today) -> int:
 
 
 def check_project() -> None:
-    """init --project 建立前的檢查；--preview 也照做，確認貼好後的建立才不會失敗。"""
+    """init --project 建立前的檢查；--preview 也照做，確認加入後的建立才不會失敗。"""
     folder, bare, clone = storage.shared_folder(), storage.data_git(), storage.clone_dir()
     if not folder.is_dir():
         raise Problem(f"找不到 project 資料夾 {folder}：--project 只能在 Claude Code project 的對話裡用")

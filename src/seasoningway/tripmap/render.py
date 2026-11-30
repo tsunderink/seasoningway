@@ -64,7 +64,10 @@ def load_page(t: MapTrip, data: dict) -> MapPage:
     for parent in (t.map, t.cache):
         if not parent.resolve().is_relative_to(t.dir):
             raise Problem(f"{where}：地圖來源或快取目錄指向旅程外")
-    required = (t.map / "regions.json", t.cache / "base/tiles.json", t.cache / "base/places.json")
+    base_files = (t.cache / "base/tiles.json", t.cache / "base/places.json")
+    # 沒畫過專用底圖（cache/base/ 兩個檔都沒有）：改用 OpenStreetMap 線上圖磚，行政區界可有可無
+    osm = not any(p.exists() for p in base_files)
+    required = () if osm else (t.map / "regions.json", *base_files)
     missing = [p.relative_to(t.dir).as_posix() for p in required if not p.is_file()]
     roads_path = t.cache / "roads.txt"
     if roads_path.is_symlink():
@@ -75,13 +78,17 @@ def load_page(t: MapTrip, data: dict) -> MapPage:
         missing.append("cache/roads.txt" if has_road_metadata else "cache/roads.json")
     if missing:
         raise Problem(f"trips/{t.dir.name}/ 還缺 {'、'.join(missing)}，地圖頁產生不了。見 docs/tripmap.md。")
-    geo = json.loads((t.map / "regions.json").read_text(encoding="utf-8"))
+    regions = t.map / "regions.json"
+    geo = json.loads(regions.read_text(encoding="utf-8")) if regions.is_file() else {"type": "FeatureCollection", "features": []}
     if not isinstance(geo.get("features"), list):
         raise Problem(f"{where}/regions.json：features 要是陣列")
     labels = []
     for f in geo["features"]:
         best = max((centroid(p[0]) for p in f["geometry"]["coordinates"]), key=lambda c: c[2])
         labels.append({"zh": f["properties"]["zh"], "lon": round(best[0], 3), "lat": round(best[1], 3), "focus": f["properties"].get("focus", False)})
+    if osm:
+        base = {"osm": True, **osm_bounds(data["spots"]), "places": []}
+        return finish(t, data, geo, labels, base, roads_path, has_road_data, where)
     # 底圖：base/tiles.json（basemap_tiles.py 產生）＝外圍、細緻兩層圖磚每個縮放的範圍，和有哪些 4×4 拼成的大圖（全是海的沒存）
     tiles = json.loads((t.cache / "base" / "tiles.json").read_text(encoding="utf-8"))
     zs = sorted(int(z) for z in tiles["ranges"])
@@ -118,6 +125,18 @@ def load_page(t: MapTrip, data: dict) -> MapPage:
     base["places"] = json.loads((t.cache / "base" / "places.json").read_text(encoding="utf-8"))
     if not isinstance(base["places"], list):
         raise Problem(f"{where}：cache/base/places.json 要是陣列")
+    return finish(t, data, geo, labels, base, roads_path, has_road_data, where)
+
+
+def osm_bounds(spots: list[dict]) -> dict:
+    """線上圖磚的範圍：細緻＝所有地點外擴 0.2 度，外圍＝再外擴 3 度（拉遠看全程時能移動的範圍）。"""
+    lat = [s["lat"] for s in spots]; lon = [s["lon"] for s in spots]
+    box = lambda pad: {"north": round(min(max(lat) + pad, 85), 6), "south": round(max(min(lat) - pad, -85), 6),
+                       "west": round(max(min(lon) - pad, -180), 6), "east": round(min(max(lon) + pad, 180), 6)}
+    return {"fine": box(0.2), "wide": box(3.2)}
+
+
+def finish(t: MapTrip, data: dict, geo: dict, labels: list[dict], base: dict, roads_path, has_road_data: bool, where: str) -> MapPage:
     for spot in data["spots"]:
         if (photo := spot.get("photo")) is not None:
             relative = photo["file"]
