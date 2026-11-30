@@ -54,6 +54,7 @@ class LauncherUnitTest(unittest.TestCase):
     def setUp(self):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
         self.sw = load_launcher(write_launcher(self.root))
+        self.sw.EXPERIMENT = ""  # 實驗分支專用的預設來源，單元測試照正式版的行為
         self.enterContext(mock.patch.dict(os.environ))
         os.environ.pop(INSTALL_ENV, None)
 

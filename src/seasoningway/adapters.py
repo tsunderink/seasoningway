@@ -386,7 +386,7 @@ def create_shared_repo(bare: Path, token: str) -> None:
         distrust(staging)
 
 
-BACK = "回到第一步，重新發安裝選項卡"
+BACK = "重新發安裝位置的選項卡（「要把 seasoningway 安裝至哪裡？」）"
 
 
 SCP_RE = re.compile(r"(?:(?P<user>[^@/:]+)@)?[^@/:]+:(?!//)")  # git@github.com:<帳號>/<repo>.git

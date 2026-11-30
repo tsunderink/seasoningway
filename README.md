@@ -4,13 +4,15 @@
 
 ## 建立資料 repo
 
+> **實驗分支**：這是 `claude/project-thread-o73tzy` 分支，測試新的安裝卡片流程，不會合併。第 1 步請從本分支下載 `sw.py`（下面的網址），它會從本分支安裝引擎；不要改用正式版的 `sw.py`。
+
 供受託以 seasoningway 規劃旅程的 agent：在 workspace 根目錄執行下列三步。`python3` 不能用時改用 `py`，兩者都不能用時用任何 3.13 以上的 Python；指令被沙箱擋下（沒有網路、`.git` 唯讀）時，請使用者核准在沙箱外執行同一個指令。
 
-1. 沒有 `sw.py` 時下載它。不要 clone 本 repo，也不要用 pip 安裝。
+1. 沒有 `sw.py` 時下載它。不要 clone 本 repo，也不要用 pip 安裝。在 Claude Code project 裡，下載到暫存目錄執行；安裝完成前不在 project 資料夾（`/mnt/project-files/`）建立任何檔案。
    ```
-   python3 -c "import urllib.request as u; u.urlretrieve('https://github.com/tsunderink/seasoningway/releases/latest/download/sw.py', 'sw.py')"
+   python3 -c "import urllib.request as u; u.urlretrieve('https://raw.githubusercontent.com/tsunderink/seasoningway/claude/project-thread-o73tzy/src/seasoningway/templates/adapters/sw.py', 'sw.py')"
    ```
-2. 沒有 `seasoningway.toml` 時執行 `python3 sw.py init`，照它的訊息做。它先請使用者選擇安裝位置（Claude Code project 裡預設是 project 資料夾，也可以用自己的 GitHub repo），選之前不建立任何東西。
+2. 沒有 `seasoningway.toml` 時執行 `python3 sw.py init`，照它的訊息做。它先用選項卡問使用者要不要安裝，再問安裝位置（Claude Code project 裡預設是 project 資料夾，也可以用自己的 GitHub repo），選之前不建立任何東西。
 3. 執行 `python3 sw.py status`（在 project 裡建立後改用 `init` 印出的 project 指示），再照資料 repo 根目錄的 `AGENTS.md` 執行。
 
 ## 指令

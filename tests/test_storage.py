@@ -62,7 +62,12 @@ class ProjectFolderBase(DataRepoTest):
 class ProjectFolderTest(ProjectFolderBase):
     def test_init_shows_the_installer_and_creates_nothing_until_chosen(self):
         output = self.ok(self.cli("init"))  # 沒有 project：只有 GitHub repo 與不安裝
-        self.assertIn("用自己的 GitHub repo」（推薦）", output)
+        self.assertIn("「要不要安裝 seasoningway？」", output)  # 先問要不要安裝，再問位置
+        self.assertIn("「安裝」：發第二張卡", output)
+        self.assertIn("「要把 seasoningway 安裝至哪裡？」", output)
+        self.assertIn("「自己的 GitHub repo」（推薦）", output)
+        self.assertIn("「取消安裝」", output)
+        self.assertIn("卡片不提 project 指示", output)
         self.assertIn("不含（推薦）", output)
         self.assertIn("init --repo <網址>。", output)
         self.assertIn("「不安裝」", output)
@@ -81,14 +86,14 @@ class ProjectFolderTest(ProjectFolderBase):
 
         self.folder.mkdir()
         output = self.ok(self.cli("init"))  # project 裡：預設安裝在 project 資料夾
-        self.assertIn("「安裝在 project 資料夾」（推薦）", output)
+        self.assertIn("「project 資料夾」（推薦）", output)
         self.assertIn("init --project --preview", output)
         self.assertIn("init --repo <網址> --preview", output)
         self.assertIn("顯示同一張卡、不另發新卡", output)
         self.assertIn("把使用者的選擇轉回這個 thread", output)
         self.assertIn("不含（推薦）", output)
         self.assertNotIn("不加", output)
-        self.assertIn("回到第一步", output)
+        self.assertIn("重新發安裝位置的選項卡", output)
         self.assertFalse((self.folder / "seasoningway").exists())
         self.assertFalse((self.root / "seasoningway.toml").exists())
 
@@ -100,9 +105,11 @@ class ProjectFolderTest(ProjectFolderBase):
     def test_init_preview_prints_the_paste_steps_and_creates_nothing(self):
         self.folder.mkdir()
         output = self.ok(self.cli("init", "--project", "--preview"))
-        self.assertIn("「加入並安裝」與「取消安裝」", output)
-        self.assertIn("和下面的原文放在同一則訊息", output)  # 主對話不另外用自己的話發問
-        self.assertIn("不必再讀一次", output)  # 寫入工具回傳的新設定就算確認
+        self.assertIn("不再另外發卡或發問", output)  # 安裝與位置已在選項卡選過
+        self.assertIn("等修改工具回傳結果後才回覆", output)  # 主對話沒拿到結果就回報完成
+        self.assertIn("只說「完成」而沒有貼出那一行時", output)
+        self.assertIn("不要叫他去 Project settings", output)  # 手機版沒有這個欄位
+        self.assertIn("補上後沿用已建立的資料", output)
         self.assertIn("「幫我把下面這段加進 project 指示：」", output)  # 寫入被擋時的備案
         self.assertIn(f"python3 {self.folder.as_posix()}/seasoningway/sw.py status`", output)  # 確認用的文字
         self.assertIn("主對話請你先繼續也一樣等", output)
@@ -121,7 +128,7 @@ class ProjectFolderTest(ProjectFolderBase):
         self.assertFalse((self.home / "my-trips").exists())
         result = self.cli("init", "--repo", str(self.root.parent / "missing.git"), "--preview")
         self.assertEqual(result.returncode, 1)
-        self.assertIn("回到第一步", result.stderr)
+        self.assertIn("重新發安裝位置的選項卡", result.stderr)
         self.assertEqual(self.cli("init", "--preview").returncode, 1)
         result = self.cli("init", "--repo=--upload-pack=touch x", "--preview")
         self.assertEqual(result.returncode, 1)
@@ -153,7 +160,7 @@ class ProjectFolderTest(ProjectFolderBase):
     def test_init_repo_that_cannot_be_read_goes_back_to_the_installer(self):
         dest, result = self.repo_init(self.root.parent / "missing.git")
         self.assertEqual(result.returncode, 1)
-        self.assertIn("回到第一步", result.stderr)
+        self.assertIn("重新發安裝位置的選項卡", result.stderr)
         self.assertEqual(sorted(p.name for p in dest.iterdir()), [".venv"])
         result = self.cli("init", "--repo", "https://user:secret@example.com/trips.git")
         self.assertEqual(result.returncode, 1)
@@ -272,7 +279,7 @@ class ProjectFolderTest(ProjectFolderBase):
         output = self.ok(self.cli("init", "--project", "--preview"))  # 換回 project 資料夾：沿用舊資料
         self.assertIn("剛裝好就直接用", output)
         self.assertIn("沿用那份資料", output)
-        self.assertIn(f"確認有了才執行 python3 {self.folder.as_posix()}/seasoningway/sw.py status，安裝完成", output)
+        self.assertIn(f"確認了才執行 python3 {self.folder.as_posix()}/seasoningway/sw.py status，安裝完成", output)
 
     def test_concurrent_saves_keep_both_commits(self):
         self.create_project()

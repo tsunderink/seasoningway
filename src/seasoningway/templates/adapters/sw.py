@@ -20,6 +20,8 @@ from pathlib import Path
 MINIMUM = (3, 13)
 REPO = "https://github.com/tsunderink/seasoningway"
 SOURCE_ENV = "SEASONINGWAY_INSTALL"  # 測試和開發用：pip 安裝來源，取代 GitHub Release 的 ZIP
+# 實驗分支專用，不合併：沒設 SOURCE_ENV 時從這個分支安裝，讓測試用的 project 裝到實驗中的安裝流程
+EXPERIMENT = "https://github.com/tsunderink/seasoningway/archive/refs/heads/claude/project-thread-o73tzy.zip"
 ROOT = Path(__file__).resolve().parent
 CONFIG = ROOT / "seasoningway.toml"
 VENV = ROOT / ".venv"
@@ -82,7 +84,7 @@ def release(version: str) -> str:
 
 def wanted(command: str | None) -> str | None:
     """要裝的來源；回傳 None 時用 .venv/ 已裝的引擎。"""
-    if source := os.environ.get(SOURCE_ENV):
+    if source := os.environ.get(SOURCE_ENV) or EXPERIMENT:
         return source
     if not CONFIG.exists():
         if newest := latest():
