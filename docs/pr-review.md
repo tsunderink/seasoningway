@@ -24,7 +24,7 @@
 - 先確認遠端 PR 的 head 是這輪的 commit。
 - 第 2 輪起：整個 PR 可以讀作背景，但只回報上一輪的 commit 之後的改動造成或碰到的問題；不把 PR 編號交給 skill。
 - 讀 PR 說明與 [#49 待清理的 nit 與 pre_existing](https://github.com/tsunderink/seasoningway/issues/49)：已記下的 `nit`、`pre_existing` 不再報；有異議的項目參考證據重新判定，不受範圍限制。
-- 這個 PR 的改動違反 AGENTS.md「硬性限制」，或這個 PR 缺了「改動流程」要求同一個 PR 做的事（測試、文件、roadmap），一律標 `important` 並回報。
+- 這個 PR 的改動違反 AGENTS.md「硬性限制」，或這個 PR 缺了「改動流程」要求同一個 PR 做的事（測試、文件、roadmap），一律標 `important` 並回報。repo 裡原本就有違反「硬性限制」的內容（例如真實的個資）也回報，寫明是原本就有的，不在 GitHub 留言。
 - skill 未標等級時自行標示：`important`（這個 PR 造成或加重、合併前該修）、`pre_existing`（原本就有）、`nit`。
 - 回報結果與審查的 commit；不做安全審查、不合併。
 
@@ -34,6 +34,7 @@
 - `important` 一次修完，再跑一輪，直到某輪沒有 `important`。
 - 對 `important` 有異議：把證據寫進 PR 說明，下一輪重新判定；仍是 `important` 就請使用者決定，並把決定寫進 PR 說明。使用者判定不成立的不計。
 - `nit`、`pre_existing` 在這個 PR 不修，記在 PR 說明。修小問題會觸發新一輪，新一輪又會挑出新的小問題，所以不在原 PR 修。
+- 原本就有違反「硬性限制」的內容：只告知使用者，不寫進 PR 說明、#49 或 commit 訊息（都公開）；合併前等使用者決定怎麼處理。
 - 不修的項目在合併後加進 #49，附 PR 與位置。PR 作者或使用者說明是刻意設計、不打算改的不加；理由仍影響後續決策時，照 AGENTS.md「撰寫規則」寫進對應文件。
 
 **清理**：清理 PR 也是使用者指定的工作項目。每次發版後，或 #49 累積到約十項時，合併的 agent 在回報中提醒使用者。清理 PR 照本程序審查，合併後在 #49 勾掉處理過的項目；不再適用的項目註明原因後勾掉。
@@ -46,7 +47,7 @@
 
 ## 3. 合併
 
-`git fetch origin`，確認 head 仍是最後一輪的 commit、PR 的 base 仍是該輪的分支，且該輪的程式碼審查與安全審查都沒有成立的問題（使用者判定不成立的不計）、CI 通過；照 AGENTS.md 第 4 步合併，指定這個 commit。合併後把不修的項目加進 #49（第 1 節「判定」）。
+`git fetch origin`，確認 head 仍是最後一輪的 commit、PR 的 base 仍是該輪的分支，且該輪的程式碼審查沒有 `important`、安全審查沒有成立的問題（使用者判定不成立的都不計）、CI 通過；照 AGENTS.md 第 4 步合併，指定這個 commit。合併後把不修的項目加進 #49（第 1 節「判定」）。
 
 - head 已變，或 PR 的 base 改為其他分支：開下一輪，範圍照第 1 節。base 分支有新 commit 不算。
 - CI 還在跑：訂閱 PR 的 CI 事件（例如 `subscribe_pr_activity`）後結束回合，事件喚醒後從本節開頭做；沒有事件可訂時，請使用者在 CI 完成後通知。不在回合內輪詢或等待。
