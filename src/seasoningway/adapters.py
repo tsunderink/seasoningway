@@ -401,8 +401,11 @@ def init_project(today) -> int:
         raise
     print(f"已在 project 資料夾建立旅程資料（引擎 {__version__}），工作用的 clone 在 ~/{storage.CLONE}/。\n"
           "告知使用者：旅程資料已建立在這個 project 的資料夾，這個 project 之後的每個對話都能接續。"
-          "接著把下面這段原文交給使用者，請他貼進 Project settings 的 project 指示（只有使用者能做，"
-          "不要改寫成問句或提議），之後每個對話都會接上同一份資料：\n")
+          "接著把下面這段原文加進 Project settings 的 project 指示，之後每個對話都會接上同一份資料。"
+          "在 project 的 thread 裡，把原文轉給主對話（coordinator），請它用修改 Project settings 的工具"
+          "加在現有 project 指示後面、不覆蓋原有內容，加好後告知使用者；自己有這種工具時直接加。"
+          "都沒有這種工具時，把原文交給使用者，請他貼進 Project settings 的 project 指示。"
+          "不要改寫成問句或提議：\n")
     print(storage.project_instructions())
     print(f"接著在 ~/{storage.CLONE}/ 執行 {RUN} guide plan-trip 設定偏好。")
     return 0
