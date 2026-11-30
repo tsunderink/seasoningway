@@ -4,6 +4,7 @@
 """
 import os
 from pathlib import Path
+from urllib.parse import unquote, urlsplit
 
 from .common import RUN
 
@@ -36,12 +37,17 @@ def folder_launcher() -> str:
     return f"python3 {data_dir().as_posix()}/sw.py"
 
 
-def is_project_url(url: str) -> bool:
-    """origin 指向 project 資料夾裡的 data.git：資料夾不在時也照路徑判斷。"""
+def is_project_url(url: str, base: Path | None = None) -> bool:
+    """origin 指向 project 資料夾裡的 data.git：資料夾不在時也照路徑判斷。
+    接受 file:// 網址；相對路徑相對於 base（repo 的根目錄，和 git 解讀 remote 的方式相同）。"""
     url = url.strip()
-    if not url or "://" in url or url.startswith("file:"):
+    if url.lower().startswith("file://"):
+        url = unquote(urlsplit(url).path)
+    elif not url or "://" in url or url.startswith("file:"):
         return False
     path = Path(url)
+    if not path.is_absolute() and base is not None:
+        path = base / path
     return path == data_git() or path.resolve() == data_git().resolve()
 
 
@@ -81,14 +87,15 @@ def installer() -> str:
     if in_project:
         options.append("「安裝在 project 資料夾」（推薦）：旅程資料存在這個 project，之後每個對話都能接續。"
                        f"選了就執行 {RUN} init --project --preview")
-    options.append(f"「用自己的 GitHub repo」{'' if in_project else '（推薦）'}：旅程資料存在使用者的私人 repo。"
-                   f"選了就問 repo 網址，執行 {RUN} init --repo <網址>{' --preview' if in_project else ''}。"
+    recommended, preview = ("", " --preview") if in_project else ("（推薦）", "")
+    options.append(f"「用自己的 GitHub repo」{recommended}：旅程資料存在使用者的私人 repo。"
+                   f"選了就問 repo 網址，執行 {RUN} init --repo <網址>{preview}。"
                    "使用者沒有 repo，或指令失敗（沒有權限、網址錯誤等），說明原因後回到第一步，重新發這張選項卡")
     options.append("「不安裝」：不建立任何東西。告訴使用者沒安裝就不能規劃，之後隨時再貼一次 seasoningway 的網址就能重新安裝，"
                    f"然後停止規劃。{DECLINED}")
     lines = "\n".join(f"{n}. {text}" for n, text in enumerate(options, 1)) + "\n" + reinstall(in_project)
     relay = ("在 project 的 thread 裡，發卡後就把這張卡的編號交給主對話（coordinator），請它用這個編號顯示同一張卡、"
-             "不另發新卡、不改寫成一句問句，也不轉達其他內容；使用者在哪邊按都算。"
+             "不另發新卡、不改寫成一句問句，也不轉達其他內容；使用者在哪邊按都算。主對話仍另發了自己的卡時，請它把使用者的選擇轉回這個 thread。"
              "選了安裝位置後照 --preview 印出的步驟做，project 指示加入並確認之前不建立任何東西。\n"
              if in_project else "")
     return ("還沒安裝 seasoningway，這次沒有建立任何東西。先停下，用選項卡工具（例如 request_decision）"

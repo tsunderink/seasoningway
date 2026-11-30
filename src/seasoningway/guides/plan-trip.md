@@ -33,6 +33,6 @@
    - 自駕日的喝酒安排。
    - 要調整的天先試算替代方案，再寫進 `itinerary.json`（一天一項）。
 7. `python3 sw.py budget <旅程代號>` 算預算；要預訂的寫進 `bookings.json`，附建議預訂時間和連結。
-8. 用 `python3 sw.py render` 產生預覽，改完執行 `python3 sw.py save`。若發布私人 artifact，照[地圖規格的「發布」](https://github.com/tsunderink/seasoningway/blob/main/docs/tripmap.md#發布)：發布工具讀不到資料 repo 時用 `render <旅程> --copy-to <工作資料夾>` 另存一份來發布；完成後執行 `python3 sw.py published` 記錄版本。
+8. 用 `python3 sw.py render` 產生預覽，改完執行 `python3 sw.py save`。`seasoningway.toml` 的 `publish.target` 是 `"artifact"` 時發布私人 artifact，照[地圖規格的「發布」](https://github.com/tsunderink/seasoningway/blob/main/docs/tripmap.md#發布)：發布工具讀不到資料 repo 時，首次和每次更新都用 `render <旅程> --copy-to <工作資料夾>` 另存一份，從那份發布（`.seasoningway-copy` 是複製標記，不發布）；完成後執行 `python3 sw.py published` 記錄版本。`"none"` 時不發布，告知使用者頁面在 `out/<旅程>/map/`。
 
 完成條件：硬條件都在「已決定」，沒定的都在「待決定」，每個要訂的項目都在 `bookings.json`。

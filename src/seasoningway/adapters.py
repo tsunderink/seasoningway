@@ -339,23 +339,31 @@ def update_folder_launcher() -> None:
         write_text(path, text)
 
 
-def undo_project(bare: Path, clone: Path) -> None:
-    """第一次推送前失敗時復原，讓 init --project 能重來；遠端已有分支就不動。"""
-    if bare.is_dir() and run_git(bare, "for-each-ref", "--count=1").stdout.strip():
+CREATOR_KEY = "seasoningway.creator"  # data.git 的設定：建立它的 init 寫入的代碼，復原時只刪自己建的
+
+
+def undo_project(bare: Path, clone: Path, token: str, launcher_existed: bool = False) -> None:
+    """第一次推送前失敗時復原，讓 init --project 能重來。遠端已有分支、或 data.git 不是這次（token）建的
+    （另一個對話同時建立）就不動；資料夾的 sw.py 只在這次之前沒有時才刪。"""
+    if bare.is_dir() and (run_git(bare, "for-each-ref", "--count=1").stdout.strip()
+                          or run_git(bare, "config", CREATOR_KEY).stdout.strip() != token):
         return
     shutil.rmtree(bare, ignore_errors=True)
     if bare.exists():  # 留下半個 data.git 會被當成已有資料
         print(f"提醒：刪不掉沒建完的 {bare}，請刪除後再執行一次", file=sys.stderr)
-    (storage.data_dir() / LAUNCHER).unlink(missing_ok=True)
+    if not launcher_existed:
+        (storage.data_dir() / LAUNCHER).unlink(missing_ok=True)
     if clone.is_dir() and not clone.is_symlink():
         for child in clone.iterdir():
             if child.name != VENV:
                 shutil.rmtree(child) if child.is_dir() and not child.is_symlink() else child.unlink()
 
 
-def create_shared_repo(bare: Path) -> None:
+def create_shared_repo(bare: Path, token: str) -> None:
     """先在不重複的暫存名稱建好 bare repo 再改名：兩個對話同時建立時，晚一步的改名失敗而停下，
-    不會各自推送不相干的歷史，也不動對方建好的 data.git。"""
+    不會各自推送不相干的歷史，也不動對方建好的 data.git。
+    POSIX 的改名會蓋掉空目錄，但對方的 data.git 也是改名建成、一定有內容，所以不會被蓋掉。
+    暫存名稱靠 uuid4 不重複，不另外獨佔建立。各對話的容器是同一個 uid，data.git 照 umask 建立、不加 --shared。"""
     # 不用 mkdtemp：它建出 0700 的目錄，改名後 data.git 也是 0700；交給 git init 依 umask 建立
     staging = storage.data_dir() / f".{bare.name}-{uuid4().hex}"
     try:
@@ -364,11 +372,15 @@ def create_shared_repo(bare: Path) -> None:
         # 保留分支的移動紀錄供救回；不自動 gc，避免兩個對話同時改寫共用的 packed-refs
         checked_git(staging, "config", "core.logAllRefUpdates", "true")
         checked_git(staging, "config", "gc.auto", "0")
-        staging.rename(bare)
-    except BaseException as error:
+        checked_git(staging, "config", CREATOR_KEY, token)
+        try:
+            staging.rename(bare)
+        except OSError as error:
+            if error.errno in (errno.EEXIST, errno.ENOTEMPTY) or bare.exists():
+                raise Problem(storage.init_route(False)) from None
+            raise Problem(f"沒能在 {storage.data_dir()} 建立 data.git（{error}）：確認 project 資料夾可以寫入後再執行一次") from None
+    except BaseException:
         shutil.rmtree(staging, ignore_errors=True)
-        if isinstance(error, OSError) and bare.exists():
-            raise Problem(storage.init_route(False)) from None
         raise
     finally:
         distrust(staging)
@@ -377,23 +389,49 @@ def create_shared_repo(bare: Path) -> None:
 BACK = "回到第一步，重新發安裝選項卡"
 
 
+SCP_RE = re.compile(r"(?:(?P<user>[^@/:]+)@)?[^@/:]+:(?!//)")  # git@github.com:<帳號>/<repo>.git
+EXAMPLE = "例如 https://github.com/<帳號>/<repo>.git"
+
+
+def local_url(url: str) -> bool:
+    """不是網址、也不是 scp 寫法的 repo 位置：本機路徑。照 git 的判斷：第一個 / 之前有 : 的是 scp 寫法（Windows 的磁碟代號除外）。"""
+    if "://" in url:
+        return False
+    colon, slash = url.find(":"), url.find("/")
+    return colon < 0 or 0 <= slash < colon or bool(re.match(r"[a-z]:[\\/]", url, re.I))
+
+
 def repo_destination(url: str) -> Path:
-    """檢查 repo 網址，回傳要 clone 到的家目錄子目錄。"""
+    """檢查 repo 網址，回傳要 clone 到的家目錄子目錄。只接受 https、http、ssh、file 網址、scp 寫法與本機路徑。"""
     if url.startswith("-"):  # 不讓 git 當成選項（例如 --upload-pack）
-        raise Problem(f"{url} 不是 repo 網址，例如 https://github.com/<帳號>/<repo>.git")
-    # https 的帳號欄常放 token；ssh://git@ 只有使用者名稱，可以用
-    if "?" in url or re.match(r"https?://[^/]*@", url, re.I) or re.match(r"[a-z][a-z0-9+.-]*://[^/@]*:[^/@]*@", url, re.I):
+        raise Problem(f"{url} 不是 repo 網址，{EXAMPLE}")
+    scheme = re.match(r"([a-z][a-z0-9+.-]*)://", url, re.I)
+    scp = None if scheme or local_url(url) else SCP_RE.match(url)
+    if "::" in url.split("/")[0] or not (scheme and scheme[1].lower() in ("https", "http", "ssh", "file") or scp or local_url(url)):
+        raise Problem(f"{url} 不是 repo 網址，{EXAMPLE}")
+    # 帳號欄常放 token；ssh 只接受 git 這個使用者名稱
+    user = re.match(r"[a-z][a-z0-9+.-]*://([^/@]*)@", url, re.I)
+    if "?" in url or (user and not (scheme[1].lower() == "ssh" and user[1] == "git")) or (scp and scp["user"] not in (None, "git")):
         raise Problem("repo 網址不要含帳號、密碼或 token，改用不含它們的網址再執行一次")
-    if re.match(r"https?://[^/]+/[^/]+/[^/]+/(tree|blob|pulls?|issues)(/|$)", url, re.I):
-        raise Problem(f"{url} 是網頁網址，請改用 repo 網址，例如 https://github.com/<帳號>/<repo>.git")
+    page = re.match(r"https?://[^/]+((?:/[^/]+){3,})", url.rstrip("/"), re.I)
+    if page and not url.rstrip("/").endswith(".git"):  # 網頁網址（/tree/、/issues、GitLab 的 /-/ 等）在 host 後超過兩段
+        raise Problem(f"{url} 看起來是網頁網址，請改用 repo 網址，{EXAMPLE}；"
+                      "repo 真的在子群組裡時，用結尾是 .git 的網址")
     name = re.sub(r"[^A-Za-z0-9._-]", "-", re.split(r"[/:]", url.rstrip("/"))[-1].removesuffix(".git")).strip(".-")
     dest = Path.home() / (name or "seasoningway-repo")
-    if dest == storage.clone_dir():  # project 模式的 clone 位置
+    if dest.name.lower() == storage.CLONE.lower():  # project 模式的 clone 位置；不分大小寫的檔案系統也會撞到
         dest = dest.with_name(dest.name + "-repo")
     if dest.is_symlink() or (dest.exists() and (not dest.is_dir()
                                                 or {child.name for child in dest.iterdir()} - {VENV})):
-        raise Problem(f"{dest} 已有其他檔案：請使用者確認後移走再執行一次，或{BACK}")
+        if not same_clone(dest, url):
+            raise Problem(f"{dest} 已有其他檔案：請使用者確認後移走再執行一次，或{BACK}")
     return dest
+
+
+def same_clone(dest: Path, url: str) -> bool:
+    """dest 是之前 init --repo 建好的、同一個 url 的 clone（同一個容器裡換回這個 repo）。"""
+    return (not dest.is_symlink() and dest.is_dir() and (dest / CONFIG).is_file() and (dest / ".git").exists()
+            and run_git(dest, "remote", "get-url", "origin").stdout.strip() == url)
 
 
 def remote_head(cwd: Path, remote: str, url: str) -> str:
@@ -409,7 +447,8 @@ def init_preview(args) -> int:
     """只檢查並印出 project 指示與貼上步驟，不建立任何東西。"""
     if args.project and storage.data_git().exists():
         # 換回 project 資料夾（使用者決定：換位置＝重新安裝）：已有資料就沿用，只重新加 project 指示
-        print(f"這個 project 資料夾已有旅程資料（{storage.data_git()}），換回這裡會沿用那份資料，不重建。")
+        print(f"這個 project 資料夾已有旅程資料（{storage.data_git()}），不重建：剛裝好就直接用，"
+              "從別的位置換回這裡也沿用那份資料。")
         text = storage.project_instructions()
         check = command = f"{storage.folder_launcher()} status"
     elif args.project:
@@ -440,27 +479,30 @@ def init_repo(url: str, today) -> int:
     dest = repo_destination(url)
     if error := identity_problem(Path.home()):
         raise Problem(error)
+    if same_clone(dest, url):  # 換回之前裝過的 repo：沿用這個 clone，不清除
+        print(f"{url} 已有旅程資料，工作用的 clone 在 ~/{dest.name}/：先在那裡執行 {RUN} status 同步，再執行 {RUN} upgrade。")
+        return repo_done(url, f"~/{dest.name}")
     dest.mkdir(parents=True, exist_ok=True)
     try:
         checked_git(dest, "init", "--initial-branch=main")
         checked_git(dest, "remote", "add", "origin", url)
         head = remote_head(dest, "origin", url)
-        branch = "main"
         found = re.search(r"^ref: refs/heads/(\S+)\s+HEAD$", head, re.M)
+        branch = found[1] if found else None
         if not found:
             heads = run_git(dest, "ls-remote", "--heads", "origin")
             if heads.returncode:
                 reason = (heads.stderr.strip().splitlines() or ["git ls-remote 失敗"])[-1]
                 raise Problem(f"讀不到 {url} 的分支（{reason}）：稍後再執行一次，或{BACK}")
-            if heads.stdout.strip():
+            branch = head_branch(head, heads.stdout)
+            if heads.stdout.strip() and not branch:
                 raise Problem(f"讀不到 {url} 的預設分支：請使用者在 GitHub 設定預設分支後再執行一次，或{BACK}")
-        if found:
-            branch = found[1]
+        if branch:
             checked_git(dest, "fetch", "--quiet", "origin", branch)
             checked_git(dest, "checkout", "--quiet", "-B", branch, "--track", f"origin/{branch}")
         existing = (dest / CONFIG).exists()
         if not existing:
-            create_repo(dest, mode="main" if branch == "main" else "branch")
+            create_repo(dest, mode="main" if branch in (None, "main") else "branch")  # None：空的 repo，第一次保存建 main
             from argparse import Namespace
             from .save import cmd_save
             cmd_save(Namespace(check=False, message="建立旅程資料"), dest, today)
@@ -469,11 +511,28 @@ def init_repo(url: str, today) -> int:
             if child.name != VENV:
                 shutil.rmtree(child) if child.is_dir() and not child.is_symlink() else child.unlink()
         if isinstance(error, Problem) and BACK not in str(error):
-            raise Problem(f"{error}。這個 repo 沒有安裝成功，本機的 clone 已清除：{BACK}") from None
+            message = str(error).rstrip().rstrip("。")
+            raise Problem(f"{message}{chr(10) if chr(10) in message else '。'}"
+                          f"這個 repo 沒有安裝成功，本機的 clone 已清除，不必移動裡面的檔案：{BACK}") from None
         raise
     where = f"~/{dest.name}"
     print(f"{url} {'已有旅程資料' if existing else '已建成旅程資料 repo'}（引擎 {__version__}），工作用的 clone 在 {where}/。"
           f"之後在 {where}/ 用 {RUN} <指令> 執行引擎{'，先執行 ' + RUN + ' upgrade' if existing else ''}。")
+    return repo_done(url, where)
+
+
+def head_branch(head: str, heads: str) -> str | None:
+    """遠端沒回傳 HEAD 的 symref（dumb HTTP、舊版或自架伺服器）時，用 HEAD 的 commit 對照分支推出預設分支；
+    好幾個分支指著同一個 commit 時優先 main、master，仍分不出來就回傳 None。"""
+    sha = re.search(r"^([0-9a-f]{40,64})\s+HEAD$", head, re.M)
+    names = [m[1] for m in re.finditer(rf"^{sha[1]}\s+refs/heads/(\S+)$", heads, re.M)] if sha else []
+    for name in ("main", "master"):
+        if name in names and len(names) > 1:
+            return name
+    return names[0] if len(names) == 1 else None
+
+
+def repo_done(url: str, where: str) -> int:
     if storage.shared_folder().is_dir():
         print("安裝完成，告知使用者。下面的 project 指示應已加進 Project settings；還沒加的話，"
               f"照 {RUN} init --repo <網址> --preview 印出的第 2、3 步加入並確認，確認之前不開始規劃。\n")
@@ -510,8 +569,9 @@ def init_project(today) -> int:
     check_project()
     storage.data_dir().mkdir(exist_ok=True)
     trust(bare)
-    create_shared_repo(bare)
+    token, launcher_existed = uuid4().hex, (storage.data_dir() / LAUNCHER).exists()
     try:
+        create_shared_repo(bare, token)  # 放在 try 裡：改名後、推送前被中斷也復原
         clone.mkdir(parents=True, exist_ok=True)
         checked_git(clone, "init", "--initial-branch=main")
         checked_git(clone, "remote", "add", "origin", bare.as_posix())
@@ -521,7 +581,7 @@ def init_project(today) -> int:
         from .save import cmd_save
         cmd_save(Namespace(check=False, message="建立旅程資料"), clone, today)
     except BaseException:
-        undo_project(bare, clone)
+        undo_project(bare, clone, token, launcher_existed)
         raise
     print(f"已在 project 資料夾建立旅程資料（引擎 {__version__}），工作用的 clone 在 ~/{storage.CLONE}/。\n"
           "安裝完成，告知使用者：旅程資料已建立在這個 project 的資料夾，這個 project 之後的每個對話都能接續。"
@@ -541,6 +601,9 @@ def cmd_init(args, root: Path, today) -> int:
         raise Problem("--project、--here、--repo 只能選一個")
     if getattr(args, "repo", None) and getattr(args, "root", None) is not None:
         raise Problem("--repo 把 repo clone 到家目錄，不能和 --root 一起用")
+    if getattr(args, "repo", None) and local_url(args.repo) and not args.repo.startswith("-"):
+        # 相對路徑照目前目錄解讀：--preview 在家目錄檢查、建立時在 clone 裡加成 origin，兩邊才會指到同一個 repo
+        args.repo = Path(os.path.abspath(args.repo)).as_posix()
     if getattr(args, "preview", False):
         return init_preview(args)
     if args.project:
@@ -612,7 +675,7 @@ def upgrade_repo(root: Path) -> None:
         print(f"提醒：保留自訂轉接檔 {name}")
     migrate(root)
     enable_hooks(root)
-    if storage.is_project_url(run_git(root, "remote", "get-url", "origin").stdout) and storage.data_git().is_dir():
+    if storage.is_project_url(run_git(root, "remote", "get-url", "origin").stdout, root) and storage.data_git().is_dir():
         update_folder_launcher()
 
 

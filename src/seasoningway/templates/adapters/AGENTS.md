@@ -11,7 +11,7 @@
 
 {{topics}}
 
-給使用者看的頁面只用 `python3 sw.py render` 產生，資料只用 `python3 sw.py save` 保存：不手寫 HTML，也不把頁面或資料直接寫進 project 資料夾或資料 repo 以外的地方；發布工具讀不到資料 repo 時，用 `render <旅程> --copy-to <工作資料夾>` 另存一份來發布。沒有底圖的地區照樣用 `render` 產生地圖頁。產物在 `out/`，要修改時回到來源。給使用者看行程時，交出的是地圖頁 `out/<旅程>/map/`（含「我的行程」分頁）：有發布 artifact 的工具就照 `python3 sw.py guide plan-trip` 發布並附上連結，沒有就告知使用者這個環境不能發布頁面。還沒有地圖頁（旅程沒有 `map/config.json`）時，在對話裡給草案，並把「蒐集地點、做地圖頁」列為下一步。`out/` 的 Markdown 是給 agent 的視圖，不附給使用者當成果、不稱為行程頁，也不複製到資料 repo 以外的地方。路線、底圖、地點 ID 快取用 `python3 sw.py fetch` 更新。每完成一件事就執行 `python3 sw.py save`。每次交出草案或成果，都在最後列出使用者接下來能做的具體下一步（例如要確認或修改的項目、產生頁面、該預訂的項目），不要停在成果本身。
+給使用者看的頁面只用 `python3 sw.py render` 產生，資料只用 `python3 sw.py save` 保存：不手寫 HTML。頁面和資料只寫在資料 repo 裡：不寫進 project 資料夾（只放引擎管理的 `data.git` 與 `sw.py`），也不寫到其他地方；發布用的另存照 plan-trip guide 用 `render --copy-to`。沒有底圖的地區照樣用 `render` 產生地圖頁。產物在 `out/`，要修改時回到來源。給使用者看行程時，交出的是地圖頁 `out/<旅程>/map/`（含「我的行程」分頁）：有發布 artifact 的工具就照 `python3 sw.py guide plan-trip` 發布並附上連結（`publish.target = "none"` 時不發布），沒有就告知使用者這個環境不能發布頁面。還沒有地圖頁（旅程沒有 `map/config.json`）時，在對話裡給草案，並把「蒐集地點、做地圖頁」列為下一步。`out/` 的 Markdown 是給 agent 的視圖，不附給使用者當成果、不稱為行程頁，也不複製到資料 repo 以外的地方。路線、底圖、地點 ID 快取用 `python3 sw.py fetch` 更新。每完成一件事就執行 `python3 sw.py save`。每次交出草案或成果，都在最後列出使用者接下來能做的具體下一步（例如要確認或修改的項目、產生頁面、該預訂的項目），不要停在成果本身。
 
 ## 事實來源
 
