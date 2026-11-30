@@ -10,7 +10,7 @@
 2. **跨 agent 只依賴通用能力：檔案、JSON Schema、shell 指令、git。** 工具專屬功能（hook、skill、subagent）只用於加速，不作為唯一關卡。
 3. **與呈現無關的流程由程式處理。** agent 只需遵守：用 `render` 檢視結果，用 `save` 保存。
 
-使用情境：使用者不操作終端機。優先用 Claude Code project：開一個 project，貼上本 repo 網址請 agent 規劃旅程，`init` 印出的 project 指示由 project 的主對話單獨問使用者、經同意後加進 project 設定（主對話沒有修改設定的工具時由使用者貼上），有結果之前不問旅程的問題；之後在同一 project 開新對話接續。沒有 project 時，在 GitHub 建立空的私人 repo，以它開雲端 agent session，之後從同一 repo 開新 session 接續。每個 session 都是新容器，因此資料 repo 只依賴 `AGENTS.md`、`sw.py` 與 git hooks 運作：不預先安裝引擎，不設定雲端環境的設定腳本，不啟用工具的進階開關。
+使用情境：使用者不操作終端機。優先用 Claude Code project：開一個 project，貼上本 repo 網址請 agent 規劃旅程，`init` 印出的 project 指示以選項卡請使用者決定、按「加入」後由 project 的主對話加進 project 設定（主對話沒有修改設定的工具時由使用者貼上），有結果之前不問旅程的問題；之後在同一 project 開新對話接續。沒有 project 時，在 GitHub 建立空的私人 repo，以它開雲端 agent session，之後從同一 repo 開新 session 接續。每個 session 都是新容器，因此資料 repo 只依賴 `AGENTS.md`、`sw.py` 與 git hooks 運作：不預先安裝引擎，不設定雲端環境的設定腳本，不啟用工具的進階開關。
 
 ## 2. 兩個 repo
 

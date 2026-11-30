@@ -401,15 +401,19 @@ def init_project(today) -> int:
         raise
     print(f"已在 project 資料夾建立旅程資料（引擎 {__version__}），工作用的 clone 在 ~/{storage.CLONE}/。\n"
           "告知使用者：旅程資料已建立在這個 project 的資料夾，這個 project 之後的每個對話都能接續。"
-          "下一步只做一件事：把下面這段 project 指示加進 Project settings，之後每個對話才會接上同一份資料。"
-          "這件事有結果之前，不問旅程的問題、不開始規劃，也不把它放在其他內容的最後一句。\n"
-          "- 在 project 的 thread 裡：把原文轉給主對話（coordinator），請它現在單獨發一則訊息，"
-          "只問使用者要不要把這段加進 project 指示，不轉達其他內容；使用者同意就用修改 Project settings 的工具"
-          "加在現有指示後面、不覆蓋原有內容。接著等主對話回覆加好了或使用者不加。\n"
-          "- 自己有修改 Project settings 的工具時：同樣單獨問這一個問題，使用者同意就加。\n"
-          "- 都沒有這種工具時：單獨發一則訊息把原文交給使用者，請他貼進 Project settings 的 project 指示，等他回覆。\n")
+          "下一步只做一件事：請使用者決定要不要把下面這段 project 指示原文加進 Project settings，"
+          "加了之後每個對話才會接上同一份資料。使用者回答之前，不問旅程的問題、不開始規劃，"
+          "也不把這件事寫成其他內容的最後一句。\n"
+          "- 有選項卡工具（例如 request_decision）時：先發一則訊息告知資料已建立並附上原文，接著發選項卡，"
+          "問題是「要把 seasoningway 的指示加進 project 指示嗎？」，選項「加入」（推薦）與「不加」，然後停下等使用者按。"
+          "在 project 的 thread 裡，同時請主對話（coordinator）把這張選項卡顯示在主對話，"
+          "不要改寫成一句問句，也不轉達其他內容。\n"
+          "- 使用者按「加入」後：自己有修改 Project settings 的工具就自己加；在 thread 裡就把原文轉給主對話，"
+          "請它用修改 Project settings 的工具加，加好後回覆這個 thread。都要逐字加入原文、不摘要不改寫，"
+          "加在現有 project 指示後面、不覆蓋原有內容，加好後告知使用者。\n"
+          "- 都沒有這些工具時：單獨發一則訊息把原文交給使用者，請他貼進 Project settings 的 project 指示，等他回覆。\n")
     print(storage.project_instructions())
-    print(f"\n加好了或使用者不加之後，才在 ~/{storage.CLONE}/ 執行 {RUN} guide plan-trip 設定偏好。")
+    print(f"\n使用者選了「不加」或確認指示已加好之後，才在 ~/{storage.CLONE}/ 執行 {RUN} guide plan-trip 設定偏好。")
     return 0
 
 
