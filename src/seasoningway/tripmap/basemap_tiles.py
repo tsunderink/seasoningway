@@ -186,11 +186,13 @@ def place_name(p, langs=()):
     (None, None, 'Annecy')
     >>> place_name({"name": "東京都"}), place_name({"name": "東京都", "name:ja": "東京都", "name:en": "Tokyo"}, ["ja"])
     ('東京', '東京')
+    >>> place_name({"name:en": "Foo"}, ["en"]), place_name({"name:en": "Foo"})
+    ('Foo', None)
     """
     local = p.get("name") or ""
-    if not local or local.endswith("区"): return None
+    if local.endswith("区"): return None
     name = next((p[k] for k in (f"name:{l}" for l in langs) if p.get(k)), local)
-    return "東京" if name == "東京都" else name
+    return "東京" if name == "東京都" else name or None
 
 
 def fine_zoom_range(basemap, wide, fine, wide_zooms):
