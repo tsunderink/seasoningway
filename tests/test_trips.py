@@ -598,10 +598,11 @@ class RepoTest(unittest.TestCase):
         readme.write_text(readme.read_text(encoding="utf-8").replace(  # README 裡沒加連結的提及
             "## 已決定\n", "## 已決定\n\n- 2026-11-17：晚餐照 research/food/ramen.md 的候選，票價見 `./research/tickets.md`\n"
             "<!-- 舊：research/unused.md 不用了 -->\n"  # 反引號裡的算，HTML 註解裡的不算
-            "- 2026-11-17：備份 research/unused.md.bak、research/../research/unused.md、trips/2099-02-other/research/unused.md 都不算\n"),
+            "- 2026-11-17：備份 research/unused.md.bak、research/../research/unused.md、trips/2099-02-other/research/unused.md、"
+            "https://example.com/view?file=research/unused.md#research/unused.md 都不算，research/%00.md 不會讓檢查中斷\n"),
             encoding="utf-8")
         (self.trip.path / "research" / "food" / "ramen.md").write_text(  # 子資料夾的筆記提到的路徑也相對於旅程資料夾
-            f"- 事實{cite}\n- 車班見 _trips/{self.trip.slug}/research/transport.md_。\n", encoding="utf-8")  # 從 repo 根目錄寫起的也算
+            f"- 事實{cite}\n- 車班見 _trips/{self.trip.slug}/research/transport.md_.\n", encoding="utf-8")  # 從 repo 根目錄寫起的也算
         (self.trip.path / "research" / "unused.md").write_text(f"- 事實{cite}\n- 本檔 research/unused.md\n", encoding="utf-8")  # 自己提到自己不算
         problems, warnings = checks.run_check(self.root, TODAY)
         self.assertEqual(problems, [])
@@ -666,6 +667,12 @@ class RepoTest(unittest.TestCase):
         _, warnings = checks.run_check(self.root, TODAY)
         self.assertNotIn("hotel.md：「待決定」用到它", "\n".join(warnings))  # 跨行的註解裡的不算，兩種提醒的判定一致
         self.assertIn("hotel.md：沒有任何檔案連到它", "\n".join(warnings))
+        for commented in ("<!-- 先前的候選：\n- research/hotel.md\n-->\n", "- 住哪間 <!-- 先前的候選：\n  [hotel](research/hotel.md) -->\n"):
+            with self.subTest(commented=commented):  # 註解從行首開始、註解裡是連結，也一樣
+                readme.write_text(text.replace("## 待決定\n", "## 待決定\n\n" + commented), encoding="utf-8")
+                _, warnings = checks.run_check(self.root, TODAY)
+                self.assertNotIn("hotel.md：「待決定」用到它", "\n".join(warnings))
+                self.assertIn("hotel.md：沒有任何檔案連到它", "\n".join(warnings))
 
     def test_entry_note_required_close_to_departure(self):
         readme = self.trip.path / "README.md"

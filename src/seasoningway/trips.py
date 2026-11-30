@@ -111,9 +111,10 @@ def validate_trip(trip: Trip) -> list[str]:
     return errors
 
 
-def section_lines(path: Path, heading: str) -> list[str]:
+def section_lines(path: Path, heading: str, text: str | None = None) -> list[str]:
+    """README 某一段的內文。給 text 就不讀檔（呼叫端先處理過的文字，例如去掉註解）。"""
     lines, inside = [], False
-    for line in path.read_text(encoding="utf-8").splitlines():
+    for line in (path.read_text(encoding="utf-8") if text is None else text).splitlines():
         if line.startswith("## "):
             inside = line[3:].strip() == heading
         elif inside and line.strip() and not line.strip().startswith("<!--"):

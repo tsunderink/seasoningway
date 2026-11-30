@@ -14,7 +14,7 @@ from .common import CONFIG, ENGINE_DOCS, RUN, TRIPS, Problem, real_date
 from .config import ASSISTANTS, Config, config_problems
 from .gitops import files_to_scan
 from .pii import check_pii
-from .published import PUBLISHED, published_states, unpublished
+from .published import published_states, unpublished
 from .records import (STALE_DAYS, missing_dependency, record_kind, record_paths,
                       record_problems, ref_problems, stale_values)
 from .trips import Trip, load_trips, section_lines
@@ -50,7 +50,8 @@ def check_research(root: Path) -> list[str]:
 #   不是助理（ASSISTANTS）做的「下一步」要訂東西卻沒連到 bookings.json、待訂的項目過了 book_on、artifact 的檔案改了還沒重新發布（published.json）、出發前 60 天內還沒有入境規定的筆記。
 
 LINK_RE = re.compile(r"\]\(([^)\s]+)\)")
-PATH_TOKEN_RE = re.compile(r"[A-Za-z0-9_./%-]+")  # 一串路徑字元；提及從裡面挑（research_refs）
+# 一串路徑字元；提及從裡面挑（research_refs）。接在 ?=&# 後面的是網址的參數或錨點，不取
+PATH_TOKEN_RE = re.compile(r"(?<![?=&#A-Za-z0-9_./%-])[A-Za-z0-9_./%-]+")
 CONFLICT_RE = re.compile(rb"^(?:<{7}|>{7})(?: |$)", re.M)
 BINARY_SUFFIXES = (".jpg", ".jpeg", ".png", ".webp", ".gif", ".pdf")
 CODE_RE = re.compile(r"`[^`]*`")
@@ -78,8 +79,8 @@ def research_refs(text: str, slug: str) -> list[str]:
     整串路徑要剛好是這幾種：別趟旅程的路徑、網址、x.md.bak、含 .. 的不算。HTML 註解裡的不算；行內程式碼裡的算，路徑常用反引號括起來。"""
     refs = []
     for token in PATH_TOKEN_RE.findall(COMMENT_RE.sub("", text)):
-        ref = unquote(token.strip("_").rstrip(".")).removeprefix("./").removeprefix(f"{TRIPS}/{slug}/")
-        if ref.startswith("research/") and ref.endswith(".md") and ".." not in ref.split("/"):
+        ref = unquote(token.rstrip("_.").lstrip("_")).removeprefix("./").removeprefix(f"{TRIPS}/{slug}/")
+        if ref.startswith("research/") and ref.endswith(".md") and ".." not in ref.split("/") and "\0" not in ref:
             refs.append(ref)
     return refs
 
@@ -92,7 +93,8 @@ def json_strings(value) -> list[str]:
 
 
 def mention_text(path: Path, text: str) -> str:
-    """找提及用的文字。JSON 取解析後的字串值：原始文字裡 \\n 這類跳脫會黏在路徑前面；解析不了就用原始文字。"""
+    """找提及用的文字。JSON 取解析後的字串值：原始文字裡 \\n 這類跳脫會黏在路徑前面，鍵也不算
+    （發布紀錄的 inputs 以旅程的每個檔案為鍵）；解析不了就用原始文字。"""
     if path.suffix != ".json":
         return text
     try:
@@ -152,15 +154,14 @@ def check_conflicts(root: Path) -> list[str]:
 
 def linked_notes(root: Path, texts: dict[Path, str]) -> set[Path]:
     """有別的檔案連到或提到的筆記：Markdown 的相對連結（相對於所在的檔案），以及同一趟旅程的檔案裡寫到的
-    research/….md（JSON 的連結和來源、README 裡沒加連結的提及，都相對於旅程資料夾）。
-    發布紀錄的 inputs 列出旅程的每個檔案，不算提及。"""
+    research/….md（JSON 的連結和來源、README 裡沒加連結的提及，都相對於旅程資料夾）。"""
     linked = set()
     for path, text in texts.items():
         targets = set()
         if path.suffix == ".md":
             targets |= {(path.parent / link_path(t)).resolve() for t in LINK_RE.findall(prose(text)) if not re.match(r"[a-z]+:|#", t)}
         parts = path.relative_to(root).parts
-        if parts[:1] == (TRIPS,) and len(parts) > 2 and path.name != PUBLISHED:
+        if parts[:1] == (TRIPS,) and len(parts) > 2:
             targets |= {(root.joinpath(*parts[:2]) / r).resolve() for r in research_refs(mention_text(path, text), parts[1])}
         linked |= targets - {path.resolve()}
     return linked
@@ -268,9 +269,10 @@ def entry_missing(trip: Trip, today: date) -> list[str]:
 def stale_for_decisions(root: Path, trip: Trip, today: date) -> list[str]:
     """「待決定」連到或提到的研究筆記有超過 STALE_DAYS 天的引用：做決定前要重查。其他筆記不提醒，免得雜訊蓋過重點。"""
     targets = []
-    lines = section_lines(trip.path / "README.md", "待決定")
+    readme = trip.path / "README.md"  # 先去掉整份的註解再分段：註解可以跨行，和孤兒筆記的判定一致
+    lines = section_lines(readme, "待決定", COMMENT_RE.sub("", readme.read_text(encoding="utf-8")))
     paths = [trip.path / link_path(t) for line in lines for t in LINK_RE.findall(prose(line))]
-    for path in paths + [trip.path / r for r in research_refs("\n".join(lines), trip.slug)]:  # 整段一起看，跨行的註解才去得掉
+    for path in paths + [trip.path / r for r in research_refs("\n".join(lines), trip.slug)]:
         if "/research/" in path.as_posix() and path.suffix == ".md" and path.is_file() and path not in targets:
             targets.append(path)
     warnings = []
