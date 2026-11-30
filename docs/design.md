@@ -10,7 +10,7 @@
 2. **跨 agent 只依賴通用能力：檔案、JSON Schema、shell 指令、git。** 工具專屬功能（hook、skill、subagent）只用於加速，不作為唯一關卡。
 3. **與呈現無關的流程由程式處理。** agent 只需遵守：用 `render` 檢視結果，用 `save` 保存。
 
-使用情境：使用者不操作終端機。優先用 Claude Code project：開一個 project，貼上本 repo 網址請 agent 規劃旅程。`init` 像安裝程式：先以選項卡請使用者選擇安裝位置，選之前不建立任何東西；安裝只有「完成」與「沒安裝」兩種結果（使用者決定），project 指示加進 project 設定並確認後才建立資料，取消就什麼都不建立。各步驟由 `init` 與 `init --preview` 的輸出交代 agent。project 指示只寫資料讀寫：含「主對話該怎麼轉達」的規則時，主對話代加會被平台擋下，這類偏好改在安裝完成後另給一則可選的複製訊息。換安裝位置視為重新安裝，舊資料不搬移也不刪除，由 agent 告知位置；之後在同一 project 開新對話接續。沒有 project 時，用使用者自己的私人 GitHub repo（`init --repo`，或以該 repo 開雲端 agent session），之後從同一 repo 開新 session 接續。每個 session 都是新容器，因此資料 repo 只依賴 `AGENTS.md`、`sw.py` 與 git hooks 運作：不預先安裝引擎，不設定雲端環境的設定腳本，不啟用工具的進階開關。
+使用情境：使用者不操作終端機。優先用 Claude Code project：開一個 project，貼上本 repo 網址請 agent 規劃旅程。`init` 像安裝程式：先以選項卡請使用者選擇安裝位置，選之前不建立任何東西；安裝只有「完成」與「沒安裝」兩種結果（使用者決定），project 指示加進 project 設定並確認後才建立資料，取消就什麼都不建立。各步驟由 `init` 與 `init --preview` 的輸出交代 agent。project 指示只寫資料讀寫：含「主對話該怎麼轉達」的規則時，主對話代加會被平台擋下，這類偏好改在安裝完成後另給一則可選的複製訊息。換安裝位置視為重新安裝，舊資料不搬移也不刪除，由 agent 告知位置；之後在同一 project 開新對話接續。沒有 project 時，用使用者的私人 GitHub repository（`init --repo`，或以該 repo 開雲端 agent session），之後從同一 repo 開新 session 接續。每個 session 都是新容器，因此資料 repo 只依賴 `AGENTS.md`、`sw.py` 與 git hooks 運作：不預先安裝引擎，不設定雲端環境的設定腳本，不啟用工具的進階開關。
 
 ## 2. 兩個 repo
 
@@ -39,10 +39,10 @@ AGENTS.md 等轉接檔     由 init、upgrade 產生（adapters.md）
 
 | `init` 時的環境 | 結果 |
 |---|---|
-| 有 project 資料夾 `/mnt/project-files/`，裡面已有 `seasoningway/data.git` | 不建立，指向資料夾裡的 `sw.py status`；project 指示改用自己的 repo 時（換過位置），那份是舊資料、不用。換回 project 資料夾時，`--project --preview` 沿用這份資料：印出 project 指示與加入步驟，確認後執行資料夾的 `sw.py status`，不重建 |
-| 有 project 資料夾，沒有 `data.git` | 不建立，印出選項卡的步驟（使用者決定：像安裝程式）。每張卡的附帶訊息、問題、選項與說明由引擎給定，agent 照抄；第一張問要不要安裝（「安裝」「不安裝」），第二張問安裝位置（「Project」推薦，`--project`；「自己的 GitHub repo」，`--repo`；「取消安裝」）。選了位置後執行 `--preview`：只檢查並印出 project 指示與步驟——原文先交給主對話，再發第三張卡問是否同意新增 project 指示（「同意」「不同意，重新選擇安裝位置」）。實測主對話沒有使用者對 project 指示本身的同意時不寫入或被擋，所以第三張卡直接問這件事。主對話等寫入工具回傳後貼回含確認行的那一行才算確認（實測曾在寫入前就回報完成），被擋時在主對話給複製訊息（手機版沒有 Project settings 的欄位）；確認後才執行建立資料的指令。給使用者看的字眼（使用者決定）：Project 大寫、產品名 Seasoningway、中文用全形標點。目前目錄是有 `origin` 的 Git repo 或指定 `--root` 時停下，由 agent 選 `--project`（預設）或 `--here` |
+| 有 project 資料夾 `/mnt/project-files/`，裡面已有 `seasoningway/data.git` | 不建立，指向資料夾裡的 `sw.py status`；project 指示改用 GitHub repository 時（換過位置），那份是舊資料、不用。換回 project 資料夾時，`--project --preview` 沿用這份資料：印出 project 指示與加入步驟，確認後執行資料夾的 `sw.py status`，不重建 |
+| 有 project 資料夾，沒有 `data.git` | 不建立，印出選項卡的步驟（使用者決定：像安裝程式）。每張卡的附帶訊息、問題、選項與說明由引擎給定，agent 照抄；第一張問要不要安裝（「安裝」「不安裝」），第二張問安裝位置（「Project」推薦，`--project`；「GitHub repository」，`--repo`；「取消安裝」）。選了位置後執行 `--preview`：只檢查並印出 project 指示與步驟——原文先交給主對話，再發第三張卡問是否同意新增 project 指示（兩種安裝位置共用同一段字眼）（「同意」「不同意，重新選擇安裝位置」）。實測主對話沒有使用者對 project 指示本身的同意時不寫入或被擋，所以第三張卡直接問這件事。主對話等寫入工具回傳後貼回含確認行的那一行才算確認（實測曾在寫入前就回報完成），被擋時在主對話給複製訊息（手機版沒有 Project settings 的欄位）；確認後才執行建立資料的指令。給使用者看的字眼（使用者決定）：Project 大寫、產品名 Seasoningway、中文用全形標點。目前目錄是有 `origin` 的 Git repo 或指定 `--root` 時停下，由 agent 選 `--project`（預設）或 `--here` |
 | 沒有 project 資料夾，目前目錄是有 `origin` 的 Git repo | 照舊在目前目錄建立（repo 模式） |
-| 都沒有 | 不建立，印出前兩張選項卡的步驟，安裝位置只有「自己的 GitHub repo」（推薦）與「取消安裝」；`--here` 才在目前目錄建立只存在本機的資料 |
+| 都沒有 | 不建立，印出前兩張選項卡的步驟，安裝位置只有「GitHub repository」（推薦）與「取消安裝」；`--here` 才在目前目錄建立只存在本機的資料 |
 
 `--project` 的 `data.git` 先建在暫存名稱再改名，兩個對話同時建立時晚的一方停下。`--repo <網址>` 只接受 https、http、ssh、file 網址、scp 寫法與本機路徑（相對路徑照目前目錄解讀），帳號欄只接受 ssh 的 `git`；把 repo clone 到 `~/<repo 名稱>/`（和 project 的 clone 同名時加 `-repo`；只接受空目錄，可以有 `.venv/`；已是同一個網址的資料 repo 時沿用），預設分支（遠端沒回傳時以 HEAD 的 commit 對照分支推出）是 `main` 或 repo 是空的時 `git.mode = "main"`，否則 `branch`；保存並推送第一個 commit。讀不到 repo 或建立失敗時清掉 clone 的內容，請 agent 回到安裝選項卡；網址含帳號或 token 時拒絕。repo 已有 `seasoningway.toml` 時不重建。在 project 裡時，`--repo <網址> --preview` 先檢查讀得到 repo，再印出 repo 版的 project 指示（`templates/project-instructions-repo.md`）；project 資料夾已有 `data.git` 時先說明舊資料留在那裡。`--preview` 先做建立前的檢查（`--project` 與建立時相同；`--repo` 檢查網址、clone 位置、Git 作者並確認讀得到 repo，預設分支到建立時才檢查），減少確認加入後建立失敗；`--repo --preview` 只在 project 裡可用。在 project 裡 `init --repo` 建立後也印出 project 指示，供還沒加入時補上。
 
@@ -95,7 +95,7 @@ project 模式：
 | `published <旅程> <版本>` | 發布後記錄來源與快取的雜湊，首次加 `--slug` |
 | `migrate` | 將資料升級到這版引擎的格式（第 7 節） |
 | `guide <主題>` | 印出規劃流程說明（`guides/`）；不需要資料 repo |
-| `init` | 依環境建立資料 repo（[資料存放](#資料存放)）。`--project` 建在 project 資料夾，`--repo <網址>` 建在使用者自己的 repo，`--here` 建在目前目錄；`--preview` 只檢查並印出 project 指示與加入步驟。在引擎原始碼內（含子目錄）拒絕在目前目錄建立；目錄下有引擎的 clone 時提醒刪除 |
+| `init` | 依環境建立資料 repo（[資料存放](#資料存放)）。`--project` 建在 project 資料夾，`--repo <網址>` 建在使用者的 GitHub repository，`--here` 建在目前目錄；`--preview` 只檢查並印出 project 指示與加入步驟。在引擎原始碼內（含子目錄）拒絕在目前目錄建立；目錄下有引擎的 clone 時提醒刪除 |
 | `upgrade` | 換引擎版本後重寫轉接檔、更新 `engine`、執行 `migrate`；不保存 |
 | `hook git <事件>` | 供 git hooks 呼叫。`pre-commit`：拒絕 `out/` 的產物，對索引快照執行 `check`；`pre-push`：掃描待推送 commit 新增的行與訊息中的個資 |
 
