@@ -833,7 +833,11 @@ function netRoute(a, b) {
 // 開車區段：只有取車點（pickup）到還車點（dropoff）之間畫路線、算開車時數。
 // 回傳 [第幾天, 這天的第幾站]；站的編號 0 是前一晚住處，景點從 1 起，最後是今晚住處。
 // 只看車點、不看日期：取車點沒排進行程就從第一天開頭算，還車點沒排就算到最後一天
+// 不開車的旅程（地圖設定沒有 drive，DATA.max_h 是 null）：沒有開車區段，頁面不顯示開車時數和超時警告
+const DRIVES = DATA.max_h !== null;
+const overMax = x => DRIVES && x.rawH > DATA.max_h;
 function carSpan() {
+  if (!DRIVES) return { from: [Infinity, 0], to: [-Infinity, 0] };
   const at = flag => { for (let i = 0; i < DAYS.length; i++) { const p = plan.days[DAYS[i].iso], k = p ? p.ids.findIndex(id => byId[id].rental === flag) : -1; if (k >= 0) return [i, k + 1]; } return null; };
   return { from: at("pickup") || [0, 0], to: at("dropoff") || [LAST, Infinity] };
 }
@@ -862,7 +866,7 @@ function planInfo() {
     const moved = km > 0.5, vs = p.ids.map(id => byId[id].visit).filter(Boolean);
     info.days.push({ pts: moved ? pts : [], line: moved ? line : [], est: NET ? est : -1, car, stops: moved ? stops : [], km: Math.round(km), h: Math.round(h * 2) / 2, rawH: h, ids: p.ids.slice(), stay: p.stay || null,
       vmin: vs.reduce((a, v) => a + v.min, 0), vmax: vs.reduce((a, v) => a + v.max, 0), vmiss: p.ids.length - vs.length });
-    info.km += km; info.h += h; if (h > DATA.max_h) info.over++;
+    info.km += km; info.h += h; if (overMax(info.days[i])) info.over++;
     pos = allPts[allPts.length - 1]; posId = all[all.length - 1];
   });
   info.n = no; info.km = Math.round(info.km); info.h = Math.round(info.h * 2) / 2;
@@ -913,8 +917,8 @@ function dayRouteHTML(i) {
 function dayMeta(i) {
   const x = PI.days[i];
   const vt = dayVisitText(x);
-  return (x.pts.length ? "開車" + hoursText(x) + "（" + x.km + " km，" + howText(x) + "）" + (x.rawH > DATA.max_h ? ' <span class="warn">⚠️ 超過每天 ' + DATA.max_h + " 小時</span>" : "") : x.car ? "不開車" : "沒租車") +
-    (vt ? '・<span class="nw">' + esc(vt) + "</span>" : "") + "・" + (x.ids.length ? x.ids.length + " 個景點" : "還沒排景點") + (i < LAST ? "・" + (x.stay ? "住 " + esc(short(byId[x.stay])) : "還沒定住宿") : "");
+  const drive = !DRIVES ? "" : x.pts.length ? "開車" + hoursText(x) + "（" + x.km + " km，" + howText(x) + "）" + (overMax(x) ? ' <span class="warn">⚠️ 超過每天 ' + DATA.max_h + " 小時</span>" : "") : x.car ? "不開車" : "沒租車";
+  return [drive, vt ? '<span class="nw">' + esc(vt) + "</span>" : "", x.ids.length ? x.ids.length + " 個景點" : "還沒排景點", i < LAST ? (x.stay ? "住 " + esc(short(byId[x.stay])) : "還沒定住宿") : ""].filter(Boolean).join("・");
 }
 
 function esc(t) { return String(t).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]); }
@@ -1370,8 +1374,8 @@ function summaryUI() {
   document.getElementById("summary").innerHTML =
     stat(PI.n + " 個", "排進行程的景點（必去 " + PI.must + " 個）") +
     stat(PI.stays + " / " + LAST + " 晚", "住宿已定") +
-    stat("約 " + PI.h + " 小時", "開車合計（約 " + PI.km.toLocaleString() + " km，粗估）") +
-    stat(PI.over + " 天", "開車超過每天 " + DATA.max_h + " 小時", PI.over > 0);
+    (DRIVES ? stat("約 " + PI.h + " 小時", "開車合計（約 " + PI.km.toLocaleString() + " km，粗估）") +
+      stat(PI.over + " 天", "開車超過每天 " + DATA.max_h + " 小時", PI.over > 0) : "");
 }
 // 地圖：每天一段線（前一晚住的地方 → 景點 → 今晚住，路網載入後沿路畫，之前和接不上路網的段落是直線）、排進行程的景點（編號）、住宿、還沒排的點（類別符號；我的行程不畫）
 function renderMap() {
@@ -1410,7 +1414,7 @@ function render() {
 function renderPlan() {
   const list = document.getElementById("list"), sights = DATA.spots.filter(s => s.id !== HOME && !isLodging(s)), allN = sights.length;
   let html = '<header class="day-head lv-head" id="planhead"><div class="dn">我的行程</div><h2 class="day-title">' + esc(DAYS[0].date) + "–" + esc(DAYS[LAST].date) + "・" + DAYS.length + " 天</h2>" +
-    '<div class="day-meta">已排 ' + PI.n + " 個景點（必去 " + PI.must + "）・住宿已定 " + PI.stays + " / " + LAST + " 晚・開車合計約 " + PI.h + " 小時（粗估）" + (PI.over ? '・<span class="warn">⚠️ ' + PI.over + " 天超過 " + DATA.max_h + " 小時</span>" : "") + "</div>" +
+    '<div class="day-meta">已排 ' + PI.n + " 個景點（必去 " + PI.must + "）・住宿已定 " + PI.stays + " / " + LAST + " 晚" + (DRIVES ? "・開車合計約 " + PI.h + " 小時（粗估）" : "") + (PI.over ? '・<span class="warn">⚠️ ' + PI.over + " 天超過 " + DATA.max_h + " 小時</span>" : "") + "</div>" +
     '<p class="day-note">到「景點清單」按住每列左邊的 ⠿ 拖到下面的日期，或按 ＋ 選日期；住宿到「住宿清單」選。這裡按住 ⠿ 可以調整順序、移到別天，拖到「今晚住哪」就是住宿；按 ⋯ 可以上下移、移除，或跳到它在景點清單的位置。</p>' +
     '<div class="lv-actions"><button type="button" class="chipbtn" data-act="copy-plan">複製行程文字</button>' +
     '<button type="button" class="chipbtn" data-act="export-plan">匯出行程</button><button type="button" class="chipbtn" data-act="import-plan">匯入行程</button>' +
@@ -1555,7 +1559,7 @@ function trayUI() {
   document.querySelectorAll(".tchip").forEach(c => {
     const x = PI.days[Number(c.dataset.day)], n = x.ids.length;
     c.querySelector(".n").textContent = n ? n + " 個" : x.stay ? "住" : "—";
-    c.classList.toggle("has", n > 0 || !!x.stay); c.classList.toggle("warn", x.rawH > DATA.max_h);
+    c.classList.toggle("has", n > 0 || !!x.stay); c.classList.toggle("warn", overMax(x));
   });
 }
 // 景點清單裡改了行程：不重畫整個清單（會跳、展開的會收起來），只更新每列的狀態和日期列
@@ -1740,7 +1744,7 @@ function openSheet(id, from, opener) {
   const rows = DAYS.map((d, i) => {
     const x = PI.days[i], on = stays.includes(i);
     // 這天排了哪些景點：直接列名字
-    const info = [x.ids.map(k => short(byId[k])).join("、"), x.stay ? "住 " + short(byId[x.stay]) : "", x.rawH > DATA.max_h ? "⚠️ 開車" + hoursText(x) : ""].filter(Boolean).join("・");
+    const info = [x.ids.map(k => short(byId[k])).join("、"), x.stay ? "住 " + short(byId[x.stay]) : "", overMax(x) ? "⚠️ 開車" + hoursText(x) : ""].filter(Boolean).join("・");
     return '<div class="srow' + (cur === i || on ? " cur" : "") + '"><span class="sd">第 ' + (i + 1) + " 天 " + esc(d.date) + "<small>" + esc(info || d.note || "還沒排") + "</small></span>" +
       (lodge ? (i < LAST ? "" : '<span class="sno">最後一天不住</span>')
         : '<button type="button" class="sb pri" data-act="add" data-day="' + i + '"' + (cur === i ? " disabled" : "") + ">" + (cur === i ? "已排" : cur !== undefined ? "移到這天" : "排進") + "</button>") +
@@ -1853,7 +1857,7 @@ async function connectDoc(db, path, o) {
   connectDoc(db, "plan/itinerary", { what: "行程", ui: planSyncUI, setRef: r => { planRef = r; }, remote: remotePlan, hasLocal: () => hasSavedPlan && Object.keys(planDoc().days).length > 0, at: () => plan.updated, push: () => pushPlan() });
 })();
 function planText() {
-  const out = [PAGE.short + "：我的行程（開車時數是" + (NET ? "沿 OpenStreetMap 道路估算，不含塞車、天候" : "直線估算") + "）"];
+  const out = [PAGE.short + "：我的行程" + (DRIVES ? "（開車時數是" + (NET ? "沿 OpenStreetMap 道路估算，不含塞車、天候" : "直線估算") + "）" : "")];
   DAYS.forEach((d, i) => {
     const x = PI.days[i]; if (!x.ids.length && !x.stay) return;
     const vt = dayVisitText(x);

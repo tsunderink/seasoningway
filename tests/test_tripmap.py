@@ -325,6 +325,38 @@ class MapTest(unittest.TestCase):
         problems, _ = checks.run_check(self.root, self.today)
         self.assertIn("cache/base/tiles.json 的縮放範圍無效", "\n".join(problems))
 
+    def test_trip_without_drive_shows_no_driving(self):
+        """地圖設定沒有 drive 是不開車的旅程：頁面不顯示開車時數、超時警告和「沒租車」，fetch drive、roads 不跑。"""
+        self.write("map/config.json", {k: v for k, v in CONFIG.items() if k != "drive"})
+        problems, _ = checks.run_check(self.root, self.today)
+        self.assertFalse(any("map/config.json" in p for p in problems), problems)
+        data = page_data(MapTrip(self.trip))
+        self.assertIsNone(data["max_h"])
+        self.assertNotIn("開車", data["page"]["texts"]["drive_note"])
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()) as err:
+            self.assertEqual(cli.main(["fetch", self.slug, "drive"], root=self.root, today=self.today), 1)
+        self.assertIn("這趟旅程不開車", err.getvalue())
+        with self.assertRaisesRegex(common.Problem, "這趟旅程不開車"):
+            roads.main([str(self.trip), str(self.trip / "missing.pbf")])
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(cli.main(["render", self.slug], root=self.root, today=self.today), 0)
+        page = (self.root / "out" / self.slug / "map/index.html").read_text(encoding="utf-8")
+        self.assertIn("<p>" + data["page"]["texts"]["drive_note"] + "</p>", page)
+        result = browse(self.root / "out" / self.slug / "map/index.html")
+        if "skip" in result:
+            if os.environ.get("SEASONINGWAY_BROWSER_TEST") == "require":
+                self.fail("瀏覽器測試跑不起來：" + result["skip"])
+            self.skipTest(result["skip"])
+        self.assertNotIn("error", result)
+        for size, r in result.items():
+            with self.subTest(size):
+                self.assertEqual(r["errors"], [])
+                shown = r["summary"] + r["views"]["view-days"] + r["planText"]
+                self.assertIn("住宿已定", r["summary"])
+                self.assertIn("temple 名稱", r["views"]["view-days"])
+                for word in ("開車", "沒租車", "⚠️"):
+                    self.assertNotIn(word, shown)
+
     def test_page_reads_cache_and_renders(self):
         self.write_map_inputs()
         images = self.trip / "cache/base/tiles/light/8"

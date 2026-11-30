@@ -444,6 +444,8 @@ def main(argv, *, output: Path | None = None):
     if len(argv) < 2:
         print(__doc__); return 1
     t = MapTrip(Path(argv[0]))
+    if "drive" not in t.config:
+        raise Problem("map/config.json 沒有 drive：這趟旅程不開車，不用抓路網")
     argv = argv[1:]
     out = output if output is not None else t.cache
     out.mkdir(parents=True, exist_ok=True)
