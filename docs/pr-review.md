@@ -22,6 +22,7 @@
 - 先確認遠端 PR 的 head 是這輪的 commit。
 - 第 2 輪起：整個 PR 可以讀作背景，但只回報上一輪的 commit 之後的改動造成或碰到的問題；不把 PR 編號交給 skill。
 - 讀 PR 說明：已記下的 `nit`、`pre_existing` 不再報；有異議的項目參考證據重新判定，不受範圍限制。
+- 違反 AGENTS.md「硬性限制」，或這個 PR 缺了「改動流程」要求同一個 PR 做的事（測試、文件、roadmap），一律標 `important` 並回報。
 - skill 未標等級時自行標示：`important`（這個 PR 造成或加重、合併前該修）、`pre_existing`（原本就有）、`nit`。
 - 回報結果與審查的 commit；不做安全審查、不合併。
 
@@ -31,7 +32,7 @@
 - `important` 一次修完，再跑一輪，直到某輪沒有 `important`。
 - 對 `important` 有異議：把證據寫進 PR 說明，下一輪重新判定；仍是 `important` 就請使用者決定，並把決定寫進 PR 說明。使用者判定不成立的不計。
 - `nit`、`pre_existing` 在這個 PR 不修，記在 PR 說明。修小問題會觸發新一輪，新一輪又會挑出新的小問題，所以不在原 PR 修。例外：違反 AGENTS.md「硬性限制」，或缺了「改動流程」要求同一個 PR 做的事（測試、文件、roadmap），不論 skill 標成什麼都算 `important`。
-- 不修的項目在合併時加進 [#49 待清理的 nit 與 pre_existing](https://github.com/tsunderink/seasoningway/issues/49)，附 PR 與位置。每次發版後，或清單累積到約十項時，開一個清理 PR 修掉，照本程序審查；合併後在清單勾掉處理過的項目。
+- 不修的項目在合併時加進 [#49 待清理的 nit 與 pre_existing](https://github.com/tsunderink/seasoningway/issues/49)，附 PR 與位置；PR 說明寫明是刻意設計、不打算改的不加。每次發版後，或清單累積到約十項時，開一個清理 PR 修掉，照本程序審查；合併後在清單勾掉處理過的項目。
 
 ## 2. 安全審查
 
