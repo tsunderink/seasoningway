@@ -176,6 +176,16 @@ class SaveTest(unittest.TestCase):
         self.assertEqual(self.git(self.origin, "for-each-ref", "--format=%(refname) %(objectname)"),
                          f"refs/heads/main {initial}")
 
+    def test_branch_with_local_upstream_is_refused(self):
+        initial = self.remote("branch")
+        self.git(self.root, "switch", "--no-track", "-c", "working")
+        self.git(self.root, "branch", "-u", "main")  # 或 branch.autoSetupMerge = always：push 到 . 只更新本機
+        main = self.git(self.root, "rev-parse", "main")
+        self.refused("working 的 upstream 是本機分支 main，保存不會推到遠端：把 upstream 改成遠端的分支（git branch -u origin/<分支>）")
+        self.assertEqual(self.git(self.root, "rev-parse", "main"), main)
+        self.assertEqual(self.git(self.origin, "for-each-ref", "--format=%(refname) %(objectname)"),
+                         f"refs/heads/main {initial}")
+
     def test_branch_on_detached_head_is_refused(self):
         initial = self.remote("branch")
         self.git(self.root, "switch", "--detach")
