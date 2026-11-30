@@ -35,7 +35,7 @@
 
 第 1 輪和程式碼審查同時進行。本機切到這輪的 commit、工作區乾淨，執行 `/security-review`。它只看相對 `origin/HEAD` 已 commit 的改動，執行前同樣確認 `git symbolic-ref -q refs/remotes/origin/HEAD` 成功。第 2 輪起的程式碼審查要暫時改動 `origin/HEAD`，安全審查在派 subagent 前跑完，或等 `origin/HEAD` 還原後再跑。
 
-`/security-review` 要求回覆只放報告，但報告不是本程序的終點，不要以它結束回合：寫完後在同一回合接著做本程序的下一步。只有已派出的 subagent 還沒回報時才能結束回合，因為它的通知會喚醒 session；其他情況結束回合，就沒有事件會再喚醒 session。安全審查的問題比照程式碼審查的 `important`，依第 1 節判定，和該輪其他修正一起修。
+`/security-review` 要求回覆只放報告，但報告不是本程序的終點：寫完報告後在同一回合繼續本程序，不要以報告結束回合，之後不會有事件喚醒 session。
 
 ## 3. 合併
 
