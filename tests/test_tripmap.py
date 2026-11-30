@@ -270,7 +270,8 @@ class MapTest(unittest.TestCase):
                 self.assertEqual(r["pieces"], {
                     "redo": "來源：甲、甲 2099-01-12 查詢　其餘查詢於 2099-01-10",  # 同一個網址，查詢日期不同的另外列
                     "home": "來源：A：別名　查詢於 2099-01-10",  # 出發點不顯示評分，評分頁列在來源
-                    "quoted": "第一句（附註。）第二句", "bare": "第一句。第二句"})
+                    "quoted": "第一句（附註。）第二句", "bare": "第一句。第二句",
+                    "parens": "營業（官網）（夏季）9:00其他甲", "sameday": "日期1/2（五）入住"})
                 self.assertGreater(r["layout"].pop("nameWidth"), 40, size)  # 選項名稱不被值擠成一字一行
                 self.assertEqual(r["layout"], {"overlap": False, "wider": False}, size)  # 摘要結尾已經有句號（後面跟括號、引號也算）就不再補
                 self.assertNotIn("評分頁", card)  # 評分那一列已經連出去、日期又和整筆相同的來源不重複列；官網按鈕連出去的那筆日期不同，照列

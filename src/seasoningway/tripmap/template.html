@@ -130,7 +130,7 @@ main { padding: 0 12px 40px; display: grid; grid-template-columns: minmax(0, 1fr
 .card figure, .mini figure { margin: 0; position: relative; background: var(--land-dim); }
 .card img, .mini img { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; object-fit: cover; }
 .mini img { aspect-ratio: 12 / 5; }  /* 小卡展開後的照片矮一半 */
-.card figcaption, .mini figcaption { font-size: 11px; color: var(--muted); padding: 4px 12px 0; line-height: 1.4; }
+.card figcaption, .mini figcaption { font-size: 12px; color: var(--muted); padding: 4px 12px 0; line-height: 1.4; }
 .card figcaption a, .mini figcaption a { color: inherit; }
 .body { padding: 12px 16px 16px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
 .mini .body { padding: 10px 14px 14px; }
@@ -151,7 +151,7 @@ main { padding: 0 12px 40px; display: grid; grid-template-columns: minmax(0, 1fr
 .chip.booked { border-color: var(--stay); color: var(--ink); font-weight: 700; }
 .chip.cat { color: var(--ink); }
 .chip.cat .ic { width: 12px; height: 12px; margin-right: 4px; vertical-align: -2px; }
-/* 展開的卡片，由上到下：判斷 → 介紹 → 要注意 → 實用資訊 → 動作 → 評分 → 來源（docs/tripmap-ui.md「卡片」）。
+/* 展開的卡片，由上到下：判斷 → 介紹 → 要注意 → 你的預訂 → 實用資訊 → 動作 → 評分 → 來源（docs/tripmap-ui.md「卡片」）。
    字級四種：16 判斷、15 內文和值、13 項目名稱和備註、12 標籤。只有判斷用推薦度的顏色 */
 .detail .verdict { border-left: 4px solid var(--rule); padding: 1px 0 1px 12px; margin-bottom: 10px; }
 .detail .verdict .top { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 8px; }
@@ -965,7 +965,7 @@ function srcHTML(s) {
   return '<p class="srcs">' + (list ? "來源：" + list + "　" : "") + '<span class="asof">' + (items.some(own) ? "其餘" : "") + "查詢於 " + esc(s.as_of) + "</span></p>";
 }
 // 實用資訊：固定項目照固定順序在前（null＝停留時間的位置），其他項目照地點檔的順序接在後面。
-// 名稱結尾帶括號的（兩個網站各說各的「營業（官網）」）照括號前的名稱排
+// 名稱結尾帶括號的（兩個網站各說各的「營業（官網）」、好幾組括號的「營業（官網）（夏季）」）照括號前的名稱排
 const FACT_ORDER = ["營業", "休息", "費用", null, "停車", "預約"], STAY_ORDER = ["入住／退房", "入住", "退房", "餐食", "停車", null];
 const VISIT_BY = { source: "來源建議", estimate: "Claude 估計", user: "你定的" };
 function factHTML(f) {
@@ -976,7 +976,7 @@ function factHTML(f) {
 function factsHTML(s) {
   const facts = s.facts || [], order = isLodging(s) ? STAY_ORDER : FACT_ORDER, v = s.visit;
   const visit = v ? "<dt>停留</dt><dd>" + esc(visitText(v)) + " <small>" + VISIT_BY[v.by] + '</small><span class="cond">' + esc(v.note) + "</span></dd>" : "";
-  const base = f => f.l.replace(/\s*[（(][^（）()]*[）)]\s*$/, "");
+  const base = f => f.l.replace(/(?:\s*[（(][^（）()]*[）)])+\s*$/, "");
   const rows = order.map(k => k === null ? visit : facts.filter(f => base(f) === k).map(factHTML).join("")).join("") + facts.filter(f => !order.includes(base(f))).map(factHTML).join("");
   return rows ? '<section class="sec"><dl class="kv">' + rows + "</dl></section>" : "";
 }
