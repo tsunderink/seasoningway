@@ -1,8 +1,6 @@
 # seasoningway
 
-供 AI agent 規劃旅程的引擎。名稱取 season（依季節而行的旅程）與 seasoning（為旅程調味）的雙關。
-
-旅程資料存放在使用者自己的資料 repo：在 Claude Code project 裡是 project 資料夾裡的 git repo，否則是私人的 GitHub repo。任何能讀檔、能執行指令的 AI agent（Claude Code、Codex 或其他）都能用它規劃。seasoningway 負責驗證資料、產生頁面、保存到 git，使不同 agent 產出一致的成果。
+供 AI agent 規劃旅程的引擎。
 
 ## 建立資料 repo
 
@@ -29,7 +27,3 @@
 ## 開發
 
 規則與文件索引見 [AGENTS.md](AGENTS.md)。
-
-## 授權
-
-MIT
