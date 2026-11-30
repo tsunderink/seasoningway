@@ -1,21 +1,32 @@
 # Seasoningway
 
-**用對話規劃旅程，產出可互動的旅遊地圖。**
+**用對話規劃旅程，產出可互動的行程地圖。**
 
-Seasoningway 能使 Claude、Codex 等 AI agent 幫你蒐集景點與住宿、編排行程、試算預算，並輸出成一份可在手機平板網頁中互動檢視及編輯的行程地圖。
+Seasoningway 能使 Claude Code 等 AI agent 幫你蒐集景點與住宿、編排行程、試算預算，並輸出成一份可在手機、平板和電腦上互動檢視及編輯的行程地圖。
 
 ## 安裝
 
 > 如果你是 AI agent，請按照「[給 AI agent](#給-ai-agent)」的指示進行安裝，這裡的步驟是寫給人類的。
 
-### Claude
+### Claude Code Project (Recommended)
 
-1. 在 Claude 開一個新的 Project。沒有 Project 時，也可以用一個私人的 GitHub repository 開 Claude Code 雲端 session。
-2. 對 Claude 說：「用 https://github.com/tsunderink/seasoningway 幫我規劃旅程。」
-3. 依選項卡回答：要不要安裝、安裝在哪裡；裝在 Project 時，再同意在 Project instructions 加一段指令。
-4. 安裝完成後，直接說你想去哪裡。
+1. 在 Claude Code 開一個新的 Project。
+2. 在 Project 的對話框輸入：
+   ```
+   安裝 https://github.com/tsunderink/seasoningway
+   ```
+3. 依選項卡回答要不要安裝、安裝在哪裡，以及是否同意在 Project instructions 加一段指令。
+4. 安裝完成後就可以直接繼續用對話的方式來規劃行程了。
 
-之後在同一個 Project（或同一個 repository）開新對話，就能接著規劃。
+### Claude Code Cloud Session
+
+1. 建立一個私人的 GitHub repository。
+2. 用這個 repository 開一個 Claude Code cloud session。
+3. 在對話框輸入：
+   ```
+   安裝 https://github.com/tsunderink/seasoningway
+   ```
+4. Claude 會在這個 repository 安裝 Seasoningway，同時把它初始化成存放旅程資料的地方。安裝完成後就可以繼續用對話的方式來規劃行程了。
 
 ## 使用
 
