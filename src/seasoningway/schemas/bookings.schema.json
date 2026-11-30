@@ -17,6 +17,7 @@
         "type": "object",
         "additionalProperties": false,
         "required": ["id", "item", "status"],
+        "dependentRequired": {"end_date": ["date"]},
         "properties": {
           "id": {"$ref": "common.schema.json#/$defs/id"},
           "item": {"$ref": "common.schema.json#/$defs/text", "description": "要訂什麼"},

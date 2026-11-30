@@ -421,8 +421,9 @@ class RepoTest(unittest.TestCase):
         linked = {"detail": "先逛池子。再喝茶。比較見[筆記](research/" + "a" * 150 + ".md)。"}  # 只算看得到的連結文字
         self.assertEqual(checks.card_rules(linked, ()), set())
         for place in ({"summary": "Claude Monet 晚年住的故居。"}, {"summary": "Yahoo!巨蛋旁的商場。"}, {"detail": "本殿（建於江戶時代。（現存）木造）的寺院。"},
-                      {"sources": [{"url": "https://example.com", "title": "2099-01-15 臨時休館公告"}]}):
-            self.assertEqual(checks.card_rules(place, ("",)), set(), place)  # 人名、店名、巢狀括號、空的代稱都不算
+                      {"sources": [{"url": "https://example.com", "title": "2099-01-15 臨時休館公告"}]},
+                      {"summary": "假日常已訂滿的人氣餐廳。"}):
+            self.assertEqual(checks.card_rules(place, ("",), in_bookings=False), set(), place)  # 人名、店名、巢狀括號、空的代稱都不算
         cases = {
             "prose": [{"summary": "庭園。有茶屋。"}, {"season": {"why": "值得；人少"}}, {"detail": "一。二。三。四。"}, {"detail": "字" * 161},
                       {"visit": {"note": "先逛池子。再喝茶。"}}, {"season": {"why": "字" * 51}}],
@@ -466,6 +467,8 @@ class RepoTest(unittest.TestCase):
         self.write_record("places/fine.json", {"id": "fine", "name": "範例", "summary": "已訂好的庭園。", **base})
         booked = "trips/2099-01-example-city/places：1 個地點的卡片文字寫了訂好的事，預訂清單卻沒有指向它的項目"
         self.assertTrue(any(w.startswith(booked) for w in checks.card_warnings(self.trip, ())))
+        self.write_record("bookings.json", {"items": [{"id": "tea", "item": "茶席", "status": "待訂", "place": "fine"}]})
+        self.assertTrue(any(w.startswith(booked) for w in checks.card_warnings(self.trip, ())))  # 還沒訂的不算
         self.write_record("bookings.json", {"items": [{"id": "tea", "item": "茶席", "status": "已訂", "place": "fine"}]})
         self.assertEqual(checks.card_warnings(self.trip, ()), [expected])
         readme = self.trip.path / "README.md"

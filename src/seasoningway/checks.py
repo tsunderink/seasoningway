@@ -342,7 +342,7 @@ CARD_ASIDE = re.compile(r"[（(][^（）()]*[）)]|「[^「」]*」")  # 括號�
 # 助理名稱只在它當主詞做規劃的事時才算（「Claude 估計」），人名裡的同一個字（Claude Monet）不算
 CARD_PROCESS = re.compile(r"使用者|(?:" + "|".join(ASSISTANTS) + r")\s*(?:估|評估|推算|抓|查|找|認為|判斷|建議|排)|查詢於|搜尋摘要|二手轉述|沒有找到|[\w-]+\.(?:json|md)\b")
 CARD_LINK = re.compile(r"\[([^\]]*)\]\([^)\s]+\)")  # 卡片上只看得到連結文字：字數和用語都照連結文字算
-CARD_BOOKED = re.compile(r"已訂|已預訂|已預約|訂好|已付")
+CARD_BOOKED = re.compile(r"已訂(?!滿)|已預訂|已預約|訂好|已付(?!清)")  # 「常已訂滿」「門票已付清」說的是地點，不是這趟
 CARD_RULES = {  # 規則 → 提醒的說法；一趟旅程一條規則彙整成一行
     "prose": "的判斷、介紹或停留依據要改寫（各欄只寫規定的句數、不用分號串句、不超過上限）",
     "notes": "的「要注意」超過 {0} 條或有一條超過 {1} 字".format(*CARD_NOTES),
@@ -408,7 +408,7 @@ def card_warnings(trip: Trip, roles: tuple[str, ...]) -> list[str]:
         return []
     planned = plan_place_ids(trip)
     try:
-        linked = {b.get("place") for b in json.loads((trip.path / "bookings.json").read_text(encoding="utf-8"))["items"]}
+        linked = {b.get("place") for b in json.loads((trip.path / "bookings.json").read_text(encoding="utf-8"))["items"] if b.get("status") == "已訂"}  # 和卡片的「你的預訂」同一個條件
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         linked = set()
     ids = sorted((path.stem for path in folder.glob("*.json")), key=lambda i: (planned.index(i) if i in planned else len(planned), i))

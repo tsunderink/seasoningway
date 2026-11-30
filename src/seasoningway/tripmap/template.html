@@ -985,7 +985,7 @@ const dayText = iso => { const d = new Date(iso + "T00:00:00"); return (d.getMon
 function bookedHTML(s) {
   if (!s.booked) return "";
   const one = b => {
-    const when = !b.d ? "" : s.lodging && b.e ? dayText(b.d) + "入住，" + dayText(b.e) + "退房" : dayText(b.d) + (b.e && b.e !== b.d ? "–" + dayText(b.e) : "");
+    const when = !b.d ? "" : s.lodging ? dayText(b.d) + "入住" + (b.e ? "，" + dayText(b.e) + "退房" : "") : dayText(b.d) + (b.e && b.e !== b.d ? "–" + dayText(b.e) : "");
     const rows = [["日期", esc(when)]].concat((b.r || []).map(r => [r[0], esc(r[1])]),
       [["取消", b.c ? esc(dayText(b.c)) + "前免費" : ""], ["平台", !b.p ? "" : b.pu ? '<a href="' + esc(b.pu) + '">' + esc(b.p) + "</a>" : esc(b.p)]]).filter(r => r[1]);
     if (s.booked.length > 1 || !rows.length) rows.unshift(["項目", esc(b.i)]);
