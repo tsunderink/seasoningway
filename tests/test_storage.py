@@ -63,6 +63,8 @@ class ProjectFolderTest(ProjectFolderBase):
     def test_init_shows_the_installer_and_creates_nothing_until_chosen(self):
         output = self.ok(self.cli("init"))  # 沒有 project：只有 GitHub repo 與不安裝
         self.assertIn("用自己的 GitHub repo」（推薦）", output)
+        self.assertIn("不含（推薦）", output)
+        self.assertIn("init --repo <網址>。", output)
         self.assertIn("「不安裝」", output)
         self.assertIn("不要提議改用其他方式規劃", output)  # 不安裝＝不規劃
         self.assertIn("當作重新安裝", output)
@@ -83,6 +85,7 @@ class ProjectFolderTest(ProjectFolderBase):
         self.assertIn("init --project --preview", output)
         self.assertIn("init --repo <網址> --preview", output)
         self.assertIn("顯示同一張卡、不另發新卡", output)
+        self.assertIn("把使用者的選擇轉回這個 thread", output)
         self.assertIn("不含（推薦）", output)
         self.assertNotIn("不加", output)
         self.assertIn("回到第一步", output)
@@ -141,6 +144,11 @@ class ProjectFolderTest(ProjectFolderBase):
         self.assertEqual(self.git("rev-parse", "main", cwd=dest).stdout,
                          self.git("--git-dir", str(remote), "rev-parse", "main").stdout)
         self.assertFalse((self.folder / "seasoningway").exists())
+        output = self.ok(self.cli("init", "--repo", str(remote)))  # 同一個容器裡換回這個 repo：沿用 clone
+        self.assertIn("已有旅程資料", output)
+        self.assertTrue((dest / "seasoningway.toml").is_file())
+        relative = os.path.relpath(remote, self.root)  # 相對路徑照目前目錄解讀，不是 clone 裡
+        self.assertIn(f"init --repo {remote.as_posix()}", self.ok(self.cli("init", "--repo", relative, "--preview")))
 
     def test_init_repo_that_cannot_be_read_goes_back_to_the_installer(self):
         dest, result = self.repo_init(self.root.parent / "missing.git")
@@ -169,6 +177,21 @@ class ProjectFolderTest(ProjectFolderBase):
         self.assertEqual(result.returncode, 1)
         self.assertIn("預設分支", result.stderr)
         self.assertEqual(sorted(p.name for p in dest.iterdir()), [".venv"])
+
+    def test_init_repo_reports_a_failed_branch_listing(self):
+        remote = self.root.parent / "unborn.git"
+        self.ok(self.git("init", "--bare", "--initial-branch=main", str(remote)))  # HEAD 指向還沒有的 main：沒有 symref
+        real = adapters.run_git
+
+        def run_git(root, *args, **kwargs):
+            if args[:2] == ("ls-remote", "--heads"):
+                return subprocess.CompletedProcess(args, 128, "", "fatal: 連線中斷")
+            return real(root, *args, **kwargs)
+        fake_engine(self.home / "unborn")
+        with mock.patch.object(adapters, "run_git", side_effect=run_git), self.assertRaises(adapters.Problem) as caught:
+            adapters.init_repo(str(remote), date.today())
+        self.assertIn("的分支（fatal: 連線中斷）", str(caught.exception))
+        self.assertEqual([p.name for p in (self.home / "unborn").iterdir()], [".venv"])
 
     def test_init_in_a_project_with_an_origin_repo_asks_which_and_here_stays_local(self):
         self.folder.mkdir()
@@ -213,6 +236,8 @@ class ProjectFolderTest(ProjectFolderBase):
         self.assertNotIn("mode", cfg["git"])
 
     def test_init_project_creates_shared_repo_clone_and_first_save(self):
+        umask = os.umask(0o022)  # 固定 umask：環境是 077 時也驗得出 data.git 誤建成 0700
+        self.addCleanup(os.umask, umask)
         output = self.create_project()
         self.assertIn("第 2、3 步", output)
         self.assertIn("安裝完成", output)
@@ -220,9 +245,7 @@ class ProjectFolderTest(ProjectFolderBase):
         self.assertIn(f"python3 {self.folder.as_posix()}/seasoningway/sw.py status", output)
         self.assertEqual(self.remote("symbolic-ref", "HEAD").strip(), "refs/heads/main")
         self.assertEqual(self.remote("config", "core.logAllRefUpdates").strip(), "true")
-        umask = os.umask(0)
-        os.umask(umask)
-        self.assertEqual((self.folder / "seasoningway" / "data.git").stat().st_mode & 0o777, 0o777 & ~umask)
+        self.assertEqual((self.folder / "seasoningway" / "data.git").stat().st_mode & 0o777, 0o755)
         self.assertEqual(self.remote("config", "gc.auto").strip(), "0")
         self.assertEqual(self.ok(self.git("remote", "get-url", "origin", cwd=self.clone)).strip(),
                          self.bare.as_posix())
@@ -247,6 +270,7 @@ class ProjectFolderTest(ProjectFolderBase):
         self.assertIn(f"已有旅程資料（{self.bare}）", output)
         self.assertIn("這份是舊資料、不要用", self.cli("init").stderr)  # 換到 repo 後不回舊資料
         output = self.ok(self.cli("init", "--project", "--preview"))  # 換回 project 資料夾：沿用舊資料
+        self.assertIn("剛裝好就直接用", output)
         self.assertIn("沿用那份資料", output)
         self.assertIn(f"確認有了才執行 python3 {self.folder.as_posix()}/seasoningway/sw.py status，安裝完成", output)
 
@@ -463,6 +487,33 @@ class FolderLauncherTest(ProjectFolderBase):
                          "origin/main")
         self.assertEqual(forwarded, [([sys.executable, str(self.clone / LAUNCHER), "status"], self.clone)])
 
+    def test_clone_with_only_the_engine_venv_is_filled_in(self):
+        self.create_project()
+        for path in sorted(self.clone.rglob("*"), reverse=True):
+            if ".venv" not in path.relative_to(self.clone).parts:
+                path.rmdir() if path.is_dir() and not path.is_symlink() else path.unlink()
+        self.assertEqual([p.name for p in self.clone.iterdir()], [".venv"])
+        sw = load_launcher(self.folder / "seasoningway/sw.py")
+        real = subprocess.run
+        with mock.patch.object(sw.subprocess, "run",
+                               side_effect=lambda args, **kw: subprocess.CompletedProcess(args, 0) if args[0] == sys.executable
+                               else real(args, **kw)):
+            self.assertEqual(sw.main(["status"]), 0)
+        self.assertTrue((self.clone / "seasoningway.toml").is_file())
+        self.assertEqual(self.ok(self.git("branch", "--show-current", cwd=self.clone)).strip(), "main")
+
+    def test_empty_clone_reports_a_failed_checkout(self):
+        self.create_project()
+        for path in sorted(self.clone.rglob("*"), reverse=True):
+            path.rmdir() if path.is_dir() and not path.is_symlink() else path.unlink()
+        self.ok(self.git("init", "--quiet", "--initial-branch=main", cwd=self.clone))
+        self.ok(self.git("remote", "add", "origin", self.bare.as_posix(), cwd=self.clone))
+        (self.clone / "AGENTS.md").write_text("擋住 checkout\n", encoding="utf-8")  # 未追蹤的檔案會被覆寫：checkout 失敗
+        result = self.folder_sw("status")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("切到 main 失敗", result.stderr)
+        self.assertNotIn("還沒有第一次保存", result.stderr)
+
     def test_empty_clone_reports_a_failed_catch_up(self):
         self.create_project()
         for path in sorted(self.clone.rglob("*"), reverse=True):
@@ -479,17 +530,71 @@ class FolderLauncherTest(ProjectFolderBase):
 
 class CleanupTest(ProjectFolderBase):
     def test_undo_project_reports_a_data_git_it_cannot_delete(self):
-        self.bare.mkdir(parents=True)
-        (self.bare / "HEAD").write_text("ref: refs/heads/main\n", encoding="utf-8")  # 沒建完：沒有任何分支
+        self.bare.parent.mkdir(parents=True)
+        self.ok(self.git("init", "--quiet", "--bare", str(self.bare)))  # 沒建完：沒有任何分支
+        self.ok(self.git(f"--git-dir={self.bare}", "config", adapters.CREATOR_KEY, "mine"))
         stderr = io.StringIO()
         with mock.patch.object(adapters.shutil, "rmtree"), contextlib.redirect_stderr(stderr):
-            adapters.undo_project(self.bare, self.clone)
+            adapters.undo_project(self.bare, self.clone, "mine")
         self.assertIn(f"刪不掉沒建完的 {self.bare}", stderr.getvalue())
         stderr = io.StringIO()
         with contextlib.redirect_stderr(stderr):
-            adapters.undo_project(self.bare, self.clone)
+            adapters.undo_project(self.bare, self.clone, "mine")
         self.assertEqual(stderr.getvalue(), "")
         self.assertFalse(self.bare.exists())
+
+    def test_undo_project_keeps_what_another_conversation_or_an_earlier_init_made(self):
+        self.bare.parent.mkdir(parents=True)
+        self.ok(self.git("init", "--quiet", "--bare", str(self.bare)))
+        self.ok(self.git(f"--git-dir={self.bare}", "config", adapters.CREATOR_KEY, "theirs"))
+        launcher = self.bare.parent / LAUNCHER
+        launcher.write_text("# 之前寫的\n", encoding="utf-8")
+        adapters.undo_project(self.bare, self.clone, "mine")  # 另一個對話剛建、還沒推送的 data.git
+        self.assertTrue(self.bare.is_dir())
+        self.ok(self.git(f"--git-dir={self.bare}", "config", adapters.CREATOR_KEY, "mine"))
+        adapters.undo_project(self.bare, self.clone, "mine", launcher_existed=True)
+        self.assertFalse(self.bare.exists())
+        self.assertTrue(launcher.is_file())  # 不是這次寫的 sw.py 不刪
+
+    def test_create_shared_repo_explains_other_write_errors(self):
+        self.bare.parent.mkdir(parents=True)
+        with mock.patch.object(adapters.Path, "rename", side_effect=PermissionError(13, "Permission denied")), \
+                self.assertRaises(adapters.Problem) as caught:
+            adapters.create_shared_repo(self.bare, "mine")
+        self.assertIn("確認 project 資料夾可以寫入", str(caught.exception))
+        self.assertEqual([p.name for p in self.bare.parent.iterdir()], [])  # 暫存的 bare repo 已刪
+
+    def test_project_url_accepts_file_urls_and_relative_paths(self):
+        self.assertTrue(storage.is_project_url(self.bare.as_uri()))
+        relative = os.path.relpath(self.bare, self.root)
+        self.assertTrue(storage.is_project_url(relative, self.root))
+        self.assertFalse(storage.is_project_url("https://example.com/seasoningway/data.git"))
+
+    def test_repo_urls_are_checked_before_cloning(self):
+        bad = {"ext::sh -c touch% x": "不是 repo 網址", "foo://host/a.git": "不是 repo 網址",
+               "ssh://tok@host/a.git": "token", "tok@host:a/b.git": "token", "https://tok@github.com/a/b.git": "token",
+               "https://github.com/me/issues": None, "https://github.com/me/trips/pull/3": "網頁網址",
+               "https://gitlab.com/me/trips/-/tree/main": "網頁網址", "https://github.com/me/trips/commits": "網頁網址"}
+        for url, message in bad.items():
+            with self.subTest(url=url):
+                if message is None:
+                    self.assertEqual(adapters.repo_destination(url).name, "issues")
+                    continue
+                with self.assertRaises(adapters.Problem) as caught:
+                    adapters.repo_destination(url)
+                self.assertIn(message, str(caught.exception))
+        for url in ("git@github.com:me/trips.git", "ssh://git@github.com/me/trips.git", "https://gitlab.com/g/sub/trips.git",
+                    "../trips.git", "/srv/trips.git"):
+            self.assertEqual(adapters.repo_destination(url).name, "trips", url)
+        self.assertEqual(adapters.repo_destination("https://github.com/me/Seasoningway-Data.git").name,
+                         "Seasoningway-Data-repo")  # 不分大小寫的檔案系統上也不撞到 project 的 clone
+
+    def test_default_branch_from_the_head_commit_when_there_is_no_symref(self):
+        a, b = "a" * 40, "b" * 40
+        self.assertEqual(adapters.head_branch(f"{a}\tHEAD\n", f"{b}\trefs/heads/x\n{a}\trefs/heads/trunk\n"), "trunk")
+        self.assertEqual(adapters.head_branch(f"{a}\tHEAD\n", f"{a}\trefs/heads/x\n{a}\trefs/heads/main\n"), "main")
+        self.assertIsNone(adapters.head_branch(f"{a}\tHEAD\n", f"{a}\trefs/heads/x\n{a}\trefs/heads/y\n"))
+        self.assertIsNone(adapters.head_branch("", f"{a}\trefs/heads/x\n"))
 
     def test_init_in_a_project_with_root_does_not_claim_a_git_repo(self):
         self.folder.mkdir()

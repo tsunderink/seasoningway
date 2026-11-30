@@ -89,21 +89,30 @@ def auto_fine_zooms(wide, fine, wide_zooms, lo=8, hi=10):
     >>> auto_fine_zooms((6, 0, 5, 0, 5), (8, 0, 12, 0, 12), range(4, 8))
     [8, 9]
     """
-    while hi > lo and atlas_files(wide, wide_zooms) + atlas_files(fine, range(lo, hi + 1)) > FILE_BUDGET:
+    count = lambda: atlas_files(wide, wide_zooms) + atlas_files(fine, range(lo, hi + 1))
+    while hi > lo and count() > FILE_BUDGET:
         hi -= 1
+    if count() > FILE_BUDGET:
+        print(f"提醒：細緻縮放降到 z{lo}–z{hi} 仍可能有 {count()} 張大圖，超過 {FILE_BUDGET} 張的預算；"
+              "發布時檔案可能太多，可以在地圖設定的 basemap 寫小一點的 wide、fine 範圍", file=sys.stderr)
     return [lo, hi]
 
 
 def latest_build(today=None):
-    """Protomaps 每日建置只留最近幾天：從今天往回找第一個還在的日期。"""
+    """Protomaps 每日建置只留最近幾天：從今天往回找第一個還在的日期。連續兩次連不上就當成沒有網路，不再往回找。"""
     import requests
     day = today or datetime.datetime.now(datetime.timezone.utc).date()
+    failed = 0
     for back in range(15):
         build = (day - datetime.timedelta(days=back)).strftime("%Y%m%d")
         try:
-            r = requests.get(f"https://build.protomaps.com/{build}.pmtiles", headers={"Range": "bytes=0-15"}, timeout=60)
-        except requests.RequestException:
+            r = requests.get(f"https://build.protomaps.com/{build}.pmtiles", headers={"Range": "bytes=0-15"}, timeout=20)
+        except requests.RequestException as error:
+            failed += 1
+            if failed >= 2:
+                raise Problem(f"連不上 build.protomaps.com（{error}）：確認網路後再執行一次，或用 --date 指定建置日期") from None
             continue
+        failed = 0
         if r.status_code == 206: return build
     raise Problem("找不到最近 15 天的 Protomaps 建置，請用 --date 指定日期（https://maps.protomaps.com/builds/）")
 
@@ -134,7 +143,6 @@ def rail_from_tiles(url, out):
     import mapbox_vector_tile, requests
     from concurrent.futures import ThreadPoolExecutor
     from shapely.geometry import LineString, mapping
-    from shapely.ops import linemerge, unary_union
     x0, x1, y0, y1 = tile_range(FINE, RAIL_Z)
     todo = [(x, y) for x in range(x0, x1 + 1) for y in range(y0, y1 + 1)]
     lines = []
@@ -144,24 +152,34 @@ def rail_from_tiles(url, out):
 
     def get(xy):
         r = requests.get(f"{url}/vt/{RAIL_Z}/{xy[0]}/{xy[1]}.mvt", timeout=300)
-        if r.status_code != 200 or not r.content: return []
+        if r.status_code == 204 or (r.status_code == 200 and not r.content): return []  # 這張圖磚沒有資料
+        if r.status_code != 200: return None
         layer = mapbox_vector_tile.decode(r.content, default_options={"y_coord_down": True}).get("roads", {})
         return rail_lines(layer, xy[0], xy[1], RAIL_Z)
+    failed = 0
     with ThreadPoolExecutor(8) as pool:
-        for found in pool.map(get, todo): lines += found
+        for found in pool.map(get, todo):
+            if found is None: failed += 1
+            else: lines += found
+    if failed:  # 不畫缺段的鐵路：塊圖資料夾依鐵路命名（chunk_dir），缺的段不同也會換資料夾整個重畫
+        raise Problem(f"鐵路的圖磚有 {failed} 張讀不到：確認網路後再執行一次（畫好的部分會沿用）")
     feats = []
     if lines:
-        joined = unary_union([LineString(l) for l in lines if len(l) > 1])
-        merged = (linemerge(joined) if joined.geom_type == "MultiLineString" else joined).simplify(0.0003)  # 只有一段時 linemerge 不收
-        feats.append({"type": "Feature", "properties": {"kind": "jr"}, "geometry": mapping(merged)})
+        feats.append({"type": "Feature", "properties": {"kind": "jr"}, "geometry": mapping(merge_lines([LineString(l) for l in lines if len(l) > 1]))})
     Path(out).write_text(json.dumps({"type": "FeatureCollection", "features": feats}, separators=(",", ":")), encoding="utf-8", newline="\n")
     print(f"鐵路：{len(lines)} 段（OpenStreetMap，z{RAIL_Z} 圖磚 {len(todo)} 張）")
+
+
+def merge_lines(geoms):
+    """多段線合併後簡化。只有一段時 unary_union 回傳 LineString，linemerge 不收，直接用。"""
+    from shapely.ops import linemerge, unary_union
+    joined = unary_union(geoms)
+    return (linemerge(joined) if joined.geom_type == "MultiLineString" else joined).simplify(0.0003)
 
 
 def rail(src, out):
     """國土數值情報 N02：新幹線、JR 在來線、其他普通鐵道，合併簡化成三條多段線。"""
     from shapely.geometry import shape, mapping, box
-    from shapely.ops import linemerge, unary_union
     bz, x0, x1, y0, y1 = WIDE
     lat = lambda y: math.degrees(math.atan(math.sinh(math.pi * (1 - 2 * y / 2 ** bz))))
     area = box(x0 / 2 ** bz * 360 - 180, lat(y1 + 1), (x1 + 1) / 2 ** bz * 360 - 180, lat(y0))
@@ -173,26 +191,38 @@ def rail(src, out):
         else: k = "jr" if p["N02_002"] == "2" else "other"
         g = shape(f["geometry"])
         if g.intersects(area): groups[k].append(g)
-    feats = [{"type": "Feature", "properties": {"kind": k}, "geometry": mapping(linemerge(unary_union(gs)).simplify(0.0003))} for k, gs in groups.items()]
+    feats = [{"type": "Feature", "properties": {"kind": k}, "geometry": mapping(merge_lines(gs))} for k, gs in groups.items() if gs]
     json.dump({"type": "FeatureCollection", "features": feats}, open(out, "w", newline="\n"), separators=(",", ":"))
 
 
-def place_name(p, langs=()):
-    """地名要顯示的文字；不畫的（沒有名稱、東京 23 區）回傳 None。排除看當地寫法（name），langs 只決定顯示哪個語言。
+TOKYO_WARDS = (139.56, 35.52, 139.92, 35.82)  # 東京 23 區的範圍（西、南、東、北）：這裡以「区」結尾的地名太擠，不畫
+
+
+def place_name(p, langs=(), at=None):
+    """地名要顯示的文字；不畫的（沒有名稱、東京 23 區）回傳 None。
+    名稱照 langs 的順序取 name:<語言>，都沒有就用當地寫法（name）；沒有 name 的地點只在 langs 有對應語言時畫。
+    東京 23 區：當地寫法或日文名稱以「区」結尾、位置（at＝(經度, 緯度)）在 TOKYO_WARDS 裡；沒給位置時只看名稱。
+    東京都顯示成東京：看當地寫法，各語言結尾的「都」都去掉。
 
     >>> place_name({"name": "Lyon", "name:zh-Hant": "里昂"}), place_name({"name": "Lyon", "name:zh-Hant": "里昂"}, ["ja", "zh-Hant"])
     ('Lyon', '里昂')
     >>> place_name({"name": "新宿区", "name:en": "Shinjuku"}, ["en"]), place_name({}), place_name({"name": "Annecy"}, ["zh-Hant"])
     (None, None, 'Annecy')
+    >>> place_name({"name:ja": "新宿区", "name:en": "Shinjuku"}, ["en"]), place_name({"name": "浦东新区"}, at=(121.5, 31.2))
+    (None, '浦东新区')
     >>> place_name({"name": "東京都"}), place_name({"name": "東京都", "name:ja": "東京都", "name:en": "Tokyo"}, ["ja"])
     ('東京', '東京')
+    >>> place_name({"name": "東京都", "name:zh-Hans": "东京都", "name:en": "Tokyo"}, ["zh-Hans"]), place_name({"name": "東京都", "name:en": "Tokyo"}, ["en"])
+    ('东京', 'Tokyo')
     >>> place_name({"name:en": "Foo"}, ["en"]), place_name({"name:en": "Foo"})
     ('Foo', None)
     """
     local = p.get("name") or ""
-    if local.endswith("区"): return None
+    in_wards = at is None or (TOKYO_WARDS[0] <= at[0] <= TOKYO_WARDS[2] and TOKYO_WARDS[1] <= at[1] <= TOKYO_WARDS[3])
+    if in_wards and any((p.get(k) or "").endswith("区") for k in ("name", "name:ja")): return None
     name = next((p[k] for k in (f"name:{l}" for l in langs) if p.get(k)), local)
-    return "東京" if name == "東京都" else name or None
+    if local == "東京都" and name.endswith("都"): name = name[:-1]
+    return name or None
 
 
 def fine_zoom_range(basemap, wide, fine, wide_zooms):
@@ -215,10 +245,22 @@ def chunk_dir(work, rail_data: bytes):
     return work / ("chunks-" + hashlib.sha1(rail_data).hexdigest()[:12])
 
 
+def same_place(out, name, lon, lat):
+    """沒有 wikidata 的地點用名稱與位置當鍵：同名、相距 0.2 度內的是同一個（不同縮放的圖磚裡位置略有差異），
+    再遠的是同名的另一個地方。
+
+    >>> out = {("府中", 139.48, 35.67): {"n": "府中", "lon": 139.48, "lat": 35.67}}
+    >>> same_place(out, "府中", 139.5, 35.68), same_place(out, "府中", 133.24, 34.57)
+    (('府中', 139.48, 35.67), ('府中', 133.24, 34.57))
+    """
+    return next((k for k, r in out.items() if r["n"] == name and abs(r["lon"] - lon) <= 0.2 and abs(r["lat"] - lat) <= 0.2),
+                (name, round(lon, 2), round(lat, 2)))
+
+
 def places(url, langs=()):
     """從 OSM 資料取地名（市、町），給地圖頁畫：細緻範圍用 z9 圖磚裡的全部市町，外圍用 z6 的首府和大城市。
-    分級 t：1＝首都和一級行政區首府（日本是縣廳所在地和東京）、2＝人口 10 萬以上的市、3＝其他的市、4＝町；不要村和名稱以「区」結尾的（東京 23 區，太擠）。
-    名稱照 langs 的順序取 name:<語言>，都沒有就用當地寫法（name）。有 map/regions.json 時只要界線範圍內的。"""
+    分級 t：1＝首都和一級行政區首府（日本是縣廳所在地和東京）、2＝人口 10 萬以上的市、3＝其他的市、4＝町；不要村和東京 23 區（太擠）。
+    名稱照 place_name。有 map/regions.json 時只要界線範圍內的。"""
     import mapbox_vector_tile, requests
     from shapely.geometry import shape, Point
     from shapely.ops import unary_union
@@ -236,16 +278,16 @@ def places(url, langs=()):
                 for ft in L.get("features", []):
                     p = ft["properties"]
                     if p.get("kind") != "locality" or p.get("kind_detail") not in ("city", "town"): continue
-                    name = place_name(p, langs)
+                    gx, gy = ft["geometry"]["coordinates"]
+                    lon = (x + gx / ext) / 2 ** z * 360 - 180
+                    lat = math.degrees(math.atan(math.sinh(math.pi * (1 - 2 * (y + gy / ext) / 2 ** z))))
+                    name = place_name(p, langs, (lon, lat))
                     if not name: continue
                     cap, pop = p.get("capital") in ("yes", "4"), p.get("population") or 0
                     t = 1 if cap else 4 if p["kind_detail"] == "town" else 2 if pop >= 100000 else 3
                     if z == 6 and t > 2: continue
-                    gx, gy = ft["geometry"]["coordinates"]
-                    lon = (x + gx / ext) / 2 ** z * 360 - 180
-                    lat = math.degrees(math.atan(math.sinh(math.pi * (1 - 2 * (y + gy / ext) / 2 ** z))))
                     if inside is not None and not inside.contains(Point(lon, lat)): continue  # 只要 regions.json 範圍內的
-                    key = p.get("wikidata") or name
+                    key = p.get("wikidata") or same_place(out, name, lon, lat)
                     if key in out and out[key]["z"] >= z: continue
                     out[key] = {"n": name, "lat": round(lat, 4), "lon": round(lon, 4), "t": t, "p": pop, "z": z}
     rows = sorted(out.values(), key=lambda r: (r["t"], -r["p"]))
@@ -427,6 +469,9 @@ def main(argv, *, output: Path | None = None):
     meta = {"source": f"Protomaps {build}", "date": f"{build[:4]}-{build[4:6]}-{build[6:]}", "fine_min": min(ZOOMS["fine"]),
             "atlas": A, "ranges": ranges, "have": {z: sorted(v) for z, v in have.items()}}
     (BASE_DIR / "tiles.json").write_text(json.dumps(meta, separators=(",", ":")), encoding="utf-8", newline="\n")
+    for old in work.iterdir():  # 鐵路變了之前的塊圖（和舊版的 chunks/）用不到了
+        if old.is_dir() and old != chunks and (old.name == "chunks" or old.name.startswith("chunks-")):
+            shutil.rmtree(old, ignore_errors=True)
     n = sum(len(v) for v in have.values())
     print(f"{n} 張大圖 × {len(THEMES)} 種配色，共 {total / 1e6:.1f} MB")
     return 0

@@ -425,7 +425,8 @@ class RepoTest(unittest.TestCase):
         self.assertEqual(checks.card_rules({"summary": "字" * 58 + "[官網](https://example.com/a_(b))"}, ()), set())  # 網址裡成對的括號不算進字數
         for place in ({"summary": "Claude Monet 晚年住的故居。"}, {"summary": "Yahoo!巨蛋旁的商場。"}, {"detail": "本殿（建於江戶時代。（現存）木造）的寺院。"},
                       {"sources": [{"url": "https://example.com", "title": "2099-01-15 臨時休館公告"}]},
-                      {"summary": "假日常已訂滿的人氣餐廳。"}, {"detail": "旺季要提早訂好位。週末常已預約滿。"}):
+                      {"summary": "假日常已訂滿的人氣餐廳。"}, {"detail": "旺季要提早訂好位。週末常已預約滿。"},
+                      {"summary": "週末很難訂到了。"}, {"summary": "確定訂好了再出發。"}, {"summary": "見[官網](<https://x.test/a b.md> \"t\")。"}):
             self.assertEqual(checks.card_rules(place, ("",), in_bookings=False), set(), place)  # 人名、店名、巢狀括號、空的代稱都不算
         cases = {
             "prose": [{"summary": "庭園。有茶屋。"}, {"season": {"why": "值得；人少"}}, {"detail": "一。二。三。四。"}, {"detail": "字" * 161},
@@ -827,7 +828,7 @@ class RepoTest(unittest.TestCase):
         self.assertIn("research/%00.md 指向不存在的檔案", problems[2])  # 以前 resolve() 會中斷檢查
         self.assertIn("不是可用的路徑", problems[3])
         self.assertIn("README.md：提到的 research/missing.md 不存在", joined)
-        self.assertIn("README.md：提到的 research/missing2.md 不存在", joined)
+        self.assertNotIn("research/missing2.md 不存在", joined)  # 行內程式碼裡的提及不提醒
         self.assertNotIn("research/code.md", joined)
         self.assertNotIn("gone.md 不存在", joined)  # 加了連結的由連結檢查報
         self.assertNotIn("gone3.md 不存在", joined)  # 連結文字就是路徑的也是
@@ -842,6 +843,26 @@ class RepoTest(unittest.TestCase):
             self.assertEqual(checks.prose(text).count("\n"), text.count("\n"))
         self.assertEqual(view_links('[A](a.md "t")、[B](<my note.md>)、[C](https://x/a_(b))', "s"),
                          '[A](../../trips/s/a.md "t")、[B](<../../trips/s/my note.md>)、[C](https://x/a_(b))')
+
+    def test_markdown_edge_cases_in_link_and_mention_checks(self):
+        for text, targets in (
+                ("- `沒關\n- [壞](a.md)\n", ["a.md"]),  # 沒關的反引號不跨清單項
+                ("`<!--` [壞](b.md) `-->`\n", ["b.md"]),  # 行內程式碼裡的 <!-- 不是註解
+                ("段落 `沒關\n## 標題 [壞](c.md)\n", ["c.md"])):
+            self.assertEqual(checks.link_targets(checks.prose(text)), targets, text)
+        self.assertEqual(checks.unclosed_fence("a\n```md\n[x](x.md)\n"), 2)
+        self.assertEqual(checks.unclosed_fence("a\n```"), 2)
+        self.assertIsNone(checks.unclosed_fence("```\nx\n```\n~~~\ny\n~~~~\n"))
+        note = self.trip.path / "research" / "b.md"
+        note.write_text("- 見 [research/gone4.md](gone4.md)\n", encoding="utf-8")
+        readme = self.trip.path / "README.md"
+        readme.write_text(readme.read_text(encoding="utf-8").replace("## 下一步\n", (
+            "## 下一步\n\n- Claude 寫 research/todo.md\n<!-- research/c1.md -->\n```\nresearch/c2.md\n```\n"
+            "- Claude 見 [b](research/b.md)\n```\n")), encoding="utf-8")
+        warnings = "\n".join(checks.run_check(self.root, TODAY)[1])
+        for name in ("todo.md", "c1.md", "c2.md", "gone4.md 不存在"):
+            self.assertNotIn(name, warnings)
+        self.assertRegex(warnings, r"README\.md:\d+：``` 或 ~~~ 沒有關上")
 
     def test_multiline_comments_are_not_section_content(self):
         readme = self.trip.path / "README.md"

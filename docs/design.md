@@ -10,7 +10,7 @@
 2. **跨 agent 只依賴通用能力：檔案、JSON Schema、shell 指令、git。** 工具專屬功能（hook、skill、subagent）只用於加速，不作為唯一關卡。
 3. **與呈現無關的流程由程式處理。** agent 只需遵守：用 `render` 檢視結果，用 `save` 保存。
 
-使用情境：使用者不操作終端機。優先用 Claude Code project：開一個 project，貼上本 repo 網址請 agent 規劃旅程。`init` 像安裝程式：先以選項卡請使用者選擇安裝位置，選之前不建立任何東西；安裝只有「完成」與「沒安裝」兩種結果（使用者決定）：選了位置後，使用者在「加入並安裝」選項卡同意，由主對話把 project 指示加進 project 設定，以修改工具回傳的新設定確認（沒有回傳才另外讀取），確認後才建立資料；指示原文和選項卡放在同一則訊息，不另外用文字發問；寫入被擋時給使用者一則可直接複製、自己傳到主對話的訊息；取消就什麼都不建立，也不提議改用其他方式規劃。project 指示只寫資料讀寫：含「主對話該怎麼轉達」的規則時，主對話代加會被平台擋下，這類偏好改在安裝完成後另給一則可選的複製訊息。換安裝位置視為重新安裝，舊資料不搬移也不刪除，由 agent 告知位置；之後在同一 project 開新對話接續。沒有 project 時，用使用者自己的私人 GitHub repo（`init --repo`，或以該 repo 開雲端 agent session），之後從同一 repo 開新 session 接續。每個 session 都是新容器，因此資料 repo 只依賴 `AGENTS.md`、`sw.py` 與 git hooks 運作：不預先安裝引擎，不設定雲端環境的設定腳本，不啟用工具的進階開關。
+使用情境：使用者不操作終端機。優先用 Claude Code project：開一個 project，貼上本 repo 網址請 agent 規劃旅程。`init` 像安裝程式：先以選項卡請使用者選擇安裝位置，選之前不建立任何東西；安裝只有「完成」與「沒安裝」兩種結果（使用者決定），project 指示加進 project 設定並確認後才建立資料，取消就什麼都不建立。各步驟由 `init` 與 `init --preview` 的輸出交代 agent。project 指示只寫資料讀寫：含「主對話該怎麼轉達」的規則時，主對話代加會被平台擋下，這類偏好改在安裝完成後另給一則可選的複製訊息。換安裝位置視為重新安裝，舊資料不搬移也不刪除，由 agent 告知位置；之後在同一 project 開新對話接續。沒有 project 時，用使用者自己的私人 GitHub repo（`init --repo`，或以該 repo 開雲端 agent session），之後從同一 repo 開新 session 接續。每個 session 都是新容器，因此資料 repo 只依賴 `AGENTS.md`、`sw.py` 與 git hooks 運作：不預先安裝引擎，不設定雲端環境的設定腳本，不啟用工具的進階開關。
 
 ## 2. 兩個 repo
 
@@ -44,7 +44,7 @@ AGENTS.md 等轉接檔     由 init、upgrade 產生（adapters.md）
 | 沒有 project 資料夾，目前目錄是有 `origin` 的 Git repo | 照舊在目前目錄建立（repo 模式） |
 | 都沒有 | 不建立，印出安裝選項卡的步驟，只有「用自己的 GitHub repo」（推薦）與「不安裝」；`--here` 才在目前目錄建立只存在本機的資料 |
 
-`--project` 的 `data.git` 先建在暫存名稱再改名，兩個對話同時建立時晚的一方停下。`--repo <網址>` 把 repo clone 到 `~/<repo 名稱>/`（只接受空目錄，可以有 `.venv/`），預設分支是 `main` 或 repo 是空的時 `git.mode = "main"`，否則 `branch`；保存並推送第一個 commit。讀不到 repo 或建立失敗時清掉 clone 的內容，請 agent 回到安裝選項卡；網址含帳號或 token 時拒絕。repo 已有 `seasoningway.toml` 時不重建。在 project 裡時，`--repo <網址> --preview` 先檢查讀得到 repo，再印出 repo 版的 project 指示（`templates/project-instructions-repo.md`）；project 資料夾已有 `data.git` 時先說明舊資料留在那裡。`--preview` 先做建立前的檢查（`--project` 與建立時相同；`--repo` 檢查網址、clone 位置、Git 作者並確認讀得到 repo，預設分支到建立時才檢查），減少確認加入後建立失敗；`--repo --preview` 只在 project 裡可用。在 project 裡 `init --repo` 建立後也印出 project 指示，供還沒加入時補上。
+`--project` 的 `data.git` 先建在暫存名稱再改名，兩個對話同時建立時晚的一方停下。`--repo <網址>` 只接受 https、http、ssh、file 網址、scp 寫法與本機路徑（相對路徑照目前目錄解讀），帳號欄只接受 ssh 的 `git`；把 repo clone 到 `~/<repo 名稱>/`（和 project 的 clone 同名時加 `-repo`；只接受空目錄，可以有 `.venv/`；已是同一個網址的資料 repo 時沿用），預設分支（遠端沒回傳時以 HEAD 的 commit 對照分支推出）是 `main` 或 repo 是空的時 `git.mode = "main"`，否則 `branch`；保存並推送第一個 commit。讀不到 repo 或建立失敗時清掉 clone 的內容，請 agent 回到安裝選項卡；網址含帳號或 token 時拒絕。repo 已有 `seasoningway.toml` 時不重建。在 project 裡時，`--repo <網址> --preview` 先檢查讀得到 repo，再印出 repo 版的 project 指示（`templates/project-instructions-repo.md`）；project 資料夾已有 `data.git` 時先說明舊資料留在那裡。`--preview` 先做建立前的檢查（`--project` 與建立時相同；`--repo` 檢查網址、clone 位置、Git 作者並確認讀得到 repo，預設分支到建立時才檢查），減少確認加入後建立失敗；`--repo --preview` 只在 project 裡可用。在 project 裡 `init --repo` 建立後也印出 project 指示，供還沒加入時補上。
 
 目前目錄已有 `seasoningway.toml` 時不判斷環境，照舊重寫轉接檔。
 
@@ -53,7 +53,7 @@ project 模式：
 - project 資料夾是 Claude Code project 每個對話的容器都掛載的同一份目錄（rclone FUSE，後寫者勝、寫入有數秒延遲、沒有 symlink 與執行權限）。`seasoningway/data.git` 是 bare repo，當作 `origin`；`seasoningway/sw.py` 是啟動器的複本，`init` 與 `upgrade` 更新它。
 - 工作用的 clone 在容器的 `~/seasoningway-data/`，`git.mode = "main"`。工作區留在容器的磁碟：git 在 FUSE 上直接當工作區會受延遲與後寫者勝影響。
 - 資料夾的擁有者與容器使用者不同，Git 要求 `data.git` 列在全域 `safe.directory`（`-c` 無效）。`sw.py`、`save`、`status` 用到它之前，只把這一個路徑加進去；`init --project` 建立 `data.git` 用的暫存路徑暫時加入，建好或失敗後移除。
-- 在 project 裡的 `init` 建 bare repo 時設 `core.logAllRefUpdates = true`（分支移動留紀錄，可救回）與 `gc.auto = 0`（避免兩個對話同時改寫 `packed-refs`），接著保存並推送第一個 commit，印出 project 指示（`templates/project-instructions.md`）。clone 的位置只接受空目錄（可以有 `.venv/`）；第一次推送前失敗時刪除 `data.git`、資料夾的 `sw.py` 與 clone 的內容，可以直接重新執行。
+- 在 project 裡的 `init` 建 bare repo 時設 `core.logAllRefUpdates = true`（分支移動留紀錄，可救回）與 `gc.auto = 0`（避免兩個對話同時改寫 `packed-refs`），接著保存並推送第一個 commit，印出 project 指示（`templates/project-instructions.md`）。clone 的位置只接受空目錄（可以有 `.venv/`）；第一次推送前失敗時刪除這次建的 `data.git`（以寫進它設定的代碼辨認，另一個對話同時建的不動）、這次才寫入的資料夾 `sw.py` 與 clone 的內容，可以直接重新執行。
 - 兩個對話同時 push 時，資料夾後寫者勝，`main` 可能指向對方的 commit 而少了自己的；物件以雜湊命名，不會損壞。因此每個 clone 第一次 push 時取隨機名稱，記在本機設定 `seasoningway.session`，之後每次 push 以 `--atomic` 同時更新 `main` 與只有自己會寫的 `sessions/<名稱>`，兩者一起成功或一起失敗。`save` 與 `status` 抓取遠端後，把還沒進 `main` 的 `sessions/*` 逐一合併，衝突照 `save` 的規則停在衝突處。`status` 在本地合併完才判斷自動升級；合併出的 commit 沒有由升級的保存推出去時，工作區乾淨就執行 `save` 驗證並推送。`status` 以 `--force-with-lease` 刪除已進 `main`、最後 commit 超過 7 天的 `sessions/*`，抓取後又有新 push 的留著。被蓋掉的 commit 在下一次 `status` 或 `save` 前不在 `main` 上，但不會遺失。
 - `origin` 指向 project 資料夾、資料夾卻不存在（在 project 外開的對話）時，`status`、`save` 拒絕並說明。
 - 分享頁與資料分開：要分享時，有發布 artifact 的工具就發布 `render` 的產物（[tripmap.md](tripmap.md)），沒有就告知使用者不能分享。

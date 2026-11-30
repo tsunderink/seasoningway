@@ -132,8 +132,15 @@ def applies(name: str, month: int) -> bool:
 
 def month_pieces(text: str, month: int) -> list[str]:
     """文字裡這個月適用的段落。月份範圍（「12月–3月」）管到下一個月份範圍或「；」為止，前面沒寫月份的都適用；
-    括號裡的月份是例外的說明，不切段。"""
-    masked = PARENS.sub(lambda m: " " * len(m[0]), text)  # 位置不變
+    括號裡的月份是例外的說明，不切段；括號裡只有月份範圍的（「冬期（12月～3月）は火曜休」）是後面這段的適用期間，照切。
+
+    >>> month_pieces("冬期（12月～3月）は火曜休", 5), month_pieces("冬期（12月～3月）は火曜休", 1)
+    (['冬期（'], ['冬期（', '12月～3月）は火曜休'])
+    >>> month_pieces("火曜休（12月–3月は水曜も休み）", 5)
+    ['火曜休（12月–3月は水曜も休み）']
+    """
+    period = lambda m: MONTHS.fullmatch(m[0][1:-1].strip())
+    masked = PARENS.sub(lambda m: m[0] if period(m) else " " * len(m[0]), text)  # 位置不變
     cuts = sorted({0, len(text), *(m.start() for m in MONTHS.finditer(masked)), *(m.end() for m in re.finditer(r"[；;\n]", masked))})
     pieces = []
     for start, end in zip(cuts, cuts[1:]):

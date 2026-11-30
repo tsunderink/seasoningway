@@ -218,21 +218,28 @@ def from_project(args: list[str]) -> int:
         if not origin or Path(origin).resolve() != SHARED.resolve():
             fail(f"{clone} 不是這個 project 資料的 clone：請使用者確認後移走，再執行一次")
     else:
-        if clone.exists() and (not clone.is_dir() or any(clone.iterdir())):
+        # 和 init --project 一樣只接受空目錄或只有 .venv/（在這裡執行過 sw.py 留下的引擎）的目錄
+        if clone.is_symlink() or (clone.exists() and (not clone.is_dir() or {c.name for c in clone.iterdir()} - {".venv"})):
             fail(f"{clone} 已有其他檔案：請使用者確認後移走，再執行一次")
         print(f"sw.py：把 project 的旅程資料 clone 到 {clone}", file=sys.stderr)
-        result = git("clone", "--quiet", str(SHARED), str(clone))
+        if clone.is_dir() and any(clone.iterdir()):  # git clone 不接受非空目錄：建空 repo，下面補拉 main
+            result = git("init", "--quiet", str(clone))
+            if not result.returncode:
+                result = git("-C", str(clone), "remote", "add", "origin", str(SHARED))
+        else:
+            result = git("clone", "--quiet", str(SHARED), str(clone))
         if result.returncode:
             fail(f"clone 失敗：{result.stderr.strip()}")
     if git("-C", str(clone), "rev-parse", "--verify", "--quiet", "HEAD").returncode:
         # 先前 clone 時資料還沒有第一次保存（clone 是空的）：補拉 main，有了就能接著用
         # 不用 pull：空 clone 的目前分支不一定是 main（舊版 Git 停在 master）
         result = git("-C", str(clone), "fetch", "--quiet", "origin", "main")
-        if not result.returncode:
-            result = git("-C", str(clone), "checkout", "--quiet", "-B", "main", "--track", "origin/main")
         if result.returncode:
             fail(f"讀不到 project 資料夾裡旅程資料的 main（{result.stderr.strip()}）：還沒有第一次保存（建立時沒有完成）的話，"
                  "回到建立資料的對話執行 python3 sw.py save")
+        result = git("-C", str(clone), "checkout", "--quiet", "-B", "main", "--track", "origin/main")
+        if result.returncode:
+            fail(f"讀到了旅程資料的 main，但在 {clone} 切到 main 失敗（{result.stderr.strip()}）：請使用者確認後移走 {clone}，再執行一次")
     launcher = clone / "sw.py"
     if not launcher.is_file():
         fail("project 資料夾裡的旅程資料沒有 sw.py（建立時沒有完成）：回到建立資料的對話執行 python3 sw.py save")

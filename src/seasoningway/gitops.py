@@ -2,6 +2,7 @@
 import os
 import re
 import subprocess
+import sys
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -172,9 +173,12 @@ def trust(path: Path) -> None:
 
 
 def distrust(path: Path) -> None:
-    """移除 trust 加進全域 safe.directory 的暫存路徑。"""
+    """移除 trust 加進全域 safe.directory 的暫存路徑；移除失敗（例如 Git 2.30 以前沒有 --fixed-value）只提醒。"""
     for value in dict.fromkeys((path.as_posix(), path.resolve().as_posix())):
-        run_git(Path.cwd(), "config", "--global", "--fixed-value", "--unset-all", "safe.directory", value)
+        result = run_git(Path.cwd(), "config", "--global", "--fixed-value", "--unset-all", "safe.directory", value)
+        if result.returncode not in (0, 5):  # 5：本來就沒有這一行
+            print(f"提醒：沒能從 Git 全域設定的 safe.directory 移除 {value}（{result.stderr.strip()}），"
+                  "可以用 git config --global --edit 手動刪掉那一行", file=sys.stderr)
 
 
 def sync_target(root: Path, mode: str) -> Target | None:
@@ -185,7 +189,7 @@ def sync_target(root: Path, mode: str) -> Target | None:
     if mode == "main":
         if branch != "main":
             raise Problem("git.mode = main：請先切到 main")
-        project = storage.is_project_url(checked_git(root, "remote", "get-url", "origin"))
+        project = storage.is_project_url(checked_git(root, "remote", "get-url", "origin"), root)
         if project:
             if not storage.data_git().is_dir():
                 raise Problem(storage.outside_project())

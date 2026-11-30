@@ -2,8 +2,8 @@
 
 ## 初始化
 
-1. 在資料 repo 根目錄執行 `python3 sw.py init`。
-2. 問使用者預算基準幣別，依 `seasoningway.toml` 的註解設定。建在 project 資料夾的資料固定用 `git.mode = "main"`，不要改；其他資料 repo 也問使用者要用哪種 Git 保存方式。同行者用角色代稱。
+1. 還沒安裝時執行 `python3 sw.py init`，照它印出的安裝步驟做；安裝完成前不問下面的問題、不開始規劃。
+2. 問使用者預算基準幣別，依 `seasoningway.toml` 的註解設定。`git.mode` 已設好的（project 資料夾、`init --repo` 建的）不要改；還沒設定的才問使用者要用哪種 Git 保存方式。同行者用角色代稱。
 3. 問查簽證所需的國籍與護照種類、出發城市、常用機場、看得懂的語言，記進 `profile/preferences.md` 並附日期。
 4. 執行 `python3 sw.py save`。
 
@@ -33,6 +33,6 @@
    - 自駕日的喝酒安排。
    - 要調整的天先試算替代方案，再寫進 `itinerary.json`（一天一項）。
 7. `python3 sw.py budget <旅程代號>` 算預算；要預訂的寫進 `bookings.json`，附建議預訂時間和連結。
-8. 用 `python3 sw.py render` 產生預覽，改完執行 `python3 sw.py save`。若發布私人 artifact，照[地圖規格的「發布」](https://github.com/tsunderink/seasoningway/blob/main/docs/tripmap.md#發布)：發布工具讀不到資料 repo 時用 `render <旅程> --copy-to <工作資料夾>` 另存一份來發布；完成後執行 `python3 sw.py published` 記錄版本。
+8. 用 `python3 sw.py render` 產生預覽，改完執行 `python3 sw.py save`。`seasoningway.toml` 的 `publish.target` 是 `"artifact"` 時發布私人 artifact，照[地圖規格的「發布」](https://github.com/tsunderink/seasoningway/blob/main/docs/tripmap.md#發布)：發布工具讀不到資料 repo 時，首次和每次更新都用 `render <旅程> --copy-to <工作資料夾>` 另存一份，從那份發布（`.seasoningway-copy` 是複製標記，不發布）；完成後執行 `python3 sw.py published` 記錄版本。`"none"` 時不發布，告知使用者頁面在 `out/<旅程>/map/`。
 
 完成條件：硬條件都在「已決定」，沒定的都在「待決定」，每個要訂的項目都在 `bookings.json`。

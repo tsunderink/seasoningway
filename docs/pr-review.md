@@ -25,7 +25,7 @@
 
 - 先確認遠端 PR 的 head 是這輪的 commit。
 - 第 2 輪起：整個 PR 可以讀作背景，但只回報上一輪的 commit 之後的改動造成或碰到的問題；不把 PR 編號交給 skill。
-- 讀 PR 說明與所有開著、帶 `nits` 標籤的 issue（<https://github.com/tsunderink/seasoningway/issues?q=is%3Aissue+is%3Aopen+label%3Anits>；`gh api 'repos/tsunderink/seasoningway/issues?labels=nits&state=open&per_page=100'` 列出 issue 與內文，每個 issue 的留言另外用 `gh api 'repos/tsunderink/seasoningway/issues/<編號>/comments?per_page=100'` 讀）：已記下的 `nit`、`pre_existing` 不再報；有異議的項目參考證據重新判定，不受範圍限制。
+- 讀 PR 說明與所有待清理項目（把[「找」](#待清理-issue)的指令抄進訊息）：已記下的 `nit`、`pre_existing` 不再報；已勾或劃掉的是已處理的，這個 PR 讓它再出現就當作新問題回報。有異議的項目參考證據重新判定，不受範圍限制。
 - 這個 PR 的改動違反 AGENTS.md「硬性限制」，或這個 PR 缺了「改動流程」要求同一個 PR 做的事（測試、文件、roadmap），一律標 `important` 並回報。審查時讀到 repo 裡原本就有違反「硬性限制」的內容（例如真實的個資）也回報，不受第 2 輪起的範圍限制，但不為此另外搜尋；寫明是原本就有的，不在 GitHub 留言。
 - skill 未標等級時自行標示：`important`（這個 PR 造成或加重、合併前該修）、`pre_existing`（原本就有）、`nit`。
 - 不改檔、不切換 commit、不動 `origin/HEAD`：這個 clone 同時給安全審查用。
@@ -37,7 +37,7 @@
 - `important` 一次修完，再跑一輪，直到某輪沒有 `important`。
 - 對 `important` 有異議：把證據寫進 PR 說明，下一輪重新判定；仍是 `important` 就請使用者決定，並把決定寫進 PR 說明。使用者判定不成立的不計。
 - `nit`、`pre_existing` 在這個 PR 不修，記在 PR 說明（硬性限制的違反除外，見下）。修小問題會觸發新一輪，新一輪又會挑出新的小問題，所以不在原 PR 修。
-- 不修的項目在合併後記進這個 PR 的待清理 issue（[待清理 issue](#待清理-issue)），附位置（硬性限制的違反除外，見下）。PR 作者或使用者說明是刻意設計、不打算改的不加，理由寫進 PR 說明；理由仍影響後續決策時，照 AGENTS.md「撰寫規則」寫進對應文件。
+- 不修的項目在合併後記進這個 PR 的待清理 issue（[待清理 issue](#待清理-issue)），附位置（硬性限制的違反除外，見下）。PR 作者或使用者說明是刻意設計、不打算改的不加，理由寫進 PR 說明，並在同一個 PR 寫進該處的程式註解或對應文件：之後的審查讀不到舊 PR 的說明，沒寫在那裡同一項會再被報。
 
 **硬性限制的違反**：PR 說明、issue、commit 訊息、GitHub 留言都公開，違反的內容（例如真實的個資）不抄進這些位置。
 
@@ -46,13 +46,13 @@
 
 ### 待清理 issue
 
-使用者決定：每個 PR 的 `nit`、`pre_existing` 各開一個 issue，不集中在同一個 issue，免得清單無限增長。
+使用者決定：一個 PR 不修的 `nit` 與 `pre_existing` 合開一個 issue，不集中在同一個 issue，免得清單無限增長。
 
 - **開**：PR 合併後有不修的項目時，開一個 issue：標題「PR #<編號> 的待清理項目」，標籤 `nits`，內容是每項一行的核取清單（等級、位置、問題），開頭連回 PR；再把 issue 的連結寫進 PR 說明。沒有不修的項目就不開。
-- **找**：開著、帶 `nits` 標籤的 issue 就是全部的待清理項目（<https://github.com/tsunderink/seasoningway/issues?q=is%3Aissue+is%3Aopen+label%3Anits>）。
-- **清理**：清理 PR 也是使用者指定的工作項目。每次發版後，或開著的待清理 issue 合計約十項時，合併的 agent 在回報中提醒使用者。清理輪收集所有開著的待清理 issue；清理 PR 照本程序審查，合併後在各 issue 勾掉處理過的項目，不再適用的項目註明原因後勾掉。改 issue 內容前先重新讀取，只改要勾的行。一個 issue 的項目全部勾掉就關閉它；審查只讀開著的 issue，所以因刻意設計而勾掉、理由仍影響後續決策的項目，關閉前確認理由已照「判定」寫進對應文件。
+- **找**：開著、帶 `nits` 標籤的 issue 就是全部的待清理項目（網頁：<https://github.com/tsunderink/seasoningway/issues?q=is%3Aissue+is%3Aopen+label%3Anits>）。列出 issue 與內文：`gh api 'repos/tsunderink/seasoningway/issues?labels=nits&state=open&per_page=100&page=<N>' --jq '.[] | select(.pull_request | not)'`（這個 API 也回傳帶標籤的 PR，用 `--jq` 濾掉）；每個 issue 的留言：`gh api 'repos/tsunderink/seasoningway/issues/<編號>/comments?per_page=100&page=<N>'`。兩者都從 `page=1` 讀到回傳不滿 100 筆為止。
+- **清理**：清理 PR 也是使用者指定的工作項目。每次發版後，或開著的待清理 issue 合計約十項時，合併的 agent 在回報中提醒使用者。清理輪收集所有開著的待清理 issue；清理 PR 照本程序審查。項目分三種處理：修好；不再適用（程式已改掉，或確認是誤判）；刻意設計。誤判與刻意設計的理由在合併前寫進該處的程式註解或對應文件，和「判定」同樣的原因；沒寫就在清理 PR 補上。合併後在各 issue 勾掉處理過的項目，不再適用與刻意設計的在該行註明原因。改 issue 內文或留言前都先重新讀取，只改要勾或劃掉的行。一個 issue 的項目全部勾掉就關閉它。
 - 清理 PR 自己留下的項目，照樣開它自己的 issue。
-- [#49](https://github.com/tsunderink/seasoningway/issues/49) 是改成每個 PR 一個 issue 之前的合併清單（項目在內文與留言），帶 `nits` 標籤、不再加新項目。留言裡的項目沒有核取方塊，處理後以刪除線加「已處理」與 PR 編號標記；內文與留言的項目都處理完才關閉。
+- [#49](https://github.com/tsunderink/seasoningway/issues/49) 是舊的合併清單（項目在內文與留言），帶 `nits` 標籤、不再加新項目。留言裡的項目沒有核取方塊，處理後以刪除線標記，後面註明「已處理：#<PR 編號>」「不再適用：<原因>」或「刻意設計：<理由寫在哪裡>」；內文與留言的項目都處理完才關閉。
 
 ## 2. 安全審查
 
