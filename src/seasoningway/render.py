@@ -2,9 +2,11 @@
 import argparse
 import re
 import shutil
+import sys
 from datetime import date
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from uuid import uuid4
 
 from .checks import LINK_RE, inspect_data, print_issues
 from .common import OUT, Problem
@@ -46,11 +48,13 @@ def copy_map_assets(trip: Path, out: Path) -> None:
 
 
 def copy_target(folder: Path, root: Path) -> Path:
-    """--copy-to 的資料夾：發布工具讀得到的工作資料夾。project 資料夾給所有對話共用，頁面不放那裡；資料 repo 裡的會被保存。"""
+    """--copy-to 的資料夾：發布工具讀得到的工作資料夾。project 資料夾給所有對話共用，頁面不放那裡；資料 repo 裡的會被保存。
+    它們的上層（例如 /mnt）也不行：發布那個資料夾會連同裡面的資料一起發布。"""
     folder = folder.expanduser().resolve()
     for inside, what in ((shared_folder(), "project 資料夾"), (root.resolve(), "資料 repo")):
-        if folder.is_relative_to(inside.resolve()):
-            raise Problem(f"--copy-to 不能指向{what}裡（{folder}）：改用對話的工作資料夾")
+        inside = inside.resolve()
+        if folder.is_relative_to(inside) or inside.is_relative_to(folder):
+            raise Problem(f"--copy-to 不能指向{what}或它的上層（{folder}）：改用對話的工作資料夾")
     if folder.exists() and not folder.is_dir():
         raise Problem(f"--copy-to {folder} 不是資料夾")
     return folder
@@ -64,10 +68,18 @@ def copy_out(maps: list[str], out: Path, folder: Path) -> None:
     folder.mkdir(parents=True, exist_ok=True)
     for slug in maps:
         dest = folder / f"{slug}-map"
-        if dest.is_symlink() or (dest.exists() and not (dest / COPY_MARK).is_file()):
+        # 空資料夾也可以取代：建好資料夾、寫標記之前失敗留下的
+        if dest.is_symlink() or dest.is_junction() or (dest.exists() and not (dest / COPY_MARK).is_file()
+                                                       and not (dest.is_dir() and not any(dest.iterdir()))):
             raise Problem(f"{dest} 已有其他檔案，不是之前複製的地圖頁：請使用者確認後移走，再執行一次")
         if dest.exists():
-            shutil.rmtree(dest)
+            # 先改名再刪：刪到一半失敗（例如 Windows 鎖住檔案）時，標記不會先被刪掉而讓下次拒絕取代
+            old = folder / f".{slug}-map-old-{uuid4().hex}"
+            dest.rename(old)
+            try:
+                shutil.rmtree(old)
+            except OSError as error:
+                print(f"提醒：舊的那份改名成 {old} 後刪不掉（{error}），之後可以手動刪除", file=sys.stderr)
         # 先放標記再複製：中途失敗留下的半份也有標記，下次照樣取代
         dest.mkdir()
         (dest / COPY_MARK).write_text("render --copy-to 複製的地圖頁，下次 --copy-to 會整份取代；發布時不用這個檔\n", encoding="utf-8")
@@ -84,6 +96,9 @@ def cmd_render(args: argparse.Namespace, root: Path, today: date) -> int:
     print_issues(report.problems, report.warnings)
     if report.problems:
         return 1
+    maps = [slug for slug in report.maps if not args.slug or slug == args.slug]
+    if copy_dir and not maps:  # 改寫 out/ 之前就停下
+        raise Problem("沒有地圖頁可以複製（旅程沒有 map/config.json）")
 
     out = root / OUT
     if out.is_symlink() or out.is_junction():
@@ -115,8 +130,5 @@ def cmd_render(args: argparse.Namespace, root: Path, today: date) -> int:
         replace_paths(stage, updates)
     print(f"已產生 {OUT}/{args.slug or ''}")
     if copy_dir:
-        maps = [slug for slug in report.maps if not args.slug or slug == args.slug]
-        if not maps:
-            raise Problem("沒有地圖頁可以複製（旅程沒有 map/config.json）")
         copy_out(maps, out, copy_dir)
     return 0

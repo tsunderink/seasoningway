@@ -7,14 +7,15 @@ from urllib.parse import urlparse
 from ..common import Problem, real_date
 
 from ..records import parse_front_matter, read_record, record_problems, ref_problems
+DRIVE_NOTE_REST = ("，不含塞車和天候；實際以每天的「Google 地圖 ↗」為準，"
+                   "中途點超過 3 個時請用 App 開。推薦度是 Claude 的評估；停留時間由誰定寫在各張卡片上。")
 DEFAULT_TEXTS = {
-    "drive_note": "開車路線與時數沿 OpenStreetMap 的主要道路粗估，不含塞車和天候；實際以每天的「Google 地圖 ↗」為準，"
-                  "中途點超過 3 個時請用 App 開。推薦度是 Claude 的評估；停留時間由誰定寫在各張卡片上。",
+    "drive_note": "開車路線與時數沿 OpenStreetMap 的主要道路粗估" + DRIVE_NOTE_REST,
     "lodging_note": "放具體的旅館和酒店；想加哪一家，把名字告訴 Claude。",
     "region_word": "地區",
 }
 # 沒有路網（cache/roads.txt）時時數全是直線估算，頁尾不寫沿道路
-STRAIGHT_NOTE = DEFAULT_TEXTS["drive_note"].replace("開車路線與時數沿 OpenStreetMap 的主要道路粗估", "開車時數以直線距離粗估")
+STRAIGHT_NOTE = "開車時數以直線距離粗估" + DRIVE_NOTE_REST
 
 
 def load_json(path: Path):

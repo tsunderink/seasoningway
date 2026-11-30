@@ -226,15 +226,26 @@ class MapTest(unittest.TestCase):
         self.assertFalse((out / "base").exists())
         self.assertFalse(base["roads"])
         self.assertIn("開車時數以直線距離粗估", page)  # 沒有路網：頁尾不寫沿道路
+        self.assertIn('<span id="base-credit">這個地區還沒有底圖</span>', page)  # 出處寫在 HTML，關掉 JS 也對
+        tile = self.trip / "cache/base/tiles/0.png"
+        tile.parent.mkdir(parents=True)
+        tile.write_bytes(b"")
+        problems, _ = checks.run_check(self.root, self.today)  # 圖磚還在、兩個 JSON 不見：照缺檔報，不當成沒有底圖
+        self.assertTrue(any("還缺 cache/base/tiles.json、cache/base/places.json" in p for p in problems), problems)
+        shutil.rmtree(self.trip / "cache/base")
         self.assertNotIn("沿 OpenStreetMap 的主要道路粗估", page)
-        self.check_blank_credit(out, "這個地區還沒有底圖", "出處")
+        skipped = self.check_blank_credit(out, "這個地區還沒有底圖", "出處")
         # 有路網時路網來自 OSM，出處要看得到
         roads.write_bin({1: (35.0, 135.0), 2: (35.0, 135.01)}, [(1, 2, 5, False, False, 1.0, [])], self.trip / "cache/roads.txt")
         self.write("cache/roads.json", {"asof": "2099-01-01", "snap": {}})
         with contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(cli.main(["render", self.slug], root=self.root, today=self.today), 0)
-        self.assertIn("沿 OpenStreetMap 的主要道路粗估", (out / "index.html").read_text(encoding="utf-8"))
-        self.check_blank_credit(out, "這個地區還沒有底圖・路網 © OpenStreetMap 貢獻者（ODbL）", "© OpenStreetMap")
+        page = (out / "index.html").read_text(encoding="utf-8")
+        self.assertIn("沿 OpenStreetMap 的主要道路粗估", page)
+        self.assertTrue(json.loads(re.search(r"const BASE = (\{.*?\});", page).group(1))["roads"])
+        skipped = self.check_blank_credit(out, "這個地區還沒有底圖・路網 © OpenStreetMap 貢獻者（ODbL）", "© OpenStreetMap") or skipped
+        if skipped:  # 沒有瀏覽器時其他斷言照跑，最後才標成略過
+            self.skipTest(skipped)
 
     def test_render_copy_to_puts_the_map_where_the_publish_tool_reads(self):
         """--copy-to：地圖頁另存到工作資料夾；不能指向 project 資料夾或資料 repo 裡，不覆蓋別的檔案。"""
@@ -255,16 +266,17 @@ class MapTest(unittest.TestCase):
                 contextlib.redirect_stderr(io.StringIO()):
             self.assertNotEqual(cli.main(["render", self.slug, "--copy-to", str(work)], root=self.root, today=self.today), 0)
         self.assertTrue((copy / ".seasoningway-copy").is_file())
+        self.assertFalse((copy / "index.html").exists())  # 失敗在複製這一步，不是更早的 copy_map_assets
         with contextlib.redirect_stdout(io.StringIO()):  # 中途失敗留下的半份照樣能取代
             self.assertEqual(cli.main(["render", self.slug, "--copy-to", str(work)], root=self.root, today=self.today), 0)
         self.assertTrue((copy / "index.html").is_file())
         folder = base / "project-files"
         with mock.patch.dict(os.environ, {"SEASONINGWAY_PROJECT_FILES": str(folder)}):
-            for bad in (folder / "pages", self.root / "pages"):
+            for bad in (folder / "pages", self.root / "pages", base):  # 上層也不行
                 with contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(io.StringIO()) as err:
                     self.assertEqual(cli.main(["render", self.slug, "--copy-to", str(bad)], root=self.root, today=self.today), 1)
                 self.assertIn("--copy-to 不能指向", err.getvalue() + out.getvalue())
-                self.assertFalse(bad.exists())
+                self.assertFalse((bad / f"{self.slug}-map").exists())
         other = base / "other"
         (other / f"{self.slug}-map").mkdir(parents=True)
         (other / f"{self.slug}-map/notes.txt").write_text("使用者的檔案")
@@ -275,13 +287,27 @@ class MapTest(unittest.TestCase):
         with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
             self.assertEqual(cli.main(["render", self.slug, "--copy-to", str(other)], root=self.root, today=self.today), 1)
         self.assertEqual((other / f"{self.slug}-map/index.html").read_text(), "使用者自己的頁面")
+        empty = base / "empty"
+        (empty / f"{self.slug}-map").mkdir(parents=True)  # 建了資料夾、寫標記前失敗留下的空資料夾可以取代
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(cli.main(["render", self.slug, "--copy-to", str(empty)], root=self.root, today=self.today), 0)
+        self.assertEqual([p.name for p in empty.iterdir()], [f"{self.slug}-map"])  # 舊的那份改名後已刪掉
+        config = self.root / "trips" / self.slug / "map/config.json"
+        config.rename(config.with_name("off.json"))
+        page = self.root / "out" / self.slug / "map/index.html"
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()) as err:
+            self.assertEqual(cli.main(["render", self.slug, "--copy-to", str(work)], root=self.root, today=self.today), 1)
+        self.assertIn("沒有地圖頁可以複製", err.getvalue())
+        self.assertTrue(page.is_file())  # 停在改寫 out/ 之前
+        config.with_name("off.json").rename(config)
 
-    def check_blank_credit(self, out: Path, credit: str, info: str) -> None:
+    def check_blank_credit(self, out: Path, credit: str, info: str) -> str | None:
+        """在瀏覽器檢查沒有底圖時的出處與背景色；跑不起來時回傳原因，由呼叫的測試在最後略過。"""
         result = browse(out / "index.html")
         if "skip" in result:
             if os.environ.get("SEASONINGWAY_BROWSER_TEST") == "require":
                 self.fail("瀏覽器測試跑不起來：" + result["skip"])
-            self.skipTest(result["skip"])
+            return result["skip"]
         self.assertNotIn("error", result)
         for size, r in result.items():
             with self.subTest(size):

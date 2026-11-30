@@ -65,8 +65,9 @@ def load_page(t: MapTrip, data: dict) -> MapPage:
         if not parent.resolve().is_relative_to(t.dir):
             raise Problem(f"{where}：地圖來源或快取目錄指向旅程外")
     base_files = (t.cache / "base/tiles.json", t.cache / "base/places.json")
-    # 沒畫過底圖（cache/base/ 兩個檔都沒有）：照樣產生地圖頁，只是沒有底圖。行政區界（map/regions.json）可有可無
-    blank = not any(p.exists() for p in base_files)
+    # 沒畫過底圖（cache/base/ 沒有檔）：照樣產生地圖頁，只是沒有底圖。只剩圖磚、兩個 JSON 不見時照缺檔報。
+    # 行政區界（map/regions.json）可有可無
+    blank = not any(p.is_file() for p in (t.cache / "base").rglob("*"))
     required = () if blank else base_files
     missing = [p.relative_to(t.dir).as_posix() for p in required if not p.is_file()]
     roads_path = t.cache / "roads.txt"
@@ -148,6 +149,14 @@ def finish(t: MapTrip, data: dict, geo: dict, labels: list[dict], base: dict, ro
     return MapPage(t, data, geo, labels, base, road_data)
 
 
+OSM = '<a href="https://www.openstreetmap.org/copyright">© OpenStreetMap 貢獻者</a>（ODbL）'
+SEP = '<span class="sep" aria-hidden="true">・</span>'
+BASE_CREDIT = (f'底圖 {OSM}，<a href="https://protomaps.com/">Protomaps</a> <span id="tiles-date"></span> 版，Claude 繪製{SEP}'
+               '山影 <a href="https://registry.opendata.aws/terrain-tiles/">Terrain Tiles on AWS</a>（Mapzen）')
+BLANK_CREDIT = "這個地區還沒有底圖"
+ROADS_CREDIT = f"路網 {OSM}"
+
+
 def render(page: MapPage) -> str:
     """用驗證過的地圖資料產生 index.html。"""
     t, data, geo, labels, base = page.trip, page.data, page.geo, page.labels, page.base
@@ -159,6 +168,9 @@ def render(page: MapPage) -> str:
         "RATINGS_NOTE": cfg.get("ratings_note", ""),
     }.items()}
     slots["<!--__CREDITS__-->"] = credits_html(data["page"]["credits"])
+    # 頁尾的底圖出處寫進 HTML，不靠 JS 改寫：關掉 JS 時也對
+    slots["<!--__BASE_CREDIT__-->"] = ((BLANK_CREDIT + (SEP + ROADS_CREDIT if base["roads"] else "")) if base.get("blank")
+                                       else BASE_CREDIT)
     slots["/*__LEAFLET_CSS__*/"] = (ASSETS / "leaflet-1.9.4.css").read_text(encoding="utf-8")
     slots |= {"/*__DATA__*/null": script_json(data), "/*__GEO__*/null": script_json(geo, compact=True),
               "/*__LABELS__*/null": script_json(labels), "/*__BASE__*/null": script_json(base, compact=True),
