@@ -345,5 +345,7 @@ def upgrade_v6(root: Path) -> list[str]:
             changed.append(f"{rel_folder}：{files} 個地點檔改成新欄位（{parts}）")
     for path, text in updates.items():
         write_text(path, text)
+    if changed:
+        changed.append(f"句子沒有改寫：要照新規則改寫的地點由 check 以 ⚠️ 列出，照 {RUN} guide rewrite-cards 分批改")
     return changed
 
