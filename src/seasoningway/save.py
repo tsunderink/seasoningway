@@ -9,7 +9,8 @@ from .common import CONFIG, OUT, PROFILE, RUN, TRIPS, Problem, data_path
 from .config import config_problems, engine_warning
 from .files import write_text
 from .gitops import (Target, active_operation, checked_git, dirty, enable_hooks, git_path, git_repo_problem,
-                     git_sync, identity_problem, run_git, sync_target, unmerged, unpushed_count)
+                     git_sync, identity_problem, run_git, session_ref, sync_target, unmerged, unmerged_sessions,
+                     unpushed_count)
 from .pii import scan_text
 
 
@@ -126,16 +127,11 @@ def continue_sync(root: Path, operation: str, marker: Path) -> None:
     marker.unlink(missing_ok=True)
 
 
-def pull_main(root: Path, target: Target, marker: Path) -> None:
-    git_sync(root, "fetch", "--prune", target.remote)
-    if run_git(root, "show-ref", "--verify", "--quiet", target.tracking).returncode:
-        return  # 遠端還沒有 main，直接建立
-    merges = checked_git(root, "rev-list", "--merges", f"{target.tracking}..HEAD")
-    kind = "merge" if merges.strip() else "rebase"
+def synced(root: Path, kind: str, marker: Path, *args: str) -> None:
+    """執行 pull 或 merge；衝突時留下 marker，讓下一次 save 接續。"""
     write_text(marker, kind + "\n")
     try:
-        flags = ["--no-rebase", "--ff", "--no-edit"] if kind == "merge" else ["--rebase"]
-        git_sync(root, "pull", *flags, target.remote, "main")
+        git_sync(root, *args)
     except Problem as error:
         if active_operation(root):
             raise sync_failure(root, kind, error) from None
@@ -143,6 +139,21 @@ def pull_main(root: Path, target: Target, marker: Path) -> None:
     finally:
         if not active_operation(root):
             marker.unlink(missing_ok=True)
+
+
+def pull_main(root: Path, target: Target, marker: Path) -> None:
+    git_sync(root, "fetch", "--prune", target.remote)
+    if not run_git(root, "show-ref", "--verify", "--quiet", target.tracking).returncode:
+        merges = checked_git(root, "rev-list", "--merges", f"{target.tracking}..HEAD")
+        # 已推到 sessions/* 但被蓋出 main 的 commit 不會被改寫：pull --rebase 依追蹤分支的 reflog 找分岔點
+        kind = "merge" if merges.strip() else "rebase"
+        flags = ["--no-rebase", "--ff", "--no-edit"] if kind == "merge" else ["--rebase"]
+        synced(root, kind, marker, "pull", *flags, target.remote, "main")
+    # 遠端還沒有 main 時不必合併，push 直接建立
+    if target.project:
+        # 同時 push 時資料夾後寫者勝，main 可能蓋掉別人的 commit；它仍在對方的 sessions/*，在這裡併回
+        for ref in unmerged_sessions(root, target):
+            synced(root, "merge", marker, "merge", "--no-edit", ref)
 
 
 def save_check(root: Path, today: date) -> int:
@@ -205,6 +216,9 @@ def cmd_save(args, root: Path, today: date) -> int:
             pull_main(root, target, marker)
             verify_data(root, today)
         if unpushed_count(root, target):
-            git_sync(root, "push", target.remote, f"HEAD:{target.ref}")
+            # project 模式兩個分支一起更新或都不更新：不會有只在 main 上、沒有 sessions/* 指著的 commit
+            refs = ["--atomic", f"HEAD:{target.ref}", f"HEAD:{session_ref(root)}"] if target.project \
+                else [f"HEAD:{target.ref}"]
+            git_sync(root, "push", target.remote, *refs)
     print("已保存旅程資料" if committed or target else "沒有需要保存的改動")
     return 0

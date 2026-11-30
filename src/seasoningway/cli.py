@@ -59,6 +59,12 @@ def configure_save(p: argparse.ArgumentParser) -> None:
     p.add_argument("-m", "--message", help="附在自動產生的 commit 訊息後")
 
 
+def configure_init(p: argparse.ArgumentParser) -> None:
+    p.add_argument("--project", action="store_true",
+                   help="使用者確認後，把旅程資料建在 Claude Code project 的資料夾（clone 在 ~/seasoningway-data/）")
+    p.add_argument("--here", action="store_true", help="在目前目錄建立，即使它沒有 origin（只存在本機）")
+
+
 def configure_hook(p: argparse.ArgumentParser) -> None:
     p.add_argument("tool", choices=("git",), help="執行 hook 的工具")
     p.add_argument("event", help="hook 事件")
@@ -89,7 +95,8 @@ COMMANDS = (
     Command("migrate", "把資料升級到目前引擎的格式", cmd_migrate),
     Command("guide", "印出流程說明（給讀不到 skill 的 agent）", cmd_guide, Needs.NOTHING,
             lambda p: p.add_argument("topic", choices=TOPICS, help="流程主題")),
-    Command("init", "在目前目錄建立資料 repo，寫入各 agent 的轉接檔", cmd_init, Needs.HERE),
+    Command("init", "建立資料 repo，寫入各 agent 的轉接檔；依環境建在 project 資料夾或目前的 Git repo", cmd_init,
+            Needs.HERE, configure_init),
     Command("upgrade", "換引擎版本後更新轉接檔並遷移資料", cmd_upgrade),
     Command("hook", "給 git hooks 呼叫：hook git <事件>", cmd_hook, Needs.NOTHING,
             configure_hook),

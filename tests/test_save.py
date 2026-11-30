@@ -395,7 +395,7 @@ class SaveTest(unittest.TestCase):
         self.root.mkdir()
         self.git(self.root, "init", "-b", "main")
         self.identity(self.root)
-        self.ok("init")
+        self.ok("init", "--here")
         launcher = (self.root / LAUNCHER).read_text(encoding="utf-8")
         self.edit_config('# mode = "main"', 'mode = "main"')
         bypass = ("-c", "core.hooksPath=.git/hooks")  # 0.4.x 的 hooks 不經 sw.py，這裡不測

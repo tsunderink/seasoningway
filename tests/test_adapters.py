@@ -58,7 +58,7 @@ class DataRepoTest(unittest.TestCase):
         return path
 
     def initialize(self):
-        self.ok(self.cli("init"))
+        self.ok(self.cli("init", "--here"))
         config = self.root / "seasoningway.toml"
         config.write_text(config.read_text(encoding="utf-8").replace('# mode = "main"', 'mode = "local"'),
                           encoding="utf-8")
@@ -118,7 +118,7 @@ class AdapterTest(DataRepoTest):
         self.assertNotIn("out/ignore.md", tracked)
         for entry in self.ok(self.git("ls-files", "--stage", "--", ".githooks")).splitlines():
             self.assertTrue(entry.startswith("100755 "), entry)
-        self.ok(self.cli("init"))
+        self.ok(self.cli("init", "--here"))
         self.assertEqual(self.ok(self.git("status", "--porcelain")), "")
 
     def test_new_trip_saves_with_git_hooks(self):
@@ -530,14 +530,14 @@ class AdapterTest(DataRepoTest):
 
     def test_refuses_to_overwrite_custom_file_and_avoids_initializing_nested_repo(self):
         self.write("AGENTS.md", "# 自訂規則\n")
-        result = self.cli("init")
+        result = self.cli("init", "--here")
         self.assertIn("自訂檔案", result.stderr)
         self.assertFalse((self.root / "seasoningway.toml").exists())
         self.assertEqual((self.root / "AGENTS.md").read_text(encoding="utf-8"), "# 自訂規則\n")
         (self.root / "AGENTS.md").unlink()
         self.initialize()
         nested = self.root / "profile"
-        result = self.cli("init", cwd=nested)
+        result = self.cli("init", "--here", cwd=nested)
         self.assertIn("Git 工作區的根目錄", result.stderr)
         self.assertFalse((nested / "seasoningway.toml").exists())
 
@@ -553,7 +553,7 @@ class AdapterTest(DataRepoTest):
         clone = self.fake_engine_clone("seasoningway")
         for cwd in (clone, clone / "src"):
             with self.subTest(cwd=cwd.name):
-                result = self.cli("init", cwd=cwd)
+                result = self.cli("init", "--here", cwd=cwd)
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn("引擎的原始碼，不是資料 repo", result.stderr)
                 self.assertIn("workspace 根目錄", result.stderr)
@@ -565,7 +565,7 @@ class AdapterTest(DataRepoTest):
         self.write("README.md", "# 我的旅行\n")
         self.write("notes/idea.md", "想去的地方\n")
         self.fake_engine_clone("engine")
-        output = self.ok(self.cli("init"))
+        output = self.ok(self.cli("init", "--here"))
         self.assertIn("提醒：engine/ 是 clone 下來的引擎原始碼", output)
         self.assertEqual((self.root / "README.md").read_text(encoding="utf-8"), "# 我的旅行\n")
         self.assertEqual((self.root / "notes/idea.md").read_text(encoding="utf-8"), "想去的地方\n")

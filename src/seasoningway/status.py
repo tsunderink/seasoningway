@@ -2,7 +2,7 @@
 import argparse
 import json
 import re
-from datetime import date
+from datetime import date, datetime, timedelta
 from importlib import metadata
 from pathlib import Path
 
@@ -13,9 +13,10 @@ from .checks import print_issues, run_check
 from .common import LAUNCHER, RUN, TRIPS, VENV, Problem
 from .config import FORMAT, Config, config_problems, engine_warning, load_config
 from .files import write_text
-from .save import cmd_save, names
-from .gitops import (active_operation, checked_git, enable_hooks, git_repo_problem, git_sync, identity_problem,
-                     run_git, sync_target)
+from .save import cmd_save, names, pull_main
+from .gitops import (active_operation, checked_git, contains, dirty, enable_hooks, git_path, git_repo_problem,
+                     git_sync, identity_problem, remote_sessions, run_git, sync_target)
+from .storage import SESSION_DAYS, SESSIONS
 from .trips import load_trips, section_lines
 
 
@@ -51,7 +52,29 @@ def brief(line: str, limit: int = BRIEF_CHARS) -> str:
     return text if len(text) <= limit else text[: limit - 1] + "…"
 
 
-def sync_status(root: Path, mode: str) -> None:
+def prune_sessions(root: Path, remote: str, today: date) -> None:
+    """刪除已併進 main、最後 commit 超過 SESSION_DAYS 天的 sessions/*。刪不掉就留到下次。"""
+    cutoff = datetime.combine(today - timedelta(days=SESSION_DAYS), datetime.min.time()).timestamp()
+    for ref, stamp in remote_sessions(root, remote):
+        if stamp < cutoff and contains(root, ref, f"refs/remotes/{remote}/main"):
+            branch = f"refs/heads/{SESSIONS}" + ref.rsplit("/" + SESSIONS, 1)[1]
+            sha = checked_git(root, "rev-parse", ref).strip()
+            # 只在遠端仍是抓到的那個 commit 時刪：期間有新 push 就留著
+            run_git(root, "push", f"--force-with-lease={branch}:{sha}", remote, f":{branch}")
+
+
+def sync_project(root: Path, target, today: date) -> bool:
+    """project 模式：照 save 的方式在本地併入 main 與還沒進 main 的 sessions/*，先於升級判斷。
+    回傳本地是否有 main 沒有的 commit，有的話由 cmd_status 交給 save 驗證並推送。"""
+    pull_main(root, target, git_path(root, "seasoningway-sync"))
+    if run_git(root, "show-ref", "--verify", "--quiet", target.tracking).returncode:
+        return False  # 遠端還沒有 main：下一次 save 建立
+    prune_sessions(root, target.remote, today)
+    return not contains(root, "HEAD", target.tracking)
+
+
+def sync_status(root: Path, mode: str, today: date) -> bool:
+    """快轉同步；回傳 project 模式是否還要 save 併回。"""
     if error := git_repo_problem(root):
         raise Problem(error)
     if operation := active_operation(root):
@@ -67,7 +90,9 @@ def sync_status(root: Path, mode: str) -> None:
         raise Problem("工作區有未保存的改動，請先處理")
     target = sync_target(root, mode)
     if not target:
-        return
+        return False
+    if target.project:
+        return sync_project(root, target, today)
     git_sync(root, "fetch", target.remote, target.ref)
     # 遠端已追蹤 sw.py 時，Git 不覆蓋未追蹤的同名檔，快轉會失敗：抓完才移開，網路重試時 sw.py 還在
     moved = downloaded and not run_git(root, "cat-file", "-e", f"FETCH_HEAD:{LAUNCHER}").returncode
@@ -78,6 +103,7 @@ def sync_status(root: Path, mode: str) -> None:
     finally:
         if moved and not path.exists():  # 快轉失敗
             write_text(path, launcher)
+    return False
 
 
 def version_key(text: str) -> tuple[int, ...] | None:
@@ -134,7 +160,7 @@ def cmd_status(args, root: Path, today: date) -> int:
         notes.append(warning)
     elif upgrade or not config_errors:
         try:
-            sync_status(root, cfg.git_mode or "local")
+            pending = sync_status(root, cfg.git_mode or "local", today)
         except Problem as error:
             notes.append(f"還沒自動升級到引擎 {__version__}：{error}" if upgrade else str(error))
         else:
@@ -143,6 +169,12 @@ def cmd_status(args, root: Path, today: date) -> int:
                     notes.append(auto_upgrade(root, today))
                 except Problem as error:
                     notes.append(str(error))
+            # 併入的 commit 還沒推（沒有升級、升級不必保存或升級失敗）：工作區乾淨就保存推送
+            if pending and not dirty(root) and not contains(root, "HEAD", "refs/remotes/origin/main"):
+                try:
+                    cmd_save(argparse.Namespace(check=False, message="併回其他對話的保存"), root, today)
+                except Problem as error:
+                    notes.append(f"併回其他對話的保存沒有完成：{error}")
     notes = [note for note in notes if note]
     print_active_trips(root)
     problems, warnings = run_check(root, today)

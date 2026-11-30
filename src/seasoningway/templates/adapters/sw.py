@@ -5,6 +5,9 @@
 
 用法：python3 sw.py <指令> [參數]。python3 不能用時見資料 repo 的 AGENTS.md。
 只用 Python 標準庫，給還沒安裝引擎的新環境用。
+
+放在 Claude Code project 資料夾、旁邊有 data.git 時，先把它 clone 到 ~/seasoningway-data/（已有就沿用），
+再交給那份 clone 的 sw.py 在 clone 裡執行。
 """
 import os
 import platform
@@ -25,6 +28,8 @@ BIN = VENV / ("Scripts" if os.name == "nt" else "bin")
 PYTHON = BIN / ("python.exe" if os.name == "nt" else "python")
 ENGINE = BIN / ("seasoningway.exe" if os.name == "nt" else "seasoningway")
 VERSION = re.compile(r"(\d+)\.(\d+)\.(\d+)")
+SHARED = ROOT / "data.git"  # project 資料夾裡的共用資料 repo（bare）
+CLONE = "seasoningway-data"  # 容器家目錄下的工作 clone
 
 
 def fail(message: str) -> None:
@@ -190,9 +195,52 @@ def configure_hooks() -> None:
             pass
 
 
+def git(*args: str) -> subprocess.CompletedProcess:
+    try:
+        return subprocess.run(["git", *args], capture_output=True, text=True)
+    except OSError as error:
+        return subprocess.CompletedProcess(args, 1, "", str(error))
+
+
+def trust(path: Path) -> None:
+    """project 資料夾的擁有者與容器使用者不同，Git 要列在全域的 safe.directory 才肯讀（-c 無效）。"""
+    current = git("config", "--global", "--get-all", "safe.directory").stdout.splitlines()
+    for value in dict.fromkeys((path.as_posix(), path.resolve().as_posix())):
+        if value not in current and git("config", "--global", "--add", "safe.directory", value).returncode:
+            fail(f"無法把 {value} 加進 Git 的 safe.directory")
+
+
+def from_project(args: list[str]) -> int:
+    clone = Path.home() / CLONE
+    trust(SHARED)
+    if (clone / ".git").exists():
+        origin = git("-C", str(clone), "remote", "get-url", "origin").stdout.strip()
+        if not origin or Path(origin).resolve() != SHARED.resolve():
+            fail(f"{clone} 不是這個 project 資料的 clone：請使用者確認後移走，再執行一次")
+    else:
+        if clone.exists() and (not clone.is_dir() or any(clone.iterdir())):
+            fail(f"{clone} 已有其他檔案：請使用者確認後移走，再執行一次")
+        print(f"sw.py：把 project 的旅程資料 clone 到 {clone}", file=sys.stderr)
+        result = git("clone", "--quiet", str(SHARED), str(clone))
+        if result.returncode:
+            fail(f"clone 失敗：{result.stderr.strip()}")
+    if git("-C", str(clone), "rev-parse", "--verify", "--quiet", "HEAD").returncode:
+        # 先前 clone 時資料還沒有第一次保存（clone 是空的）：補拉 main，有了就能接著用
+        git("-C", str(clone), "pull", "--quiet", "--ff-only", "origin", "main")
+    launcher = clone / "sw.py"
+    if not launcher.is_file():
+        fail(f"project 資料夾裡的旅程資料還沒有第一次保存（建立時沒有完成）：回到建立資料的對話執行 python3 sw.py save")
+    try:
+        return subprocess.run([sys.executable, str(launcher), *args], cwd=clone).returncode
+    except KeyboardInterrupt:
+        return 130
+
+
 def main(args: list[str]) -> int:
     if sys.version_info < MINIMUM:
         fail(f"需要 Python {MINIMUM[0]}.{MINIMUM[1]} 以上，目前是 {platform.python_version()}")
+    if SHARED.is_dir() and not CONFIG.exists():
+        return from_project(args)
     source = wanted(args[0] if args else None)
     if source is None and not ENGINE.is_file():
         fail('讀不到 seasoningway.toml 的 engine 版本，請確認檔案裡有一行 engine = "X.Y.Z"')

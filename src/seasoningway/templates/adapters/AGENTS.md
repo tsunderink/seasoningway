@@ -1,7 +1,7 @@
 <!-- {{generated}} -->
 # 旅程規劃
 
-旅程資料留在私人 repo。以檔案為事實來源。每個 session 先執行 `python3 sw.py status`，再讀 `profile/preferences.md`、`profile/lessons.md` 和這次旅程的 README。使用者的規則寫在 `profile/`。
+旅程資料只放在這個資料 repo，不放到公開的地方。以檔案為事實來源。每個 session 先執行 `python3 sw.py status`，再讀 `profile/preferences.md`、`profile/lessons.md` 和這次旅程的 README。使用者的規則寫在 `profile/`。
 
 引擎一律用 `python3 sw.py <指令>` 執行，它會把 `seasoningway.toml` 指定的版本裝進 `.venv/`。`python3` 不能用時改用 `py sw.py`；兩個都不能用（例如沙箱執行不了 Windows 的 App 執行別名）時，用 `.venv` 裡的 Python（Windows 是 `.venv/Scripts/python.exe`，其他是 `.venv/bin/python`；路徑寫斜線，Git Bash 和 PowerShell 都能用），或任何 3.13 以上的 Python 執行 `sw.py`。指令被沙箱擋下（沒有網路、`.git` 唯讀）時，請使用者核准在沙箱外執行同一個指令。
 
@@ -11,7 +11,7 @@
 
 {{topics}}
 
-給使用者看的頁面用 `python3 sw.py render` 產生。產物在 `out/`，要修改時回到來源；路線、底圖、地點 ID 快取用 `python3 sw.py fetch` 更新。每完成一件事就執行 `python3 sw.py save`。
+給使用者看的頁面用 `python3 sw.py render` 產生。產物在 `out/`，要修改時回到來源。要分享頁面時，有發布 artifact 的工具就發布，沒有就告知使用者這個環境不能分享。路線、底圖、地點 ID 快取用 `python3 sw.py fetch` 更新。每完成一件事就執行 `python3 sw.py save`。
 
 ## 事實來源
 

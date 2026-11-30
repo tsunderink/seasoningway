@@ -4,6 +4,7 @@ format = 0  # 資料格式版本，由 python3 sw.py migrate 更新
 
 [git]
 # main：保存到 origin/main，branch：保存到目前分支的 upstream，local：只 commit。
+# 存在 Claude Code project 資料夾的資料（init --project）固定用 main，改了其他對話就看不到。
 # mode = "main"
 
 [budget]
