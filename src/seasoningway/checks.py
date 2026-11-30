@@ -13,6 +13,7 @@ from .adapters import adapter_problems
 from .common import CONFIG, ENGINE_DOCS, RUN, TRIPS, Problem, real_date
 from .config import ASSISTANTS, Config, config_problems
 from .gitops import files_to_scan
+from .migration import CORE_SYNONYMS
 from .pii import check_pii
 from .published import published_states, unpublished
 from .records import (STALE_DAYS, missing_dependency, record_kind, record_paths,
@@ -306,16 +307,19 @@ def check_records(root: Path, trips: list[Trip]) -> tuple[list[str], set[Path]]:
     return problems, bad
 
 
-def stale_plan_places(root: Path, trip: Trip, today: date) -> list[str]:
-    """行程（itinerary.json）用到的地點，查詢日期過期了：做決定前要重查。沒排進行程的點不提醒，免得雜訊。"""
-    path = trip.path / "itinerary.json"
-    try:  # 壞掉、型別不對的紀錄由 check_records 擋，這裡跳過
-        days = json.loads(path.read_text(encoding="utf-8"))["days"]
-        ids = list(dict.fromkeys(i for d in days for i in [*d.get("places", []), d.get("stay_place")] if isinstance(i, str) and i))
+def plan_place_ids(trip: Trip) -> list[str]:
+    """行程（itinerary.json）用到的地點 id，照出現的順序。壞掉、型別不對的紀錄由 check_records 擋，這裡當作沒有。"""
+    try:
+        days = json.loads((trip.path / "itinerary.json").read_text(encoding="utf-8"))["days"]
+        return list(dict.fromkeys(i for d in days for i in [*d.get("places", []), d.get("stay_place")] if isinstance(i, str) and i))
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return []
+
+
+def stale_plan_places(root: Path, trip: Trip, today: date) -> list[str]:
+    """行程（itinerary.json）用到的地點，查詢日期過期了：做決定前要重查。沒排進行程的點不提醒，免得雜訊。"""
     stale = {}
-    for i in ids:
+    for i in plan_place_ids(trip):
         place = trip.path / "places" / f"{i}.json"
         try:
             old = stale_values("place", json.loads(place.read_text(encoding="utf-8")), today) if place.is_file() else []
@@ -328,6 +332,88 @@ def stale_plan_places(root: Path, trip: Trip, today: date) -> list[str]:
     more = f" 等 {len(stale)} 個" if len(stale) > 5 else ""
     return [f"{TRIPS}/{trip.slug}/itinerary.json 用到的地點查詢超過 {STALE_DAYS} 天（最舊 {min(stale.values())}）："
             f"{'、'.join(list(stale)[:5])}{more}，做決定前重查 places/ 裡的這幾筆（照 recheck skill）"]
+
+
+# 地點卡片的文字（guides/card-text.md 的上限表）：欄位 →（最多幾句, 最多幾字）
+CARD_PROSE = {"season.why": (1, 50), "summary": (1, 60), "detail": (3, 160), "visit.note": (1, 60)}
+CARD_NOTES = (5, 40)  # season.notes 最多幾條、每條幾字
+CARD_FACT = {"label": 5, "value": 40, "name": 12, "item_value": 16, "note": 40}  # 實用資訊各欄最多幾字
+CARD_ASIDE = re.compile(r"[（(][^（）()]*[）)]|「[^「」]*」")  # 括號、引號裡的句號和分號不算
+# 助理名稱只在它當主詞做規劃的事時才算（「Claude 估計」），人名裡的同一個字（Claude Monet）不算
+CARD_PROCESS = re.compile(r"使用者|(?:" + "|".join(ASSISTANTS) + r")\s*(?:估|評估|推算|抓|查|找|認為|判斷|建議|排)|查詢於|搜尋摘要|二手轉述|沒有找到|[\w-]+\.(?:json|md)\b")
+CARD_LINK = re.compile(r"\[([^\]]*)\]\([^)\s]+\)")  # 卡片上只看得到連結文字：字數和用語都照連結文字算
+CARD_RULES = {  # 規則 → 提醒的說法；一趟旅程一條規則彙整成一行
+    "prose": "的判斷、介紹或停留依據要改寫（各欄只寫規定的句數、不用分號串句、不超過上限）",
+    "notes": "的「要注意」超過 {0} 條或有一條超過 {1} 字".format(*CARD_NOTES),
+    "facts": "的實用資訊有名稱或值太長（好幾個選項擠在一個值的拆成 items）",
+    "labels": "的實用資訊沒用固定的項目名稱、名稱結尾帶括號，或同一個名稱出現兩次",
+    "process": "的卡片文字寫了查證過程或檔名（搬到 agent_notes）",
+    "roles": "的卡片文字提到同行者（這趟的安排寫進行程或預訂清單）",
+    "titles": "的來源標題寫了日期（搬到那個來源的 as_of）",
+}
+
+
+def card_rules(place: dict, roles: tuple[str, ...]) -> set[str]:
+    """一筆地點的卡片文字違反了哪幾條規則（CARD_RULES 的鍵）。型別由 schema 擋，這裡遇到不對的就跳過。"""
+    hit, shown = set(), []
+    season, visit = place.get("season") or {}, place.get("visit") or {}
+    prose = {"season.why": season.get("why"), "summary": place.get("summary"), "detail": place.get("detail"), "visit.note": visit.get("note")}
+    for key, text in prose.items():
+        if not isinstance(text, str):
+            continue
+        text = CARD_LINK.sub(r"\1", text)
+        shown.append(text)
+        plain = text
+        while (stripped := CARD_ASIDE.sub("", plain)) != plain:  # 巢狀的括號由內往外去掉
+            plain = stripped
+        sentences, length = CARD_PROSE[key]
+        if len(text) > length or len([part for part in re.split(r"[。！？\n]", plain) if part.strip()]) > sentences or re.search("[；;]", plain):
+            hit.add("prose")
+    notes = [CARD_LINK.sub(r"\1", note) for note in season.get("notes") or [] if isinstance(note, str)]
+    shown += notes
+    sentences = list(shown)  # 同行者只查句子：實用資訊的「小孩」「長輩」是票種，不是這趟的人
+    if len(notes) > CARD_NOTES[0] or any(len(note) > CARD_NOTES[1] for note in notes):
+        hit.add("notes")
+    facts = [fact for fact in place.get("facts") or [] if isinstance(fact, dict)]
+    labels = [fact["label"] for fact in facts if isinstance(fact.get("label"), str)]
+    if any(label in CORE_SYNONYMS or label.endswith(("）", ")")) for label in labels) or len(set(labels)) < len(labels):
+        hit.add("labels")
+    for fact in facts:
+        items = [item for item in fact.get("items") or [] if isinstance(item, dict)]
+        sized = [("label", fact.get("label")), ("value", fact.get("value")), ("note", fact.get("note")),
+                 *((limit, item.get(key)) for item in items for limit, key in (("name", "name"), ("item_value", "value"), ("note", "note")))]
+        texts = [(limit, text) for limit, text in sized if isinstance(text, str)]
+        shown += [text for _, text in texts]
+        if any(len(text) > CARD_FACT[limit] for limit, text in texts):
+            hit.add("facts")
+    if any(CARD_PROCESS.search(text) for text in shown):
+        hit.add("process")
+    if any(role in text for role in roles if role.strip() for text in sentences):
+        hit.add("roles")
+    sources = [*(place.get("sources") or []), *(visit.get("sources") or [])]
+    if any(isinstance(source, dict) and isinstance(source.get("title"), str) and re.search(r"查詢於|\d{4}-\d{2}-\d{2}", source["title"]) for source in sources):
+        hit.add("titles")
+    return hit
+
+
+def card_warnings(trip: Trip, roles: tuple[str, ...]) -> list[str]:
+    """地點卡片的文字沒照 guides/card-text.md 寫的：一條規則一行，排進行程的地點列在前面。只提醒，不擋保存。"""
+    folder = trip.path / "places"
+    if not folder.is_dir():
+        return []
+    planned = plan_place_ids(trip)
+    ids = sorted((path.stem for path in folder.glob("*.json")), key=lambda i: (planned.index(i) if i in planned else len(planned), i))
+    found: dict[str, list[str]] = {rule: [] for rule in CARD_RULES}
+    for i in ids:
+        try:
+            place = json.loads((folder / f"{i}.json").read_text(encoding="utf-8"))
+            rules = card_rules(place, roles) if isinstance(place, dict) else set()
+        except (OSError, ValueError, TypeError, AttributeError):  # 壞掉的紀錄由 check_records 擋
+            continue
+        for rule in rules:
+            found[rule].append(i)
+    return [f"{TRIPS}/{trip.slug}/places：{len(hit)} 個地點{CARD_RULES[rule]}：{'、'.join(hit[:5])}{f' 等 {len(hit)} 個' if len(hit) > 5 else ''}"
+            f"，照 {RUN} guide rewrite-cards 改" for rule, hit in found.items() if hit]
 
 
 @dataclass
@@ -380,6 +466,7 @@ def inspect_data(root: Path, today: date) -> CheckReport:
                 problems.extend(str(error).splitlines())
         report.pages[t.slug] = views
     warnings += [w for t in trips for w in stale_plan_places(root, t, today)]
+    warnings += [w for t in trips if t.active for w in card_warnings(t, cfg.roles)]  # 結束的旅程不必改寫
     problems += check_research(root)
     problems += check_pii(root)
     problems += check_conflicts(root)

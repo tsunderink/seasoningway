@@ -17,6 +17,7 @@ from decimal import Decimal
 from pathlib import Path
 
 from seasoningway import __version__, budget, checks, cli, common, config, gitops, migration, pii, project, records, status, trips, views
+from seasoningway.guides import guide
 
 from fixture_project import seed_project
 
@@ -360,6 +361,7 @@ class RepoTest(unittest.TestCase):
         self.assertEqual(config.load_config(self.root).format, config.FORMAT)
         self.assertIn("trips/2099-01-example-city/places：2 個地點檔改成新欄位（項目名稱的出處移到 source 3 項、同義的項目改用固定名稱 2 項、"
                       "season.note 改成條列的 season.notes 1 筆、停留時間標成來源建議 1 筆、停留時間標成估計 1 筆、來源標題裡的查詢日期移到 as_of 2 項）", out.getvalue())
+        self.assertIn("第 6 版：句子沒有改寫：要照新規則改寫的地點由 check 以 ⚠️ 列出，照 python3 sw.py guide rewrite-cards 分批改", out.getvalue())
         garden = json.loads((self.trip.path / "places/garden.json").read_text(encoding="utf-8"))
         self.assertEqual(garden["season"], {"tier": 3, "why": "雪吊已經架好", "notes": ["池面可能結冰", "步道（北側。）封閉", "茶屋冬季休息"]})
         self.assertEqual(garden["facts"], [
@@ -409,6 +411,76 @@ class RepoTest(unittest.TestCase):
                  "sources": [{"url": "https://example.com/a", "title": "出處甲（查詢於 2098-11-12）"}], "visit": {"by": "user", "sources": "不是清單"}}
         self.assertEqual(migration.card_fields_v6(place, ("範例評網",)), none | {"source": 1, "date": 1})
         self.assertEqual([f["label"] for f in place["facts"]], ["營業", "費用（出處）", "預約（範例評網站內）"])
+
+    def test_card_rules_flag_text_that_needs_rewriting(self):
+        ok = {"summary": "河邊的庭園。", "detail": "先逛池子。再喝茶。最後從北門出去。", "season": {"tier": 3, "why": "雪吊架好了，值得順路去。", "notes": ["池面結冰"] * 5},
+              "facts": [{"label": "入住／退房", "value": "15:00（最晚 22:00；逾時要先聯絡）"}, {"label": "費用", "note": "大人", "items": [{"name": "一日券", "value": "¥600", "note": "含茶"}, {"name": "長輩", "value": "¥300"}]}],
+              "visit": {"note": "逛一圈 40 分鐘（含拍照。不含茶屋）。", "sources": [{"url": "https://example.com", "title": "官網（票價）"}]},
+              "sources": [{"url": "research/a.md"}], "agent_notes": ["使用者說過想去；見 research/a.md，查詢於 2098-11-10"], "unconfirmed": ["沒有找到票價頁"]}
+        self.assertEqual(checks.card_rules(ok, ("長輩",)), set())
+        linked = {"detail": "先逛池子。再喝茶。比較見[筆記](research/" + "a" * 150 + ".md)。"}  # 只算看得到的連結文字
+        self.assertEqual(checks.card_rules(linked, ()), set())
+        for place in ({"summary": "Claude Monet 晚年住的故居。"}, {"summary": "Yahoo!巨蛋旁的商場。"}, {"detail": "本殿（建於江戶時代。（現存）木造）的寺院。"}):
+            self.assertEqual(checks.card_rules(place, ("",)), set(), place)  # 人名、店名、巢狀括號、空的代稱都不算
+        cases = {
+            "prose": [{"summary": "庭園。有茶屋。"}, {"season": {"why": "值得；人少"}}, {"detail": "一。二。三。四。"}, {"detail": "字" * 161},
+                      {"visit": {"note": "先逛池子。再喝茶。"}}, {"season": {"why": "字" * 51}}],
+            "notes": [{"season": {"notes": ["一"] * 6}}, {"season": {"notes": ["字" * 41]}}],
+            "facts": [{"facts": [{"label": "營業時間說明", "value": "9:00"}]}, {"facts": [{"label": "費用", "value": "字" * 41}]},
+                      {"facts": [{"label": "費用", "items": [{"name": "字" * 13, "value": "¥1"}]}]},
+                      {"facts": [{"label": "費用", "items": [{"name": "大人", "value": "字" * 17}]}]},
+                      {"facts": [{"label": "費用", "note": "字" * 41, "items": [{"name": "大人", "value": "¥1"}]}]}],
+            "labels": [{"facts": [{"label": "營業時間", "value": "9:00"}]}, {"facts": [{"label": "費用", "value": "¥1"}, {"label": "費用", "value": "¥2"}]},
+                       {"facts": [{"label": "費用(A)", "value": "¥1"}]}],
+            "process": [{"summary": "使用者指定的庭園"}, {"season": {"notes": ["Claude 估計人不多"]}}, {"facts": [{"label": "費用", "value": "見 research/a.md"}]},
+                        {"visit": {"note": "沒有找到公開的建議時間"}}, {"facts": [{"label": "費用", "items": [{"name": "大人", "value": "¥1", "note": "查詢於 2098-11-10"}]}]}],
+            "roles": [{"detail": "長輩在茶屋等"}],
+            "titles": [{"sources": [{"url": "https://example.com", "title": "官網（查詢於 2098-11-10）"}]},
+                       {"visit": {"sources": [{"url": "https://example.com", "title": "官網 2098-11-10"}]}}],
+        }
+        self.assertEqual(set(cases), set(checks.CARD_RULES))
+        for rule, places in cases.items():
+            for place in places:
+                with self.subTest(rule, place=place):
+                    self.assertEqual(checks.card_rules(place, ("長輩",)), {rule})
+
+    def test_check_lists_cards_to_rewrite_with_planned_places_first(self):
+        self.assertEqual(checks.card_warnings(self.trip, ()), [])  # 還沒有 places/
+        base = {"region": "範例縣", "location": {"lat": 30.0, "lon": 140.0}, "categories": ["sight"], "season": {"tier": 3, "why": "值得順路去。"},
+                "sources": [{"url": "https://example.com"}], "as_of": TODAY.isoformat()}
+        for i in "abcdefg":
+            self.write_record(f"places/{i}.json", {"id": i, "name": f"範例{i}", "summary": "庭園。有茶屋。", **base})
+        self.write_record("places/fine.json", {"id": "fine", "name": "範例", "summary": "庭園。", **base})
+        self.write_record("places/broken.json", {"id": "broken", "summary": ["不是文字"]})
+        self.write_record("itinerary.json", {"days": [{"date": "2099-01-01", "places": ["f", "fine"], "stay_place": "c"}]})
+        expected = ("trips/2099-01-example-city/places：7 個地點的判斷、介紹或停留依據要改寫（各欄只寫規定的句數、不用分號串句、不超過上限）："
+                    "f、c、a、b、d 等 7 個，照 python3 sw.py guide rewrite-cards 改")
+        self.assertEqual(checks.card_warnings(self.trip, ()), [expected])
+        (self.trip.path / "places/broken.json").unlink()
+        problems, warnings = checks.run_check(self.root, TODAY)
+        self.assertEqual(problems, [])
+        self.assertIn(expected, warnings)
+        readme = self.trip.path / "README.md"
+        readme.write_text(readme.read_text(encoding="utf-8").replace("status: 規劃中", "status: 已結束"), encoding="utf-8")
+        self.assertNotIn(expected, checks.run_check(self.root, TODAY)[1])  # 結束的旅程不提醒改寫
+
+    def test_card_text_guide_example_follows_its_own_rules(self):
+        text = guide("rewrite-cards")
+        self.assertIn("# 卡片文字", text)
+        for topic in ("scout", "recheck"):
+            self.assertIn("# 卡片文字", guide(topic))
+        example = re.search(r"```json\n(.*?)```", text, re.DOTALL).group(1)
+        self.write_record("places/example-ropeway.json", json.loads(example))
+        self.assertEqual(records.record_problems("trips/2099-01-example-city/places/example-ropeway.json",
+                                                 (self.trip.path / "places/example-ropeway.json").read_text(encoding="utf-8")), [])
+        self.assertEqual(checks.card_rules(json.loads(example), ()), set())
+        prose, facts = checks.CARD_PROSE, checks.CARD_FACT  # 指引的上限表和 check 的數字一致
+        for row in (f"| `season.why` | 這個月值不值得去 | 一句，{prose['season.why'][1]} 字 |", f"| `summary` | 這是什麼地方 | 一句，{prose['summary'][1]} 字 |",
+                    f"| `detail` | 去了怎麼玩 | 三句，{prose['detail'][1]} 字 |", f"| `season.notes` | 這個月要注意什麼 | 五條，每條 {checks.CARD_NOTES[1]} 字 |",
+                    f"| `facts[].label` | 項目名稱 | {facts['label']} 字 |", f"| `facts[].value` | 只有一個值的項目 | {facts['value']} 字 |",
+                    f"| `facts[].items[]` | 一個選項 | `name` {facts['name']} 字、`value` {facts['item_value']} 字、`note` {facts['note']} 字 |",
+                    f"| `visit.note` | 停留時間怎麼分配 | 一句，{prose['visit.note'][1]} 字 |"):
+            self.assertIn(row, text)
 
     def test_migrate_refuses_versions_it_cannot_upgrade(self):
         self.set_config(f"format = {config.FORMAT}", f"format = {config.FORMAT + 1}")

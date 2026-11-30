@@ -59,7 +59,7 @@ AGENTS.md 等轉接檔     由 init、upgrade 產生（adapters.md）
 | 指令 | 行為 |
 |---|---|
 | `status` | 開場用。工作區乾淨時快轉同步（`git.mode` 為 `main`、`branch`），否則只提醒；啟用 git hooks；視情況自動升級（第 7 節）；沒有 Git 作者時提醒。接著列出進行中的旅程、下一步與 `check` 的結果 |
-| `check` | 只驗證：設定、轉接檔（[adapters.md](adapters.md#比對)）、schema、領域規則、引用、連結、過期、個資、衝突標記、發布狀態。問題（✗）使結束碼為 1，提醒（⚠️）不影響 |
+| `check` | 只驗證：設定、轉接檔（[adapters.md](adapters.md#比對)）、schema、領域規則、引用、連結、過期、卡片文字、個資、衝突標記、發布狀態。問題（✗）使結束碼為 1，提醒（⚠️）不影響 |
 | `render [旅程]` | 驗證（同 `check`），通過才產生 `out/<旅程>/`；未指定旅程時另產生 `out/index.md`。未通過則逐項列出問題，保留既有產物 |
 | `save [-m 說明]` | 驗證、commit、同步，見下 |
 | `save --check` | 唯讀。回報未通過的驗證、未保存的改動、未 push 的 commit、缺少的 Git 作者 |
@@ -97,7 +97,7 @@ AGENTS.md 等轉接檔     由 init、upgrade 產生（adapters.md）
 
 依序由前到後：
 
-1. **schema**：盡量嚴格（列舉、格式、必填、不允許未定義欄位）。每個 JSON 以 `$schema` 指向引擎 repo 公開的 schema，任何 agent 都能自行驗證；本機驗證用安裝版本隨附的 schema。
+1. **schema**：盡量嚴格（列舉、格式、必填、不允許未定義欄位）。文字的長度與寫法不放進 schema，由 `check` 提醒（[data-spec.md](data-spec.md#3-紀錄)「卡片文字」）：`migrate` 改寫不了句子，放進 schema 會讓升級後的資料無法保存。每個 JSON 以 `$schema` 指向引擎 repo 公開的 schema，任何 agent 都能自行驗證；本機驗證用安裝版本隨附的 schema。
 2. **寫入後**：寫檔的 agent 執行 `check` 並自行修正；讀網頁的 subagent 的成果也由主 session 寫入與檢查（[adapters.md](adapters.md#subagent)）。
 3. **`render`、`save`、git hooks**：驗證未通過即不產出、不保存、不 commit。對任何 agent 都成立。
 4. **截圖檢查**：以無頭瀏覽器在手機、平板、桌面尺寸檢視頁面（`guide check-page`）。
