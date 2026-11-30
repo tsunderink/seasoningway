@@ -44,7 +44,7 @@ BASEMAP_NODE = {"maplibre-gl": "maplibre-gl@5", "@protomaps/basemaps": "@protoma
 
 def prepare_basemap_tools(work: Path) -> None:
     """裝好畫底圖的工具：Python 套件裝進執行引擎的環境，Node 套件裝進工作目錄。
-    已經有的不重裝；Playwright 有全域可用的（例如雲端環境預先裝好的）就用那份，不另外下載瀏覽器。"""
+    已經有的不重裝；Playwright 有全域可用、開得了瀏覽器的（例如雲端環境預先裝好的）就用那份，不另外下載瀏覽器。"""
     missing = [package for module, package in BASEMAP_PYTHON.items() if importlib.util.find_spec(module) is None]
     if missing:
         print(f"安裝畫底圖用的 Python 套件：{' '.join(missing)}", flush=True)
@@ -54,14 +54,17 @@ def prepare_basemap_tools(work: Path) -> None:
     node_modules = work / "node_modules"
     packages = [spec for name, spec in BASEMAP_NODE.items() if not (node_modules / name).is_dir()]
     node_path = os.pathsep.join([str(node_modules), *filter(None, [os.environ.get("NODE_PATH")])])
-    # 要找得到 Playwright，它的 Chromium 也要已下載：只裝了套件、下載瀏覽器時失敗的，下次要補下載
-    check = "process.exit(require('fs').existsSync(require('playwright').chromium.executablePath()) ? 0 : 1)"
+    # 實際開關一次瀏覽器：找不到 Playwright（或套件壞了）結束碼 1，要（重）裝套件；開不了瀏覽器結束碼 2，要下載 Chromium。
+    # 只看資料夾或瀏覽器檔案在不在不夠：npm 中斷留下的半套、只下載了一半的瀏覽器都會被當成已裝好
+    check = ("let p; try { p = require('playwright'); } catch { process.exit(1); }"
+             " p.chromium.launch().then(b => b.close()).then(() => process.exit(0), () => process.exit(2));")
     try:
-        has_browser = subprocess.run(["node", "-e", check], capture_output=True, cwd=work if work.is_dir() else None,
-                                     env={**os.environ, "NODE_PATH": node_path}).returncode == 0
+        status = subprocess.run(["node", "-e", check], capture_output=True, cwd=work if work.is_dir() else None,
+                                env={**os.environ, "NODE_PATH": node_path}).returncode
     except FileNotFoundError:
         raise Problem("畫底圖需要 Node.js：請使用者安裝 Node.js 後再執行一次；畫不了就告訴使用者這頁沒有底圖") from None
-    if not has_browser and not (node_modules / "playwright").is_dir():
+    # 開不了瀏覽器、用的又是全域的 Playwright 時，也在工作目錄裝一份：之後的下載和畫圖都用這份（NODE_PATH 先找工作目錄）
+    if status not in (0, 2) or (status == 2 and not (node_modules / "playwright").is_dir()):
         packages.append("playwright")
     if packages:
         if npm is None:
@@ -69,7 +72,7 @@ def prepare_basemap_tools(work: Path) -> None:
         work.mkdir(parents=True, exist_ok=True)
         print(f"安裝畫底圖用的 Node 套件到 {work}：{' '.join(packages)}", flush=True)
         subprocess.run([npm, "install", "--no-audit", "--no-fund", "--prefix", str(work), *packages], check=True)
-    if not has_browser:
+    if status != 0:
         print("下載畫底圖用的無頭 Chromium", flush=True)
         subprocess.run(["node", str(node_modules / "playwright/cli.js"), "install", "chromium"], check=True)
 

@@ -35,7 +35,7 @@
 | `python3 sw.py fetch <旅程> basemap` | 繪製底圖，哪個地區都能畫。範圍、地名語言見 map schema 的 `basemap`，鐵路與建置日期的選項見 `--help`；用 `--rail` 時出處寫進 `basemap.credits`。Protomaps 每日建置只保留最近幾天，預設用最近的一個。三個地點、約 150 公里見方的旅程約 15 分鐘 |
 | `python3 sw.py fetch <旅程> place-ids --ids <ID …>` | 查指定地點的 Place ID；只查排進行程的點（demo key 額度有限）。其他選取方式與接受較遠候選的參數見 `python3 sw.py fetch <旅程> place-ids --help`。金鑰取自環境變數 `GOOG_MAPS_DEMO_KEY`，未設定時由環境的網路密鑰補上。查完重新 `render` 並發布 |
 
-底圖工具的需求：Node.js（含 npm）與網路。缺的套件 `fetch basemap` 自動安裝：Python 的 `pmtiles shapely mapbox-vector-tile requests pillow numpy` 裝進執行引擎的環境；Node 的 `maplibre-gl@5`、`@protomaps/basemaps@5` 裝進工作目錄（`--work`，預設見 `--help`），找不到 Playwright 時連同無頭 Chromium 也裝進去。細節見 [basemap_tiles.py](../src/seasoningway/tripmap/basemap_tiles.py)。
+底圖工具的需求：Node.js（含 npm）與網路。缺的套件 `fetch basemap` 自動安裝：Python 的 `pmtiles shapely mapbox-vector-tile requests pillow numpy` 裝進執行引擎的環境；Node 的 `maplibre-gl@5`、`@protomaps/basemaps@5` 裝進工作目錄（`--work`，預設見 `--help`），Playwright 找不到、套件不完整或開不了瀏覽器時，在工作目錄裝（或重裝）Playwright 並下載無頭 Chromium（需要網路，約 150 MB）。細節見 [basemap_tiles.py](../src/seasoningway/tripmap/basemap_tiles.py)。
 
 `render` 對還沒畫底圖的地圖頁印出提醒，並列出發布時要上傳的檔數：地圖頁是 `index.html` 加圖磚、照片，只傳 `index.html` 就沒有底圖。
 

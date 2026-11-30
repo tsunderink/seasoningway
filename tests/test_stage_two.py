@@ -225,44 +225,42 @@ class StageTwoTest(unittest.TestCase):
         prepare.assert_called_once_with(fetch.BASEMAP_WORK.expanduser().resolve())
 
     def test_fetch_basemap_installs_missing_tools(self):
-        """缺的底圖工具自動安裝：Python 套件裝進執行引擎的環境，Node 套件裝進工作目錄；已有的不重裝。"""
+        """缺的底圖工具自動安裝：Python 套件裝進執行引擎的環境，Node 套件裝進工作目錄；已有、能用的不重裝。"""
         work = self.root.parent / "work"
-        calls = []
+        node_modules = work / "node_modules"
+        npm = ["/bin/npm", "install", "--no-audit", "--no-fund", "--prefix", str(work)]
+        chromium = ["node", str(node_modules / "playwright/cli.js"), "install", "chromium"]
 
-        def run(cmd, **kwargs):
-            calls.append(cmd)
-            return mock.Mock(returncode=1 if cmd[:2] == ["node", "-e"] else 0)
+        def prepare(status, missing=()):
+            """status 是檢查 Playwright 的結束碼：0 能開瀏覽器、1 找不到套件、2 開不了瀏覽器。回傳檢查以外的指令。"""
+            calls = []
 
-        missing = {"pmtiles"}
-        with mock.patch("importlib.util.find_spec", side_effect=lambda name: None if name in missing else object()), \
-                mock.patch("shutil.which", return_value="/bin/npm"), mock.patch("subprocess.run", side_effect=run), \
-                contextlib.redirect_stdout(io.StringIO()):
-            fetch.prepare_basemap_tools(work)
-            self.assertEqual(calls[0][1:], ["-m", "pip", "install", "--quiet", "pmtiles"])
-            self.assertEqual(calls[2], ["/bin/npm", "install", "--no-audit", "--no-fund", "--prefix", str(work),
-                                        "maplibre-gl@5", "@protomaps/basemaps@5", "playwright"])
-            self.assertEqual(calls[3][1:], [str(work / "node_modules/playwright/cli.js"), "install", "chromium"])
-            # 都有了：只檢查 Playwright，不安裝
-            missing.clear(); calls.clear()
-            (work / "node_modules/maplibre-gl").mkdir(parents=True)
-            (work / "node_modules/@protomaps/basemaps").mkdir(parents=True)
-            with mock.patch("subprocess.run", side_effect=lambda cmd, **kw: calls.append(cmd) or mock.Mock(returncode=0)):
+            def run(cmd, **kwargs):
+                calls.append(cmd)
+                return mock.Mock(returncode=status if cmd[:2] == ["node", "-e"] else 0)
+
+            with mock.patch("importlib.util.find_spec", side_effect=lambda name: None if name in missing else object()), \
+                    mock.patch("shutil.which", return_value="/bin/npm"), mock.patch("subprocess.run", side_effect=run), \
+                    contextlib.redirect_stdout(io.StringIO()):
                 fetch.prepare_basemap_tools(work)
-            self.assertEqual(len(calls), 1)
-            # 上次裝了 Playwright 套件、下載 Chromium 時失敗：這次不重裝套件，只補下載瀏覽器
-            (work / "node_modules/playwright").mkdir(parents=True)
-            calls.clear()
-            fetch.prepare_basemap_tools(work)
-            self.assertEqual(calls[0][:2], ["node", "-e"])
-            self.assertIn("executablePath", calls[0][2])
-            self.assertEqual(calls[1][1:], [str(work / "node_modules/playwright/cli.js"), "install", "chromium"])
-            self.assertEqual(len(calls), 2)
+            self.assertIn("chromium.launch()", next(c for c in calls if c[:2] == ["node", "-e"])[2])
+            return [c for c in calls if c[:2] != ["node", "-e"]]
+
+        calls = prepare(1, missing={"pmtiles"})  # 第一次：什麼都沒有
+        self.assertEqual(calls[0][1:], ["-m", "pip", "install", "--quiet", "pmtiles"])
+        self.assertEqual(calls[1:], [npm + ["maplibre-gl@5", "@protomaps/basemaps@5", "playwright"], chromium])
+        (node_modules / "maplibre-gl").mkdir(parents=True)
+        (node_modules / "@protomaps/basemaps").mkdir(parents=True)
+        self.assertEqual(prepare(0), [])  # 都有了、開得了瀏覽器：不安裝
+        self.assertEqual(prepare(2), [npm + ["playwright"], chromium])  # 全域的 Playwright 開不了瀏覽器：工作目錄裝一份再下載
+        (node_modules / "playwright").mkdir()
+        self.assertEqual(prepare(2), [chromium])  # 上次下載瀏覽器失敗：只補下載
+        self.assertEqual(prepare(1), [npm + ["playwright"], chromium])  # 工作目錄的 Playwright 不完整：重裝
 
         with mock.patch("importlib.util.find_spec", return_value=object()), \
                 mock.patch("subprocess.run", side_effect=FileNotFoundError("node")):
             with self.assertRaisesRegex(Problem, "需要 Node.js"):
                 fetch.prepare_basemap_tools(work)
-
 
 if __name__ == "__main__":
     unittest.main()
