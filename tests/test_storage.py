@@ -24,12 +24,14 @@ class ProjectFolderBase(DataRepoTest):
         self.env.update({FOLDER_ENV: str(self.folder), "HOME": str(self.home)})
         # 直接呼叫引擎函式的測試，git hooks 也要用測試中的引擎
         self.enterContext(mock.patch.dict("os.environ", {FOLDER_ENV: str(self.folder), "HOME": str(self.home),
-                                                         INSTALL_ENV: TEST_SOURCE}))
+                                                         INSTALL_ENV: TEST_SOURCE,
+                                                         **{key: value for key, value in self.env.items()
+                                                            if key.startswith("GIT_")}}))
         self.bare = self.folder / "seasoningway/data.git"
         self.clone = self.home / "seasoningway-data"
 
     def create_project(self):
-        self.folder.mkdir()
+        self.folder.mkdir(exist_ok=True)
         fake_engine(self.clone)  # clone 裡的 git hooks 透過 sw.py 執行測試中的引擎
         return self.ok(self.cli("init", "--project"))
 
@@ -161,6 +163,60 @@ class ProjectFolderTest(ProjectFolderBase):
         self.on_main(self.clone, "profile/a.md", "profile/b.md", "profile/c.md")
         self.ok(self.git(f"--git-dir={self.bare}", "merge-base", "--is-ancestor", pushed, "main"))
         self.assertEqual(self.remote("log", "--format=%H", "main", "--", "profile/a.md").split(), [pushed])
+
+    def test_init_project_refuses_files_in_clone_and_undoes_a_failed_first_save(self):
+        self.folder.mkdir()
+        self.clone.mkdir()
+        (self.clone / "notes.txt").write_text("筆記\n", encoding="utf-8")
+        result = self.cli("init", "--project")
+        self.assertIn("已有其他檔案", result.stderr)
+        self.assertFalse(self.bare.exists())
+        (self.clone / "notes.txt").unlink()
+
+        engine = fake_engine(self.clone)
+        engine.write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")  # pre-commit hook 失敗
+        self.assertNotEqual(self.cli("init", "--project").returncode, 0)
+        self.assertFalse(self.bare.exists())
+        self.assertFalse((self.folder / "seasoningway/sw.py").exists())
+        self.assertEqual([child.name for child in self.clone.iterdir()], [".venv"])
+        self.create_project()  # 復原後可以重來
+        self.on_main(self.clone, "AGENTS.md")
+
+    def test_save_pushes_a_session_branch_that_lags_behind(self):
+        self.create_project()
+        before = self.remote("rev-parse", "main").strip()
+        session = "sessions/" + self.ok(self.git("config", "seasoningway.session", cwd=self.clone)).strip()
+        self.edit(self.clone, "profile/a.md", "甲\n")
+        self.ok(self.cli("save", cwd=self.clone))
+        self.remote("update-ref", f"refs/heads/{session}", before)  # 模擬只有 main 推上
+        self.ok(self.git("fetch", "--quiet", "origin", cwd=self.clone))
+        self.ok(self.cli("save", cwd=self.clone))
+        self.assertEqual(self.remote("rev-parse", session), self.remote("rev-parse", "main"))
+
+    def test_status_with_an_upgrade_due_leaves_merging_to_the_upgrade_save(self):
+        from seasoningway import cli, status
+        self.create_project()
+        other = self.second_clone()
+        self.edit(other, "profile/b.md", "乙\n")
+        self.ok(self.cli("save", cwd=other))
+        with mock.patch.object(status, "upgrade_due", return_value=True), \
+                mock.patch.object(status, "auto_upgrade", return_value="已自動升級") as upgrade, \
+                mock.patch.object(status, "cmd_save", side_effect=AssertionError("不該在升級前保存")):
+            cli.main(["status"], root=self.clone)
+        upgrade.assert_called_once()
+
+    def test_prune_keeps_a_session_that_moved_since_the_fetch(self):
+        self.create_project()
+        other = self.second_clone()
+        self.edit(other, "profile/b.md", "乙\n")
+        self.ok(self.cli("save", cwd=other))
+        self.ok(self.git("fetch", "--prune", "origin", cwd=self.clone))
+        self.edit(other, "profile/c.md", "丙\n")
+        self.ok(self.cli("save", cwd=other))  # 抓取之後 sessions/<other> 又往前
+        prune_sessions(self.clone, "origin", date.today() + timedelta(days=8))
+        names = self.remote("for-each-ref", "--format=%(refname)", "refs/heads/sessions/").split()
+        session = self.ok(self.git("config", "seasoningway.session", cwd=other)).strip()
+        self.assertIn(f"refs/heads/sessions/{session}", names)
 
     def test_status_prunes_merged_sessions_after_seven_days(self):
         self.create_project()

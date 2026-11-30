@@ -57,23 +57,26 @@ def prune_sessions(root: Path, remote: str, today: date) -> None:
     cutoff = datetime.combine(today - timedelta(days=SESSION_DAYS), datetime.min.time()).timestamp()
     for ref, stamp in remote_sessions(root, remote):
         if stamp < cutoff and contains(root, ref, f"refs/remotes/{remote}/main"):
-            branch = SESSIONS + ref.rsplit("/" + SESSIONS, 1)[1]
-            run_git(root, "push", remote, "--delete", branch)
+            branch = f"refs/heads/{SESSIONS}" + ref.rsplit("/" + SESSIONS, 1)[1]
+            sha = checked_git(root, "rev-parse", ref).strip()
+            # 只在遠端仍是抓到的那個 commit 時刪：期間有新 push 就留著
+            run_git(root, "push", f"--force-with-lease={branch}:{sha}", remote, f":{branch}")
 
 
-def sync_project(root: Path, target, today: date) -> None:
-    """project 模式：抓取 main 與所有 sessions/*；本地或 sessions/* 有 main 沒有的 commit 時由 save 併回並推送。"""
+def sync_project(root: Path, target, today: date) -> bool:
+    """project 模式：抓取 main 與所有 sessions/* 並快轉。回傳本地或 sessions/* 是否有 main 沒有的 commit，
+    有的話由 cmd_status 交給 save 併回並推送（要升級時由升級後的 save 一起做）。"""
     git_sync(root, "fetch", "--prune", target.remote)
     if run_git(root, "show-ref", "--verify", "--quiet", target.tracking).returncode:
-        return  # 遠端還沒有 main：下一次 save 建立
+        return False  # 遠端還沒有 main：下一次 save 建立
     if contains(root, "HEAD", target.tracking):
         checked_git(root, "merge", "--ff-only", target.tracking)
-    if not contains(root, "HEAD", target.tracking) or unmerged_sessions(root, target):
-        cmd_save(argparse.Namespace(check=False, message="併回其他對話的保存"), root, today)
     prune_sessions(root, target.remote, today)
+    return not contains(root, "HEAD", target.tracking) or bool(unmerged_sessions(root, target))
 
 
-def sync_status(root: Path, mode: str, today: date) -> None:
+def sync_status(root: Path, mode: str, today: date) -> bool:
+    """快轉同步；回傳 project 模式是否還要 save 併回。"""
     if error := git_repo_problem(root):
         raise Problem(error)
     if operation := active_operation(root):
@@ -89,7 +92,7 @@ def sync_status(root: Path, mode: str, today: date) -> None:
         raise Problem("工作區有未保存的改動，請先處理")
     target = sync_target(root, mode)
     if not target:
-        return
+        return False
     if target.project:
         return sync_project(root, target, today)
     git_sync(root, "fetch", target.remote, target.ref)
@@ -102,6 +105,7 @@ def sync_status(root: Path, mode: str, today: date) -> None:
     finally:
         if moved and not path.exists():  # 快轉失敗
             write_text(path, launcher)
+    return False
 
 
 def version_key(text: str) -> tuple[int, ...] | None:
@@ -158,15 +162,17 @@ def cmd_status(args, root: Path, today: date) -> int:
         notes.append(warning)
     elif upgrade or not config_errors:
         try:
-            sync_status(root, cfg.git_mode or "local", today)
+            pending = sync_status(root, cfg.git_mode or "local", today)
         except Problem as error:
             notes.append(f"還沒自動升級到引擎 {__version__}：{error}" if upgrade else str(error))
         else:
-            if upgrade:
-                try:
-                    notes.append(auto_upgrade(root, today))
-                except Problem as error:
-                    notes.append(str(error))
+            try:
+                if upgrade:
+                    notes.append(auto_upgrade(root, today))  # 升級後的 save 也併回 sessions/*
+                elif pending:
+                    cmd_save(argparse.Namespace(check=False, message="併回其他對話的保存"), root, today)
+            except Problem as error:
+                notes.append(str(error) if upgrade else f"併回其他對話的保存沒有完成：{error}")
     notes = [note for note in notes if note]
     print_active_trips(root)
     problems, warnings = run_check(root, today)

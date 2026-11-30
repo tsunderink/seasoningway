@@ -3,13 +3,14 @@ import errno
 import json
 import os
 import re
+import shutil
 import tomllib
 from enum import Enum
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from . import __version__, config, storage
-from .common import CONFIG, LAUNCHER, RUN, TRIPS, Problem
+from .common import CONFIG, LAUNCHER, RUN, TRIPS, VENV, Problem
 from .files import replace_paths, write_text
 from .gitops import checked_git, enable_hooks, git_repo_problem, identity_problem, run_git, trust
 from .guides import TOPICS, guide
@@ -335,6 +336,18 @@ def update_folder_launcher() -> None:
         write_text(path, text)
 
 
+def undo_project(bare: Path, clone: Path) -> None:
+    """第一次推送前失敗時復原，讓 init --project 能重來；遠端已有分支就不動。"""
+    if bare.is_dir() and run_git(bare, "for-each-ref", "--count=1").stdout.strip():
+        return
+    shutil.rmtree(bare, ignore_errors=True)
+    (storage.data_dir() / LAUNCHER).unlink(missing_ok=True)
+    if clone.is_dir() and not clone.is_symlink():
+        for child in clone.iterdir():
+            if child.name != VENV:
+                shutil.rmtree(child) if child.is_dir() and not child.is_symlink() else child.unlink()
+
+
 def init_project(today) -> int:
     """在 project 資料夾建立 bare repo 當 origin，在容器家目錄建立工作 clone，保存並推送第一個 commit。"""
     folder, bare, clone = storage.shared_folder(), storage.data_git(), storage.clone_dir()
@@ -342,25 +355,30 @@ def init_project(today) -> int:
         raise Problem(f"找不到 project 資料夾 {folder}：--project 只能在 Claude Code project 的對話裡用")
     if bare.exists():
         raise Problem(storage.init_route(False))
-    if clone.is_symlink() or (clone.exists() and (not clone.is_dir() or (clone / ".git").exists()
-                                                  or (clone / CONFIG).exists())):
-        raise Problem(f"{clone} 已有其他資料：請使用者確認後移走，再執行一次")
+    # 和資料夾的 sw.py 一樣只接受空目錄；.venv/ 是在這裡執行 sw.py 時留下的引擎
+    if clone.is_symlink() or (clone.exists() and (not clone.is_dir()
+                                                  or {child.name for child in clone.iterdir()} - {VENV})):
+        raise Problem(f"{clone} 已有其他檔案：請使用者確認後移走，再執行一次")
     if error := identity_problem(folder):
         raise Problem(error)
     storage.data_dir().mkdir(exist_ok=True)
     trust(bare)
-    checked_git(storage.data_dir(), "init", "--bare", "--initial-branch=main", bare.name)
-    # 保留分支的移動紀錄供救回；不自動 gc，避免兩個對話同時改寫共用的 packed-refs
-    checked_git(bare, "config", "core.logAllRefUpdates", "true")
-    checked_git(bare, "config", "gc.auto", "0")
-    clone.mkdir(parents=True, exist_ok=True)
-    checked_git(clone, "init", "--initial-branch=main")
-    checked_git(clone, "remote", "add", "origin", bare.as_posix())
-    create_repo(clone, project=True)
-    update_folder_launcher()
-    from argparse import Namespace
-    from .save import cmd_save
-    cmd_save(Namespace(check=False, message="建立旅程資料"), clone, today)
+    try:
+        checked_git(storage.data_dir(), "init", "--bare", "--initial-branch=main", bare.name)
+        # 保留分支的移動紀錄供救回；不自動 gc，避免兩個對話同時改寫共用的 packed-refs
+        checked_git(bare, "config", "core.logAllRefUpdates", "true")
+        checked_git(bare, "config", "gc.auto", "0")
+        clone.mkdir(parents=True, exist_ok=True)
+        checked_git(clone, "init", "--initial-branch=main")
+        checked_git(clone, "remote", "add", "origin", bare.as_posix())
+        create_repo(clone, project=True)
+        update_folder_launcher()
+        from argparse import Namespace
+        from .save import cmd_save
+        cmd_save(Namespace(check=False, message="建立旅程資料"), clone, today)
+    except BaseException:
+        undo_project(bare, clone)
+        raise
     print(f"已在 project 資料夾建立旅程資料（引擎 {__version__}），工作用的 clone 在 ~/{storage.CLONE}/。\n"
           f"請使用者把下面這段貼進 Project settings 的 project 指示，之後每個對話都會接上同一份資料：\n")
     print(storage.project_instructions())

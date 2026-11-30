@@ -215,8 +215,13 @@ def cmd_save(args, root: Path, today: date) -> int:
         if mode == "main":
             pull_main(root, target, marker)
             verify_data(root, today)
-        if unpushed_count(root, target):
-            refs = [f"HEAD:{target.ref}"] + ([f"HEAD:{session_ref(root)}"] if target.project else [])
+        session = session_ref(root) if target.project else None
+        # session 分支上次沒推上（main 推上了）時也要補推，否則 main 被蓋掉後就沒有分支指著這些 commit
+        lagging = session and run_git(root, "rev-parse", "--verify", "--quiet",
+                                      f"refs/remotes/{target.remote}/{session.removeprefix('refs/heads/')}"
+                                      ).stdout.strip() != checked_git(root, "rev-parse", "HEAD").strip()
+        if unpushed_count(root, target) or lagging:
+            refs = [f"HEAD:{target.ref}"] + ([f"HEAD:{session}"] if session else [])
             git_sync(root, "push", target.remote, *refs)
     print("已保存旅程資料" if committed or target else "沒有需要保存的改動")
     return 0
