@@ -19,6 +19,7 @@
      - `as_of` 是整筆的查詢日期：整筆的來源都對過才改成今天，同時刪掉 `sources` 裡各來源自己的 `as_of`（`visit.sources` 的跟著 `visit.as_of` 處理）；只對了一部分就不改，沒對的寫進那個檔的 `unconfirmed`。
      - 停留時間 `visit` 有自己的 `as_of`。
      - 只重查了其中一個來源時，整筆的 `as_of` 不改，把日期記在那個來源的 `as_of`。
+     - 改到卡片上的文字時照下方「卡片文字」寫；查證過程、來源不一致時採哪個寫進 `agent_notes`。
      - 電話、地址只放 `contact`。
    - `budget.json`：改 `items` 那一筆的金額或 `rates` 的匯率，連同 `as_of`、`source`，格式照該檔的 `$schema`。
 5. 同一段重複引用同一來源時，改成段首「來源：」一行。自己改檔時，每改完一個檔就執行 `python3 sw.py check`，修到沒有問題。subagent 不寫檔，把修改放在回報裡，由主 session 寫入後檢查。

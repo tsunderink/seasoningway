@@ -81,6 +81,14 @@ class MapTest(unittest.TestCase):
                     {"name": "大人", "value": "¥500"}, {"name": "小孩", "value": "¥200", "note": "備註"}]},
                 {"label": "營業", "value": "9:00–17:00"}]))
         self.write("cache/place_ids.json", {"asof": "2099-01-10", "note": "測試", "ids": {"temple": "ChIJ-test"}})
+        self.write("bookings.json", {"items": [
+            {"id": "inn-late", "item": "inn 第二段", "status": "已訂", "place": "inn", "date": "2099-01-20"},
+            {"id": "inn", "item": "inn 兩晚", "status": "已訂", "place": "inn", "date": "2099-01-02", "end_date": "2099-01-04",
+             "cancel_by": "2098-12-30", "platform": "[訂房網](https://example.com/book)", "details": [{"label": "房型", "value": "和室"}]},
+            {"id": "tour", "item": "temple 夜間參拜", "status": "已訂", "place": "temple", "date": "2099-01-02", "platform": "現場",
+             "details": [{"label": "時段", "value": "18:30"}]},
+            {"id": "garden", "item": "還沒訂的", "status": "待訂", "place": "station"},
+            {"id": "flight", "item": "機票", "status": "已訂"}]})
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -111,6 +119,11 @@ class MapTest(unittest.TestCase):
         self.assertNotIn("查證過程", json.dumps(data, ensure_ascii=False))
         self.assertEqual(station["facts"], [{"l": "地址", "v": "某處 1-1"}, {"l": "電話", "v": "+81-3-0000-0000"}])
         self.assertNotIn("tier", station)
+        self.assertEqual(spots["inn"]["booked"], [  # 已訂、指向地點的預訂，照日期排
+            {"i": "inn 兩晚", "d": "2099-01-02", "e": "2099-01-04", "c": "2098-12-30", "p": "訂房網", "pu": "https://example.com/book", "r": [["房型", "和室"]]},
+            {"i": "inn 第二段", "d": "2099-01-20"}])
+        self.assertEqual(temple["booked"], [{"i": "temple 夜間參拜", "d": "2099-01-02", "p": "現場", "r": [["時段", "18:30"]]}])
+        self.assertNotIn("booked", station)  # 待訂的不算
         self.assertEqual(data["trip"], {"start": "2099-01-01", "end": "2099-02-02", "home": "station", "holidays": {},
                                         "notes": {}, "preset": {
                                             "2099-01-01": {},
@@ -132,6 +145,11 @@ class MapTest(unittest.TestCase):
             page_data(MapTrip(self.trip))
         self.assertIn("categories 沒有定義：food", str(e.exception))
         self.write("places/temple.json", place("temple"))
+        self.write("bookings.json", {"items": [{"id": "a", "item": "x", "status": "已訂", "place": "hotel"}]})
+        with self.assertRaises(common.Problem) as e:
+            page_data(MapTrip(self.trip))
+        self.assertIn("bookings.json：items[0].place：地點 hotel 不存在", str(e.exception))
+        self.write("bookings.json", {"items": []})
         self.write("map/config.json", {**CONFIG, "home": "airport"})
         with self.assertRaises(common.Problem) as e:
             page_data(MapTrip(self.trip))
@@ -240,7 +258,8 @@ class MapTest(unittest.TestCase):
                 self.assertIn("已定住宿 2 / 32 晚", hotels)
                 self.assertEqual(r["maptoggle"], size == "phone")
                 card = " ".join(r["card"].split())
-                order = ["第 3 級", "（1 月，Claude 評估）", "理由", "1 月要注意", "注意一", "營業 9:00–17:00", "費用 條件", "大人 ¥500",
+                order = ["已訂", "第 3 級", "（1 月，Claude 評估）", "理由", "1 月要注意", "注意一", "你的預訂", "日期 1/2（五）", "時段 18:30", "平台 現場",
+                         "營業 9:00–17:00", "費用 條件", "大人 ¥500",
                          "小孩 ¥200 備註", "停留 1–1.5 小時 來源建議 依據", "其他 值", "Google 地圖", "官網", "B 3.5–3.6", "A 4.1", "來源：",
                          "時間 2099-01-12 查詢", "其餘查詢於 2099-01-10"]
                 at = [card.find(text) for text in order]
