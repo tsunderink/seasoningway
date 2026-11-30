@@ -51,7 +51,8 @@ def check_research(root: Path) -> list[str]:
 
 LINK_RE = re.compile(r"\]\(([^)\s]+)\)")
 PATH_TOKEN_RE = re.compile(r"[A-Za-z0-9_./%-]+")  # 一串路徑字元；提及從裡面挑（research_refs）
-URL_RE = re.compile(r"[a-z][a-z0-9+.-]*://[!-~]+", re.I)
+# 網址：到空白、非 ASCII 字元或右括號（Markdown 連結的結尾）為止。前面的條件讓一長串英數字只從開頭試一次
+URL_RE = re.compile(r"(?<![A-Za-z0-9+.-])[a-z][a-z0-9+.-]*://[!-(*-~]+", re.I)
 CONFLICT_RE = re.compile(rb"^(?:<{7}|>{7})(?: |$)", re.M)
 BINARY_SUFFIXES = (".jpg", ".jpeg", ".png", ".webp", ".gif", ".pdf")
 CODE_RE = re.compile(r"`[^`]*`")

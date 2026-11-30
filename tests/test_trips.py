@@ -591,7 +591,7 @@ class RepoTest(unittest.TestCase):
             note = self.trip.path / "research" / rel
             note.parent.mkdir(parents=True, exist_ok=True)
             note.write_text(f"- 事實{cite}\n", encoding="utf-8")
-        self.write_record("itinerary.json", {"notes": "巴士：\nresearch/bus.md\n- 另見 [筆記](research/my%20note.md)", "days": [
+        self.write_record("itinerary.json", {"notes": "巴士：\nresearch/bus.md\n- 另見 [官網](https://example.com/a),[筆記](research/my%20note.md)", "days": [
             {"date": "2099-01-01", "stay": "範例飯店 A（[住宿候選](research/lodging.md)）"}, {"date": "2099-01-02"}]})
         self.assertIn(r"\nresearch/bus.md", (self.trip.path / "itinerary.json").read_text(encoding="utf-8"))  # 跳脫緊接著路徑也算
         readme = self.trip.path / "README.md"
