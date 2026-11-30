@@ -1,6 +1,10 @@
 """更新一趟旅程需要連網或另外取得的快取。"""
 import argparse
+import importlib.util
+import os
+import shutil
 import subprocess
+import sys
 from datetime import date
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -20,7 +24,8 @@ def configure_fetch(parser: argparse.ArgumentParser) -> None:
     road.add_argument("--date", help="PBF 資料日期（YYYY-MM-DD）")
     base = kinds.add_parser("basemap", help="畫底圖並抓地名")
     base.add_argument("--rail", type=Path, help="國土數值情報 N02 鐵路 GeoJSON（日本）；沒給就取 OpenStreetMap 的鐵路")
-    base.add_argument("--work", type=Path, required=True, help="已安裝 Node 底圖套件的工作目錄")
+    base.add_argument("--work", type=Path, default=BASEMAP_WORK,
+                      help=f"放底圖工具與下載快取的工作目錄，缺的工具會自動裝進去（預設 {BASEMAP_WORK}）")
     base.add_argument("--date", help="Protomaps 建置日期（YYYYMMDD）；沒給就用最近的")
     place = kinds.add_parser("place-ids", help="查 Google 地圖的 Place ID")
     selection = place.add_mutually_exclusive_group()
@@ -28,6 +33,43 @@ def configure_fetch(parser: argparse.ArgumentParser) -> None:
     selection.add_argument("--all", action="store_true", help="重查全部")
     selection.add_argument("--missing", action="store_true", help="查還沒有 Place ID 的地點（預設）")
     place.add_argument("--accept", action="append", default=[], metavar="ID", help="接受距離 2–10 公里的候選，可重複指定")
+
+
+BASEMAP_WORK = Path("~/.cache/seasoningway/basemap")
+# 畫底圖才用到的套件：引擎本身不依賴，缺了由 prepare_basemap_tools 自動安裝
+BASEMAP_PYTHON = {"pmtiles": "pmtiles", "shapely": "shapely", "mapbox_vector_tile": "mapbox-vector-tile",
+                  "requests": "requests", "PIL": "pillow", "numpy": "numpy"}
+BASEMAP_NODE = {"maplibre-gl": "maplibre-gl@5", "@protomaps/basemaps": "@protomaps/basemaps@5"}
+
+
+def prepare_basemap_tools(work: Path) -> None:
+    """裝好畫底圖的工具：Python 套件裝進執行引擎的環境，Node 套件裝進工作目錄。
+    已經有的不重裝；Playwright 有全域可用的（例如雲端環境預先裝好的）就用那份，不另外下載瀏覽器。"""
+    missing = [package for module, package in BASEMAP_PYTHON.items() if importlib.util.find_spec(module) is None]
+    if missing:
+        print(f"安裝畫底圖用的 Python 套件：{' '.join(missing)}", flush=True)
+        subprocess.run([sys.executable, "-m", "pip", "install", "--quiet", *missing], check=True)
+        importlib.invalidate_caches()
+    npm = shutil.which("npm")
+    node_modules = work / "node_modules"
+    packages = [spec for name, spec in BASEMAP_NODE.items() if not (node_modules / name).is_dir()]
+    node_path = os.pathsep.join([str(node_modules), *filter(None, [os.environ.get("NODE_PATH")])])
+    try:
+        has_playwright = subprocess.run(["node", "-e", "require('playwright')"], capture_output=True,
+                                        env={**os.environ, "NODE_PATH": node_path}).returncode == 0
+    except FileNotFoundError:
+        raise Problem("畫底圖需要 Node.js：請使用者安裝 Node.js 後再執行一次；畫不了就告訴使用者這頁沒有底圖") from None
+    if not has_playwright:
+        packages.append("playwright")
+    if not packages:
+        return
+    if npm is None:
+        raise Problem("畫底圖需要 npm（隨 Node.js 安裝）：請使用者安裝後再執行一次；畫不了就告訴使用者這頁沒有底圖")
+    work.mkdir(parents=True, exist_ok=True)
+    print(f"安裝畫底圖用的 Node 套件到 {work}：{' '.join(packages)}", flush=True)
+    subprocess.run([npm, "install", "--no-audit", "--no-fund", "--prefix", str(work), *packages], check=True)
+    if not has_playwright:
+        subprocess.run(["node", str(node_modules / "playwright/cli.js"), "install", "chromium"], check=True)
 
 
 def source_file(path: Path) -> Path:
@@ -77,9 +119,8 @@ def cmd_fetch(args: argparse.Namespace, root: Path, today: date) -> int:
             elif args.kind == "basemap":
                 rail = source_file(args.rail) if args.rail else None
                 build = check_date(args.date, compact=True)
-                work = args.work.resolve()
-                if not (work / "node_modules/maplibre-gl").is_dir() or not (work / "node_modules/@protomaps/basemaps").is_dir():
-                    raise Problem("底圖工作目錄缺少 MapLibre 或 Protomaps 套件，請見 docs/tripmap.md")
+                work = args.work.expanduser().resolve()
+                prepare_basemap_tools(work)
                 from .tripmap import basemap_tiles
 
                 output = stage / "base"

@@ -32,10 +32,12 @@
 | `python3 sw.py render <旅程>` | 驗證後產生 `out/<旅程>/map/`。地圖頁只由此產生，不手寫 HTML |
 | `python3 sw.py fetch <旅程> drive` | 以 OSRM 試算逐日開車，寫入 `cache/drive.txt`；改讀使用者在地圖頁排的行程見[「讀取使用者在頁面上的資料」](#讀取使用者在頁面上的資料) |
 | `python3 sw.py fetch <旅程> roads --pbf <檔案>` | 以已擷取旅程範圍的 OSM PBF 建路網。須另外安裝 `osmium` |
-| `python3 sw.py fetch <旅程> basemap --work <資料夾>` | 繪製底圖，哪個地區都能畫。範圍、地名語言見 map schema 的 `basemap`，鐵路與建置日期的選項見 `--help`；用 `--rail` 時出處寫進 `basemap.credits`。Protomaps 每日建置只保留最近幾天，預設用最近的一個。三個地點、約 150 公里見方的旅程約 15 分鐘 |
+| `python3 sw.py fetch <旅程> basemap` | 繪製底圖，哪個地區都能畫。範圍、地名語言見 map schema 的 `basemap`，鐵路與建置日期的選項見 `--help`；用 `--rail` 時出處寫進 `basemap.credits`。Protomaps 每日建置只保留最近幾天，預設用最近的一個。三個地點、約 150 公里見方的旅程約 15 分鐘 |
 | `python3 sw.py fetch <旅程> place-ids --ids <ID …>` | 查指定地點的 Place ID；只查排進行程的點（demo key 額度有限）。其他選取方式與接受較遠候選的參數見 `python3 sw.py fetch <旅程> place-ids --help`。金鑰取自環境變數 `GOOG_MAPS_DEMO_KEY`，未設定時由環境的網路密鑰補上。查完重新 `render` 並發布 |
 
-底圖工具的需求：工作目錄安裝 Node 的 `maplibre-gl@5`、`@protomaps/basemaps@5`、Playwright 與無頭 Chromium；執行引擎的 Python 環境安裝 `pmtiles shapely mapbox-vector-tile requests pillow numpy`。細節見 [basemap_tiles.py](../src/seasoningway/tripmap/basemap_tiles.py)。
+底圖工具的需求：Node.js（含 npm）與網路。缺的套件 `fetch basemap` 自動安裝：Python 的 `pmtiles shapely mapbox-vector-tile requests pillow numpy` 裝進執行引擎的環境；Node 的 `maplibre-gl@5`、`@protomaps/basemaps@5` 裝進工作目錄（`--work`，預設見 `--help`），找不到 Playwright 時連同無頭 Chromium 也裝進去。細節見 [basemap_tiles.py](../src/seasoningway/tripmap/basemap_tiles.py)。
+
+`render` 對還沒畫底圖的地圖頁印出提醒，並列出發布時要上傳的檔數：地圖頁是 `index.html` 加圖磚、照片，只傳 `index.html` 就沒有底圖。
 
 測試：[tests/test_tripmap.py](../tests/test_tripmap.py) 以虛構資料 render。瀏覽器測試（`tripmap/test_page.js`）需要 Node 的 Playwright 與 Leaflet 1.9.4，在桌面與手機尺寸操作三個分頁、展開一張地點卡片，並檢查 JS 錯誤；缺少時略過，CI 設 `SEASONINGWAY_BROWSER_TEST=require` 使其必跑。
 
@@ -43,7 +45,7 @@
 
 發布工具只讀得到對話的工作資料夾（例如 Claude Code 的主要工作目錄），資料 repo 的 clone（如 `~/seasoningway-data/`）不一定在裡面。這時用 `python3 sw.py render <旅程> --copy-to <工作資料夾>`，從 `<工作資料夾>/<旅程>-map/` 發布（`.seasoningway-copy` 是複製標記，不發布）；不要把頁面複製進 project 資料夾（所有對話共用，只放 `data.git` 與 `sw.py`）。
 
-1. 首次：發布 `out/<旅程>/map/`（或 `--copy-to` 的那份）的頁面與相鄰資源，再執行 `python3 sw.py published <旅程> <版本號> --slug <slug>`。
+1. 首次：發布 `out/<旅程>/map/`（或 `--copy-to` 的那份）裡的全部檔案（`index.html` 與圖磚、照片），再執行 `python3 sw.py published <旅程> <版本號> --slug <slug>`。
 2. 更新：`check` 指出變動的來源與快取。重新 `render`（首次用 `--copy-to` 的，這次也用，否則發布的是舊的那份）並發布，移除已從產物刪除的檔案，再執行 `python3 sw.py published <旅程> <新版本號>`。
 
 artifact 的一個版本最多 512 個檔，頁面、照片、底圖大圖合計須在此限內，因此圖磚每 4×4 張拼成一張大圖。
