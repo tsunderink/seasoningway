@@ -95,7 +95,7 @@ project 模式：
 | `published <旅程> <版本>` | 發布後記錄來源與快取的雜湊，首次加 `--slug` |
 | `migrate` | 將資料升級到這版引擎的格式（第 7 節） |
 | `guide <主題>` | 印出規劃流程說明（`guides/`）；不需要資料 repo |
-| `init` | 依環境建立資料 repo（[資料存放](#資料存放)）。`--project` 建在 project 資料夾，`--repo <網址>` 建在使用者的 GitHub repository，`--here` 建在目前目錄；`--preview` 只檢查並印出 project 指示與加入步驟。在引擎原始碼內（含子目錄）拒絕在目前目錄建立；目錄下有引擎的 clone 時提醒刪除。已有 `seasoningway.toml` 時補上缺的檔案並更新轉接檔，告知已安裝、改執行 `status`，不問是否覆蓋 |
+| `init` | 依環境建立資料 repo（[資料存放](#資料存放)）。`--project` 建在 project 資料夾，`--repo <網址>` 建在使用者的 GitHub repository，`--here` 建在目前目錄；`--preview` 只檢查並印出 project 指示與加入步驟。在引擎原始碼內（含子目錄）拒絕在目前目錄建立；目錄下有引擎的 clone 時提醒刪除。已有 `seasoningway.toml` 時補上缺的檔案並更新轉接檔，告知已安裝、改執行 `status`，不問是否覆蓋；經 `sw.py` 執行、不帶參數的 `init` 由啟動器攔下，只告知已安裝（[adapters.md](adapters.md#swpy)），要補檔時用 `init --here` |
 | `upgrade` | 換引擎版本後重寫轉接檔、更新 `engine`、執行 `migrate`；不保存 |
 | `hook git <事件>` | 供 git hooks 呼叫。`pre-commit`：拒絕 `out/` 的產物，對索引快照執行 `check`；`pre-push`：掃描待推送 commit 新增的行與訊息中的個資 |
 
