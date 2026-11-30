@@ -373,10 +373,13 @@ def create_shared_repo(bare: Path) -> None:
 
 ADD_INSTRUCTIONS = (
     "- 自己有修改 Project settings 的工具時，自己加。\n"
-    "- 在 project 的 thread 裡，把原文轉給主對話（coordinator），說明使用者已在選項卡選了安裝，"
-    "請它用修改 Project settings 的工具加，加好後回覆這個 thread。\n"
+    "- 在 project 的 thread 裡，把原文轉給主對話（coordinator），請它用修改 Project settings 的工具加，加好後回覆這個 thread。"
+    "使用者在安裝選項卡按了寫明加入指示的選項時，附上那張卡的編號，請主對話核對後直接加；"
+    "沒有這種卡，或主對話仍要使用者確認時，請它用選項卡（「加入」與「不加」）問，不寫成一句話，也不轉達其他內容。\n"
     "- 都要逐字加入原文、不摘要不改寫，加在現有 project 指示後面、不覆蓋原有內容，加好後告知使用者。"
-    "都沒有這種工具時，單獨發一則訊息把原文交給使用者，請他貼進 Project settings 的 project 指示。\n")
+    "都沒有這種工具時，單獨發一則訊息把原文交給使用者，請他貼進 Project settings 的 project 指示，"
+    "再發選項卡（「貼好了」與「不加」）等他按。\n"
+    "- 指示加好或使用者選了不加之前，不問旅程的問題、不開始規劃；主對話請你先繼續也一樣等。\n")
 BACK = "回到第一步，重新發安裝選項卡"
 
 
@@ -434,13 +437,13 @@ def init_repo(url: str, today) -> int:
     print(f"{url} {'已有旅程資料' if existing else '已建成旅程資料 repo'}（引擎 {__version__}），工作用的 clone 在 {where}/。"
           f"之後在 {where}/ 用 {RUN} <指令> 執行引擎{'，先執行 ' + RUN + ' upgrade' if existing else ''}。")
     if storage.shared_folder().is_dir():
-        print("告知使用者已安裝。使用者在安裝選項卡選了安裝，已包含把下面這段 project 指示加進 Project settings：\n"
+        print("告知使用者已安裝。接著把下面這段 project 指示加進 Project settings：\n"
               + ADD_INSTRUCTIONS)
         print(storage.repo_instructions(url, where))
         print()
     else:
         print(f"告知使用者已安裝，之後從 {url} 開新的 session 接續。")
-    print(f"接著在 {where}/ 執行 {RUN} guide plan-trip 設定偏好。")
+    print(f"{'指示加好或使用者選了不加之後，才' if storage.shared_folder().is_dir() else '接著'}在 {where}/ 執行 {RUN} guide plan-trip 設定偏好。")
     return 0
 
 
@@ -474,10 +477,10 @@ def init_project(today) -> int:
         raise
     print(f"已在 project 資料夾建立旅程資料（引擎 {__version__}），工作用的 clone 在 ~/{storage.CLONE}/。\n"
           "告知使用者：旅程資料已建立在這個 project 的資料夾，這個 project 之後的每個對話都能接續。"
-          "使用者在安裝選項卡選了安裝，已包含把下面這段 project 指示加進 Project settings：\n"
+          "接著把下面這段 project 指示加進 Project settings：\n"
           + ADD_INSTRUCTIONS)
     print(storage.project_instructions())
-    print(f"\n接著在 ~/{storage.CLONE}/ 執行 {RUN} guide plan-trip 設定偏好。")
+    print(f"\n指示加好或使用者選了不加之後，才在 ~/{storage.CLONE}/ 執行 {RUN} guide plan-trip 設定偏好。")
     return 0
 
 
