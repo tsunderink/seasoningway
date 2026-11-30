@@ -1,5 +1,6 @@
 """地圖資料、模板與瀏覽器測試。"""
 import contextlib
+import importlib.util
 import doctest
 import io
 import json
@@ -7,7 +8,9 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
+import types
 import unittest
 from unittest import mock
 from datetime import date
@@ -421,6 +424,41 @@ class MapTest(unittest.TestCase):
     def test_dates_text(self):
         self.assertEqual(render.dates_text("2099-01-03", "2099-01-08"), "2099 年 1 月 3 日至 8 日，共 6 天。")
         self.assertEqual(render.dates_text("2098-12-30", "2099-01-02"), "2098 年 12 月 30 日至 2099 年 1 月 2 日，共 4 天。")
+
+
+class BasemapToolTest(unittest.TestCase):
+    """底圖工具裡不必真的畫圖就能測的部分。"""
+
+    def test_latest_build_stops_when_there_is_no_network(self):
+        class Error(Exception):
+            pass
+        calls = []
+
+        def get(url, **kwargs):
+            calls.append(url)
+            raise Error("沒有網路")
+        fake = types.SimpleNamespace(get=get, RequestException=Error)
+        with mock.patch.dict(sys.modules, {"requests": fake}), self.assertRaises(common.Problem) as caught:
+            basemap_tiles.latest_build(date(2099, 1, 15))
+        self.assertIn("連不上 build.protomaps.com", str(caught.exception))
+        self.assertEqual(len(calls), 2)  # 不會試滿 15 天
+        answers = iter([Error("暫時斷線"), types.SimpleNamespace(status_code=404), types.SimpleNamespace(status_code=206)])
+
+        def flaky(url, **kwargs):
+            answer = next(answers)
+            if isinstance(answer, Exception):
+                raise answer
+            return answer
+        fake.get = flaky
+        with mock.patch.dict(sys.modules, {"requests": fake}):
+            self.assertEqual(basemap_tiles.latest_build(date(2099, 1, 15)), "20990113")
+
+    @unittest.skipUnless(importlib.util.find_spec("shapely"), "沒有 shapely（畫底圖時才裝）")
+    def test_merge_lines_keeps_a_single_segment(self):
+        from shapely.geometry import LineString
+        self.assertEqual(basemap_tiles.merge_lines([LineString([(0, 0), (1, 1)])]).geom_type, "LineString")
+        merged = basemap_tiles.merge_lines([LineString([(0, 0), (1, 1)]), LineString([(1, 1), (2, 2)])])
+        self.assertEqual(merged.geom_type, "LineString")
 
 
 def browse(page: Path) -> dict:
