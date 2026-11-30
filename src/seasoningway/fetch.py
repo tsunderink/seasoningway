@@ -19,9 +19,9 @@ def configure_fetch(parser: argparse.ArgumentParser) -> None:
     road.add_argument("--pbf", type=Path, required=True, help="道路範圍的 OSM PBF 檔")
     road.add_argument("--date", help="PBF 資料日期（YYYY-MM-DD）")
     base = kinds.add_parser("basemap", help="畫底圖並抓地名")
-    base.add_argument("--rail", type=Path, required=True, help="N02 鐵路 GeoJSON")
+    base.add_argument("--rail", type=Path, help="國土數值情報 N02 鐵路 GeoJSON（日本）；沒給就取 OpenStreetMap 的鐵路")
     base.add_argument("--work", type=Path, required=True, help="已安裝 Node 底圖套件的工作目錄")
-    base.add_argument("--date", help="Protomaps 建置日期（YYYYMMDD）")
+    base.add_argument("--date", help="Protomaps 建置日期（YYYYMMDD）；沒給就用最近的")
     place = kinds.add_parser("place-ids", help="查 Google 地圖的 Place ID")
     selection = place.add_mutually_exclusive_group()
     selection.add_argument("--ids", nargs="+", help="只查指定的地點")
@@ -75,7 +75,7 @@ def cmd_fetch(args: argparse.Namespace, root: Path, today: date) -> int:
                     raise Problem(f"路網工具結束碼 {code}")
                 outputs = ["roads.txt", "roads.json"]
             elif args.kind == "basemap":
-                rail = source_file(args.rail)
+                rail = source_file(args.rail) if args.rail else None
                 build = check_date(args.date, compact=True)
                 work = args.work.resolve()
                 if not (work / "node_modules/maplibre-gl").is_dir() or not (work / "node_modules/@protomaps/basemaps").is_dir():
@@ -83,7 +83,7 @@ def cmd_fetch(args: argparse.Namespace, root: Path, today: date) -> int:
                 from .tripmap import basemap_tiles
 
                 output = stage / "base"
-                argv = [str(trip.path), str(work), str(rail)] + ([build] if build else [])
+                argv = [str(trip.path), str(work)] + (["--rail", str(rail)] if rail else []) + (["--date", build] if build else [])
                 code = basemap_tiles.main(argv, output=output)
                 if code:
                     raise Problem(f"底圖工具結束碼 {code}")

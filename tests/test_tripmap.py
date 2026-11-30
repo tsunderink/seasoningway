@@ -15,7 +15,7 @@ from pathlib import Path
 
 from fixture_project import seed_project
 from seasoningway import checks, cli, common, records
-from seasoningway.tripmap import plan_drive, render, roads
+from seasoningway.tripmap import basemap_tiles, plan_drive, render, roads
 from seasoningway.tripmap.data import MapTrip, links, map_query, page_data, visit_text
 
 CONFIG = {
@@ -189,8 +189,27 @@ class MapTest(unittest.TestCase):
         self.write("cache/base/tiles.json", {})
         with contextlib.redirect_stdout(io.StringIO()) as out:
             self.assertEqual(cli.main(["render", self.slug], root=self.root, today=self.today), 1)
-        self.assertIn("還缺 map/regions.json、cache/base/places.json", out.getvalue())
+        self.assertIn("還缺 cache/base/places.json", out.getvalue())
         self.assertFalse((self.root / "out").exists())
+
+    def test_render_with_basemap_does_not_need_region_borders(self):
+        """有底圖、沒有行政區界（日本以外的地區不必準備 map/regions.json）：照樣產生地圖頁。"""
+        self.write_map_inputs()
+        (self.trip / "map/regions.json").unlink()
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(cli.main(["render", self.slug], root=self.root, today=self.today), 0)
+        page = (self.root / "out" / self.slug / "map/index.html").read_text(encoding="utf-8")
+        self.assertNotIn("blank", json.loads(re.search(r"const BASE = (\{.*?\});", page).group(1)))
+        self.assertIn('const GEO = {"type":"FeatureCollection","features":[]};', page)
+
+    def test_basemap_settings_are_optional(self):
+        """底圖範圍可以不寫（照地點算）；只寫 wide 或 fine 一個不行。"""
+        for basemap, ok in (({}, True), ({"name_langs": ["zh-Hant", "en"]}, True), ({"wide": [7, 0, 1, 0, 1]}, False),
+                            ({"fine": [8, 0, 1, 0, 1]}, False), ({"name_langs": ["zh Hant"]}, False)):
+            with self.subTest(basemap):
+                self.write("map/config.json", {**CONFIG, "basemap": basemap})
+                problems, _ = checks.run_check(self.root, self.today)
+                self.assertEqual(not any("map/config.json" in p for p in problems), ok, problems)
 
     def test_render_without_basemap_still_makes_the_map_page(self):
         """沒畫過底圖、也沒有行政區界：照樣產生地圖頁，不接線上圖磚（artifact 讀不到外部圖片）。"""
@@ -351,7 +370,7 @@ def browse(page: Path) -> dict:
 
 
 def load_tests(loader, tests, pattern):
-    """加上駕車試算和路網的 doctest。"""
-    for module in (plan_drive, roads):
+    """加上駕車試算、路網和底圖範圍的 doctest。"""
+    for module in (plan_drive, roads, basemap_tiles):
         tests.addTests(doctest.DocTestSuite(module))
     return tests

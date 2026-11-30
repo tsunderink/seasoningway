@@ -65,9 +65,9 @@ def load_page(t: MapTrip, data: dict) -> MapPage:
         if not parent.resolve().is_relative_to(t.dir):
             raise Problem(f"{where}：地圖來源或快取目錄指向旅程外")
     base_files = (t.cache / "base/tiles.json", t.cache / "base/places.json")
-    # 沒畫過底圖（cache/base/ 兩個檔都沒有）：照樣產生地圖頁，只是沒有底圖，行政區界可有可無
+    # 沒畫過底圖（cache/base/ 兩個檔都沒有）：照樣產生地圖頁，只是沒有底圖。行政區界（map/regions.json）可有可無
     blank = not any(p.exists() for p in base_files)
-    required = () if blank else (t.map / "regions.json", *base_files)
+    required = () if blank else base_files
     missing = [p.relative_to(t.dir).as_posix() for p in required if not p.is_file()]
     roads_path = t.cache / "roads.txt"
     if roads_path.is_symlink():

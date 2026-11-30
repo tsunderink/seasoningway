@@ -13,7 +13,7 @@ let i = 0;
 for (const j of jobs) {
   const t0 = Date.now();
   await page.setViewportSize({ width: j.size, height: j.size });
-  await page.evaluate(([t, w]) => window.setup(t, w, w), [j.theme, j.size]);
+  await page.evaluate(([t, w, lon, lat]) => window.setup(t, w, w, lon, lat), [j.theme, j.size, j.lon, j.lat]);
   // Leaflet 的 256px 圖磚在縮放 z 時，和 MapLibre（512px 向量圖磚）的縮放 z − 1 是同一個比例
   await page.evaluate(([a, b, c]) => window.shot(a, b, c), [j.lon, j.lat, j.z - 1]);
   await page.screenshot({ path: j.out, clip: { x: 0, y: 0, width: j.size, height: j.size } });

@@ -2,7 +2,7 @@
 
 將一趟旅程的地點產生為互動地圖頁（單一 `index.html`，發布成私人 artifact），含「我的行程」「景點清單」「住宿清單」三個分頁。使用者在頁面上排行程、加星號，資料存在 artifact 資料庫與瀏覽器。
 
-限制：開車時數只算自駕；底圖只支援日本，其他地區的地圖頁沒有底圖（[tripmap-ui.md](tripmap-ui.md) 的「底圖」）。完整清單見 [roadmap.md](roadmap.md)。介面行為見 [tripmap-ui.md](tripmap-ui.md)（修改 `tripmap/template.html` 前必讀）。
+限制：開車時數只算自駕；還沒畫底圖的旅程，地圖頁沒有底圖（[tripmap-ui.md](tripmap-ui.md) 的「底圖」）。完整清單見 [roadmap.md](roadmap.md)。介面行為見 [tripmap-ui.md](tripmap-ui.md)（修改 `tripmap/template.html` 前必讀）。
 
 ## 一趟旅程的檔案
 
@@ -15,7 +15,7 @@
 | `README.md` 開頭的 `start`、`end` | 頁面的日期 | 手寫 |
 | `itinerary.json` | 每天的 `places`、`stay_place` 作為初始行程 | 手寫 |
 | `bookings.json` | 已訂且 `place` 指向地點的項目，顯示在那張卡片的「你的預訂」；沒有這個檔就不顯示 | 手寫 |
-| `map/regions.json` | 一級行政區界（GeoJSON），`properties` 須有 `zh`（名稱）、`focus`（是否重點地區）；拉遠時在圖磚上畫界線與名稱。有底圖時必填 | 自行政區界開放資料轉換，出處寫進設定的 `basemap.credits` |
+| `map/regions.json` | 一級行政區界（GeoJSON），`properties` 須有 `zh`（名稱）、`focus`（是否重點地區）；拉遠時在圖磚上畫界線與名稱；有此檔時底圖只取界線範圍內的地名。可省略 | 自行政區界開放資料轉換，出處寫進設定的 `basemap.credits` |
 | `map/photos.json`、`map/photos/` | 照片與授權資訊（選用），`photos.json` 的鍵是地點 id | 手動 |
 | `map/README.md` | 這趟旅程的地圖說明：artifact 連結、照片進度、底圖已知限制 | 手寫 |
 | `cache/base/` | 底圖：`tiles/` 圖磚大圖、`tiles.json` 範圍、`places.json` 地名。沒有則地圖頁不畫底圖 | `fetch basemap` |
@@ -32,10 +32,10 @@
 | `python3 sw.py render <旅程>` | 驗證後產生 `out/<旅程>/map/`。地圖頁只由此產生，不手寫 HTML |
 | `python3 sw.py fetch <旅程> drive` | 以 OSRM 試算逐日開車，寫入 `cache/drive.txt`；改讀使用者在地圖頁排的行程見[「讀取使用者在頁面上的資料」](#讀取使用者在頁面上的資料) |
 | `python3 sw.py fetch <旅程> roads --pbf <檔案>` | 以已擷取旅程範圍的 OSM PBF 建路網。須另外安裝 `osmium` |
-| `python3 sw.py fetch <旅程> basemap --work <資料夾> --rail <GeoJSON>` | 以 N02 鐵路與地圖設定繪製底圖 |
+| `python3 sw.py fetch <旅程> basemap --work <資料夾>` | 繪製底圖，哪個地區都能畫。範圍取地圖設定的 `basemap`，沒寫就照地點的經緯度算；地名預設用當地寫法，`basemap.name_langs` 指定優先的語言。鐵路取細緻範圍內 OpenStreetMap 的一般鐵路；日本可加 `--rail <N02 GeoJSON>`，分新幹線、JR、其他三種畫法（出處寫進 `basemap.credits`）。Protomaps 每日建置只保留最近幾天，預設用最近的一個。三個地點、約 150 公里見方的旅程約 15 分鐘 |
 | `python3 sw.py fetch <旅程> place-ids --ids <ID …>` | 查指定地點的 Place ID；只查排進行程的點（demo key 額度有限）。其他選取方式與接受較遠候選的參數見 `python3 sw.py fetch <旅程> place-ids --help`。金鑰取自環境變數 `GOOG_MAPS_DEMO_KEY`，未設定時由環境的網路密鑰補上。查完重新 `render` 並發布 |
 
-底圖工具的需求：工作目錄安裝 Node 的 `maplibre-gl@5`、`@protomaps/basemaps@5`、Playwright 與無頭 Chromium；執行引擎的 Python 環境安裝 `pmtiles shapely mapbox-vector-tile requests pillow numpy`；中日文字型用 Noto Sans CJK。細節見 [basemap_tiles.py](../src/seasoningway/tripmap/basemap_tiles.py)。
+底圖工具的需求：工作目錄安裝 Node 的 `maplibre-gl@5`、`@protomaps/basemaps@5`、Playwright 與無頭 Chromium；執行引擎的 Python 環境安裝 `pmtiles shapely mapbox-vector-tile requests pillow numpy`。細節見 [basemap_tiles.py](../src/seasoningway/tripmap/basemap_tiles.py)。
 
 測試：[tests/test_tripmap.py](../tests/test_tripmap.py) 以虛構資料 render。瀏覽器測試（`tripmap/test_page.js`）需要 Node 的 Playwright 與 Leaflet 1.9.4，在桌面與手機尺寸操作三個分頁、展開一張地點卡片，並檢查 JS 錯誤；缺少時略過，CI 設 `SEASONINGWAY_BROWSER_TEST=require` 使其必跑。
 

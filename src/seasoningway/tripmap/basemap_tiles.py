@@ -1,15 +1,15 @@
-"""畫地圖頁的底圖圖磚：OpenStreetMap 資料（Protomaps 每日建置）＋ AWS Terrain Tiles 山影＋國土數值情報的鐵路。
+"""畫地圖頁的底圖圖磚：OpenStreetMap 資料（Protomaps 每日建置）＋ AWS Terrain Tiles 山影＋鐵路。
 
-目前只支援日本：鐵路讀國土數值情報 N02、地名取 name:ja、排除東京 23 區；其他國家要換掉 rail()、places() 的這幾處
-（做法和授權見 docs/roadmap.md「之後的方向」）。範圍、縮放取地圖設定 map/config.json 的 basemap，
-只畫 map/regions.json（行政區界，GeoJSON，properties 有 zh＝名稱、focus＝是不是重點地區）範圍內的地名。
+哪個地區都能畫。範圍、縮放取地圖設定 map/config.json 的 basemap；沒寫範圍就照地點的經緯度算（auto_ranges）。
+鐵路：沒給檔案時取細緻範圍內 OSM 的一般鐵路（rail_from_tiles）；日本可以給國土數值情報 N02，分新幹線、JR、其他三種畫法。
+地名：預設取當地寫法（OSM 的 name），地圖設定的 basemap.name_langs 可以指定優先的語言；
+有 map/regions.json（行政區界，GeoJSON，properties 有 zh＝名稱、focus＝是不是重點地區）時只畫界線範圍內的地名。
 
 準備（只有重畫底圖時才需要）：
   工作資料夾裡 npm i maplibre-gl@5 @protomaps/basemaps@5
-  pip install pmtiles shapely requests pillow numpy；apt-get install fonts-noto-cjk（日文地名用）
-  國土數值情報 N02 鐵道（2024 年版）下載解壓
+  pip install pmtiles shapely mapbox-vector-tile requests pillow numpy
 執行：
-  python3 -m seasoningway.tripmap.basemap_tiles trips/<旅程> <工作資料夾> <N02-24_RailroadSection.geojson> [Protomaps 建置日期 YYYYMMDD]
+  python3 -m seasoningway.tripmap.basemap_tiles trips/<旅程> <工作資料夾> [--rail <N02-24_RailroadSection.geojson>] [--date <Protomaps 建置日期 YYYYMMDD>]
 輸出 cache/base/tiles/{light,dark}/{z}/{ax}-{ay}.webp（每張是 4×4 個圖磚拼成的大圖）、cache/base/tiles.json（範圍、有哪些大圖、資料日期）
 和 cache/base/places.json（地名：圖磚裡不畫字，地圖頁照分級另外畫），render.py 會讀這兩個 json。
 
@@ -18,24 +18,25 @@ basemap_tiles_render.mjs 用無頭 Chromium 打開 basemap_tiles.html（配色�
 再切成 512px 的圖磚（螢幕上顯示成 256px，iPad、手機上字才清楚），每 4×4 張拼成一張大圖：artifact 一個版本最多 512 個檔，一張一檔放不下。
 大圖右邊、下面多留 4px 鄰居的內容，地圖頁每張圖磚多蓋 0.6px 時才有東西可蓋（分數縮放時圖磚之間不露縫）。全是海的大圖不存，地圖頁直接露出背景色。
 外圍（拉遠看全程用）預設 z4–z7，細緻（景點所在的地區）z8–z10；放大超過細緻的最大縮放時，地圖頁拿最大的那層放大顯示。"""
+import argparse, datetime
 import functools, gzip, json, math, os, shutil, subprocess, sys, threading
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from importlib.resources import as_file, files
 from pathlib import Path
 
-import numpy as np
-import requests
-from PIL import Image
-from pmtiles.reader import Reader
+# numpy、requests、Pillow、pmtiles 只有畫底圖時才裝，在用到的函式裡才 import（算範圍的函式和測試不需要）
 
 from ..common import Problem
 from .data import MapTrip
+from .render import blank_bounds
 
 ASSETS = files(__package__)    # basemap_tiles.html、basemap_tiles_render.mjs
 MAP = BASE_DIR = WIDE = FINE = ZOOMS = None  # main() 依地圖設定填：旅程的 map/、外圍和細緻的範圍 [基準縮放, x 起, x 迄, y 起, y 迄]、各自的縮放
 N, MG = 6, 256                  # 一塊 6×6 張，四周多畫 256px（邊上的字和線才不會被切掉）
 THEMES = ("light", "dark")
 A, APRON = 4, 4                 # 大圖：4×4 張圖磚，右邊、下面多 4px
+RAIL_Z, RAIL_MAX = 11, 4000     # 鐵路取自 z11 的圖磚（更小的縮放沒有鐵路）；細緻範圍超過這麼多張就不抓
+FILE_BUDGET = 300               # 自動選細緻縮放時，大圖檔數（兩種配色合計）的上限：artifact 一版 512 個檔，留給照片和頁面
 SEA = {"light": (211, 225, 235), "dark": (14, 27, 37)}  # 和 basemap_tiles.html、template.html 的海色一樣
 
 
@@ -44,6 +45,116 @@ def tile_range(base, z):
     if z <= bz:
         k = 2 ** (bz - z); return x0 // k, x1 // k, y0 // k, y1 // k
     k = 2 ** (z - bz); return x0 * k, (x1 + 1) * k - 1, y0 * k, (y1 + 1) * k - 1
+
+
+def lonlat_tile(lon, lat, z):
+    n = 2 ** z
+    y = (1 - math.asinh(math.tan(math.radians(lat))) / math.pi) / 2 * n
+    return min(max(int((lon + 180) / 360 * n), 0), n - 1), min(max(int(y), 0), n - 1)
+
+
+def tile_lonlat(x, y, z):
+    return x / 2 ** z * 360 - 180, math.degrees(math.atan(math.sinh(math.pi * (1 - 2 * y / 2 ** z))))
+
+
+def auto_ranges(spots, wide_z=6, fine_z=8):
+    """地圖設定沒寫範圍時：照地點算，和沒有底圖時的範圍（render.blank_bounds）一樣，取涵蓋它的整張圖磚。
+    回傳 (外圍, 細緻)，各是 [基準縮放, x 起, x 迄, y 起, y 迄]。
+
+    >>> auto_ranges([{"lat": 48.85, "lon": 2.35}, {"lat": 45.76, "lon": 4.84}])
+    ((6, 31, 33, 21, 23), (8, 129, 131, 87, 91))
+    """
+    b = blank_bounds(spots)
+
+    def cover(box, z):
+        x0, y0 = lonlat_tile(box["west"], box["north"], z); x1, y1 = lonlat_tile(box["east"], box["south"], z)
+        return (z, x0, x1, y0, y1)
+    return cover(b["wide"], wide_z), cover(b["fine"], fine_z)
+
+
+def atlas_files(base, zooms):
+    """這個範圍在這些縮放最多存幾張大圖（兩種配色合計；全是海的不存，實際可能更少）。"""
+    n = 0
+    for z in zooms:
+        x0, x1, y0, y1 = tile_range(base, z)
+        n += ((x1 - x0) // A + 1) * ((y1 - y0) // A + 1)
+    return n * len(THEMES)
+
+
+def auto_fine_zooms(wide, fine, wide_zooms, lo=8, hi=10):
+    """細緻縮放沒寫時：最大取到 z10，檔數超過 FILE_BUDGET 就少一層（範圍很大的旅程）。
+
+    >>> auto_fine_zooms((6, 31, 33, 21, 23), (8, 129, 131, 87, 91), range(4, 8))
+    [8, 10]
+    >>> auto_fine_zooms((6, 0, 5, 0, 5), (8, 0, 12, 0, 12), range(4, 8))
+    [8, 9]
+    """
+    while hi > lo and atlas_files(wide, wide_zooms) + atlas_files(fine, range(lo, hi + 1)) > FILE_BUDGET:
+        hi -= 1
+    return [lo, hi]
+
+
+def latest_build(today=None):
+    """Protomaps 每日建置只留最近幾天：從今天往回找第一個還在的日期。"""
+    import requests
+    day = today or datetime.datetime.now(datetime.timezone.utc).date()
+    for back in range(15):
+        build = (day - datetime.timedelta(days=back)).strftime("%Y%m%d")
+        try:
+            r = requests.get(f"https://build.protomaps.com/{build}.pmtiles", headers={"Range": "bytes=0-15"}, timeout=60)
+        except requests.RequestException:
+            continue
+        if r.status_code == 206: return build
+    raise Problem("找不到最近 15 天的 Protomaps 建置，請用 --date 指定日期（https://maps.protomaps.com/builds/）")
+
+
+def rail_lines(layer, x, y, z):
+    """一張向量圖磚的 roads 圖層裡的一般鐵路（不含地鐵、路面電車、站內和機廠的側線），轉成經緯度的線段。
+
+    >>> rail_lines({"extent": 4096, "features": [
+    ...     {"properties": {"kind": "rail", "kind_detail": "rail"}, "geometry": {"type": "LineString", "coordinates": [[0, 0], [4096, 4096]]}},
+    ...     {"properties": {"kind": "rail", "kind_detail": "rail", "service": "spur"}, "geometry": {"type": "LineString", "coordinates": [[0, 0], [1, 1]]}},
+    ...     {"properties": {"kind": "rail", "kind_detail": "subway"}, "geometry": {"type": "LineString", "coordinates": [[0, 0], [1, 1]]}},
+    ...     {"properties": {"kind": "highway"}, "geometry": {"type": "LineString", "coordinates": [[0, 0], [1, 1]]}}]}, 0, 0, 1)
+    [[(-180.0, 85.05113), (0.0, 0.0)]]
+    """
+    ext, out = layer.get("extent", 4096), []
+    for ft in layer.get("features", []):
+        p, g = ft["properties"], ft["geometry"]
+        if p.get("kind") != "rail" or p.get("kind_detail") != "rail" or p.get("service"): continue
+        parts = [g["coordinates"]] if g["type"] == "LineString" else g["coordinates"] if g["type"] == "MultiLineString" else []
+        for part in parts:
+            pts = [tile_lonlat(x + gx / ext, y + gy / ext, z) for gx, gy in part]
+            out.append([(round(lon, 5), round(lat, 5)) for lon, lat in pts])
+    return out
+
+
+def rail_from_tiles(url, out):
+    """沒給鐵路檔：取細緻範圍內 OSM 的一般鐵路，全部畫成同一種線。外圍沒有（拉遠時只看得到細緻範圍內的）。"""
+    import mapbox_vector_tile, requests
+    from concurrent.futures import ThreadPoolExecutor
+    from shapely.geometry import LineString, mapping
+    from shapely.ops import linemerge, unary_union
+    x0, x1, y0, y1 = tile_range(FINE, RAIL_Z)
+    todo = [(x, y) for x in range(x0, x1 + 1) for y in range(y0, y1 + 1)]
+    lines = []
+    if len(todo) > RAIL_MAX:
+        print(f"細緻範圍太大（z{RAIL_Z} 有 {len(todo)} 張圖磚），不畫鐵路；要畫請用 --rail 給鐵路的 GeoJSON")
+        todo = []
+
+    def get(xy):
+        r = requests.get(f"{url}/vt/{RAIL_Z}/{xy[0]}/{xy[1]}.mvt", timeout=300)
+        if r.status_code != 200 or not r.content: return []
+        layer = mapbox_vector_tile.decode(r.content, default_options={"y_coord_down": True}).get("roads", {})
+        return rail_lines(layer, xy[0], xy[1], RAIL_Z)
+    with ThreadPoolExecutor(8) as pool:
+        for found in pool.map(get, todo): lines += found
+    feats = []
+    if lines:
+        merged = linemerge(unary_union([LineString(l) for l in lines if len(l) > 1])).simplify(0.0003)
+        feats.append({"type": "Feature", "properties": {"kind": "jr"}, "geometry": mapping(merged)})
+    Path(out).write_text(json.dumps({"type": "FeatureCollection", "features": feats}, separators=(",", ":")), encoding="utf-8", newline="\n")
+    print(f"鐵路：{len(lines)} 段（OpenStreetMap，z{RAIL_Z} 圖磚 {len(todo)} 張）")
 
 
 def rail(src, out):
@@ -65,13 +176,15 @@ def rail(src, out):
     json.dump({"type": "FeatureCollection", "features": feats}, open(out, "w", newline="\n"), separators=(",", ":"))
 
 
-def places(url):
-    """從 OSM 資料取地名（市、町），給地圖頁畫：細緻範圍用 z9 圖磚裡的全部市町，外圍用 z6 的縣廳所在地和大城市。
-    分級 t：1＝縣廳所在地和東京、2＝人口 10 萬以上的市、3＝其他的市、4＝町；不要村和東京 23 區（太擠）。"""
-    import mapbox_vector_tile
+def places(url, langs=()):
+    """從 OSM 資料取地名（市、町），給地圖頁畫：細緻範圍用 z9 圖磚裡的全部市町，外圍用 z6 的首府和大城市。
+    分級 t：1＝首都和一級行政區首府（日本是縣廳所在地和東京）、2＝人口 10 萬以上的市、3＝其他的市、4＝町；不要村和名稱以「区」結尾的（東京 23 區，太擠）。
+    名稱照 langs 的順序取 name:<語言>，都沒有就用當地寫法（name）。有 map/regions.json 時只要界線範圍內的。"""
+    import mapbox_vector_tile, requests
     from shapely.geometry import shape, Point
     from shapely.ops import unary_union
-    japan = unary_union([shape(f["geometry"]).buffer(0.08) for f in json.loads((MAP / "regions.json").read_text(encoding="utf-8"))["features"]])
+    regions = MAP / "regions.json"
+    inside = unary_union([shape(f["geometry"]).buffer(0.08) for f in json.loads(regions.read_text(encoding="utf-8"))["features"]]) if regions.is_file() else None
     out = {}
     for base, z in ((WIDE, 6), (FINE, 9)):
         x0, x1, y0, y1 = tile_range(base, z)
@@ -84,7 +197,7 @@ def places(url):
                 for ft in L.get("features", []):
                     p = ft["properties"]
                     if p.get("kind") != "locality" or p.get("kind_detail") not in ("city", "town"): continue
-                    name = p.get("name:ja") or p.get("name") or ""
+                    name = next((p[k] for k in (*(f"name:{l}" for l in langs), "name") if p.get(k)), "")
                     if not name or name.endswith("区"): continue
                     cap, pop = p.get("capital") in ("yes", "4"), p.get("population") or 0
                     t = 1 if cap else 4 if p["kind_detail"] == "town" else 2 if pop >= 100000 else 3
@@ -92,7 +205,7 @@ def places(url):
                     gx, gy = ft["geometry"]["coordinates"]
                     lon = (x + gx / ext) / 2 ** z * 360 - 180
                     lat = math.degrees(math.atan(math.sinh(math.pi * (1 - 2 * (y + gy / ext) / 2 ** z))))
-                    if not japan.contains(Point(lon, lat)): continue  # 只要 regions.json 範圍內的
+                    if inside is not None and not inside.contains(Point(lon, lat)): continue  # 只要 regions.json 範圍內的
                     key = p.get("wikidata") or name
                     if key in out and out[key]["z"] >= z: continue
                     out[key] = {"n": "東京" if name == "東京都" else name, "lat": round(lat, 4), "lon": round(lon, 4), "t": t, "p": pop, "z": z}
@@ -103,6 +216,8 @@ def places(url):
 
 
 def serve(work, node_modules, pmtiles_url):
+    import requests
+    from pmtiles.reader import Reader
     cache = work / "cache"; sess = requests.Session()
 
     @functools.lru_cache(maxsize=8192)
@@ -178,25 +293,38 @@ def serve(work, node_modules, pmtiles_url):
 
 def main(argv, *, output: Path | None = None):
     global MAP, BASE_DIR, WIDE, FINE, ZOOMS
-    if len(argv) < 3:
-        print(__doc__); return 1
-    t = MapTrip(Path(argv[0]))
-    if "basemap" not in t.config:
-        raise Problem("畫底圖需要地圖設定的 basemap（map/config.json）")
-    b = t.config["basemap"]
-    MAP, WIDE, FINE = t.map, tuple(b["wide"]), tuple(b["fine"])
-    if not (MAP / "regions.json").is_file():
-        raise Problem("底圖需要 map/regions.json")
+    import numpy as np
+    from PIL import Image
+    parser = argparse.ArgumentParser(prog="basemap_tiles", description="畫地圖頁的底圖圖磚")
+    parser.add_argument("trip", type=Path, help="trips/<旅程>")
+    parser.add_argument("work", type=Path, help="已安裝 Node 底圖套件的工作資料夾")
+    parser.add_argument("--rail", help="國土數值情報 N02 鐵路 GeoJSON（日本）；沒給就取 OpenStreetMap 的鐵路")
+    parser.add_argument("--date", help="Protomaps 建置日期 YYYYMMDD；沒給就用最近的")
+    args = parser.parse_args(argv)
+    t = MapTrip(args.trip)
+    b = t.config.get("basemap", {})
+    if ("wide" in b) != ("fine" in b):
+        raise Problem("地圖設定的 basemap：wide、fine 要一起寫，或都不寫（照地點自動算）")
+    if "wide" in b:
+        WIDE, FINE = tuple(b["wide"]), tuple(b["fine"])
+    else:
+        if not t.places:
+            raise Problem("畫底圖需要至少一個地點，或在地圖設定的 basemap 寫 wide、fine")
+        WIDE, FINE = auto_ranges([p["location"] for p in t.places])
+    MAP = t.map
     BASE_DIR = output if output is not None else t.cache / "base"
     BASE_DIR.mkdir(parents=True, exist_ok=True)
-    wz, fz = b.get("wide_zooms", [4, 7]), b.get("fine_zooms", [8, 10])
+    wz = b.get("wide_zooms", [4, 7])
+    fz = b.get("fine_zooms") or auto_fine_zooms(WIDE, FINE, range(wz[0], wz[1] + 1))
     ZOOMS = {"wide": range(wz[0], wz[1] + 1), "fine": range(fz[0], fz[1] + 1)}
-    work_root, n02 = Path(argv[1]).resolve(), argv[2]
-    build = argv[3] if len(argv) > 3 else "20261118"
+    work_root = args.work.resolve()
+    build = args.date or latest_build()
     work = work_root / build / t.dir.name
     work.mkdir(parents=True, exist_ok=True)
-    rail(n02, work / "rail.geojson")
+    print(f"外圍 {WIDE} z{wz[0]}–{wz[1]}，細緻 {FINE} z{fz[0]}–{fz[1]}，Protomaps {build}")
     url = serve(work, work_root / "node_modules", f"https://build.protomaps.com/{build}.pmtiles")
+    if args.rail: rail(args.rail, work / "rail.geojson")
+    else: rail_from_tiles(url, work / "rail.geojson")
     jobs = []
     for part, zs in ZOOMS.items():
         for z in zs:
@@ -217,7 +345,7 @@ def main(argv, *, output: Path | None = None):
     with as_file(ASSETS / "basemap_tiles_render.mjs") as script:
         subprocess.run(["node", str(script), url, str(work / "jobs.json")], check=True,
                        env={**os.environ, "NODE_PATH": os.pathsep.join(node_paths)})
-    places(url)
+    places(url, b.get("name_langs", ()))
     out = BASE_DIR / "tiles"
     if out.exists(): shutil.rmtree(out)
     out.mkdir(parents=True)

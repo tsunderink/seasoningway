@@ -3,17 +3,15 @@ import contextlib
 import io
 import json
 import shutil
-import sys
 import tempfile
 import unittest
 from datetime import date
 from pathlib import Path
-from types import ModuleType
 from unittest import mock
 from urllib.error import HTTPError
 
 from seasoningway import cli, config, records
-from seasoningway.tripmap import place_ids, plan_drive, roads
+from seasoningway.tripmap import basemap_tiles, place_ids, plan_drive, roads
 
 TODAY = date(2098, 11, 17)
 SLUG = "2099-01-example-city"
@@ -180,29 +178,45 @@ class StageTwoTest(unittest.TestCase):
         (work / "node_modules/maplibre-gl").mkdir(parents=True)
         (work / "node_modules/@protomaps/basemaps").mkdir(parents=True)
         before = self.write("cache/base/tiles.json", "old tiles")
-        fake = ModuleType("seasoningway.tripmap.basemap_tiles")
 
         def produce(argv, *, output):
-            self.assertEqual(argv[-1], "20981116")
+            self.assertEqual(argv[2:], ["--rail", str(rail), "--date", "20981116"])
             output.mkdir()
             (output / "tiles.json").write_text("new tiles", encoding="utf-8")
             return 0
 
-        fake.main = produce
         args = ("fetch", SLUG, "basemap", "--rail", str(rail), "--work", str(work), "--date", "20981116")
-        with mock.patch.dict(sys.modules, {fake.__name__: fake}):
+        with mock.patch.object(basemap_tiles, "main", produce):
             self.assertIn("缺少 tiles.json 或 places.json", self.run_cli(*args, expect=1))
             self.assertEqual(before.read_text(encoding="utf-8"), "old tiles")
 
-            def complete(argv, *, output):
-                produce(argv, output=output)
-                (output / "places.json").write_text("[]", encoding="utf-8")
-                return 0
+        def complete(argv, *, output):
+            produce(argv, output=output)
+            (output / "places.json").write_text("[]", encoding="utf-8")
+            return 0
 
-            fake.main = complete
+        with mock.patch.object(basemap_tiles, "main", complete):
             self.run_cli(*args)
         self.assertEqual(before.read_text(encoding="utf-8"), "new tiles")
         self.assertTrue((self.cache / "base/places.json").is_file())
+
+    def test_fetch_basemap_needs_no_rail_file_or_date(self):
+        """日本以外沒有 N02：不給 --rail、--date 也能畫，底圖工具自己取 OSM 的鐵路和最近的建置。"""
+        self.map_settings()
+        work = self.root.parent / "work"
+        (work / "node_modules/maplibre-gl").mkdir(parents=True)
+        (work / "node_modules/@protomaps/basemaps").mkdir(parents=True)
+
+        def produce(argv, *, output):
+            self.assertEqual(argv[2:], [])
+            output.mkdir()
+            (output / "tiles.json").write_text("{}", encoding="utf-8")
+            (output / "places.json").write_text("[]", encoding="utf-8")
+            return 0
+
+        with mock.patch.object(basemap_tiles, "main", produce):
+            self.run_cli("fetch", SLUG, "basemap", "--work", str(work))
+        self.assertTrue((self.cache / "base/tiles.json").is_file())
 
 
 if __name__ == "__main__":
