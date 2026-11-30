@@ -340,6 +340,7 @@ CARD_NOTES = (5, 40)  # season.notes 最多幾條、每條幾字
 CARD_FACT = {"label": 5, "value": 40, "name": 12, "item_value": 16, "note": 40}  # 實用資訊各欄最多幾字
 CARD_ASIDE = re.compile(r"[（(][^（）()]*[）)]|「[^「」]*」")  # 括號、引號裡的句號和分號不算
 CARD_PROCESS = re.compile(r"使用者|" + "|".join(ASSISTANTS) + r"|查詢於|搜尋摘要|二手轉述|沒有找到|[\w-]+\.(?:json|md)\b")
+CARD_LINK = re.compile(r"\[([^\]]*)\]\([^)\s]+\)")  # 卡片上只看得到連結文字：字數和用語都照連結文字算
 CARD_RULES = {  # 規則 → 提醒的說法；一趟旅程一條規則彙整成一行
     "prose": "的判斷、介紹或停留依據要改寫（各欄只寫規定的句數、不用分號串句、不超過上限）",
     "notes": "的「要注意」超過 {0} 條或有一條超過 {1} 字".format(*CARD_NOTES),
@@ -359,13 +360,15 @@ def card_rules(place: dict, roles: tuple[str, ...]) -> set[str]:
     for key, text in prose.items():
         if not isinstance(text, str):
             continue
+        text = CARD_LINK.sub(r"\1", text)
         shown.append(text)
         plain = CARD_ASIDE.sub("", text)
         sentences, length = CARD_PROSE[key]
         if len(text) > length or len([part for part in re.split(r"[。！？!?\n]", plain) if part.strip()]) > sentences or re.search("[；;]", plain):
             hit.add("prose")
-    notes = [note for note in season.get("notes") or [] if isinstance(note, str)]
+    notes = [CARD_LINK.sub(r"\1", note) for note in season.get("notes") or [] if isinstance(note, str)]
     shown += notes
+    sentences = list(shown)  # 同行者只查句子：實用資訊的「小孩」「長輩」是票種，不是這趟的人
     if len(notes) > CARD_NOTES[0] or any(len(note) > CARD_NOTES[1] for note in notes):
         hit.add("notes")
     facts = [fact for fact in place.get("facts") or [] if isinstance(fact, dict)]
@@ -382,7 +385,7 @@ def card_rules(place: dict, roles: tuple[str, ...]) -> set[str]:
             hit.add("facts")
     if any(CARD_PROCESS.search(text) for text in shown):
         hit.add("process")
-    if any(role in text for role in roles for text in shown):
+    if any(role in text for role in roles for text in sentences):
         hit.add("roles")
     sources = [*(place.get("sources") or []), *(visit.get("sources") or [])]
     if any(isinstance(source, dict) and isinstance(source.get("title"), str) and re.search(r"查詢於|\d{4}-\d{2}-\d{2}", source["title"]) for source in sources):
@@ -460,7 +463,7 @@ def inspect_data(root: Path, today: date) -> CheckReport:
                 problems.extend(str(error).splitlines())
         report.pages[t.slug] = views
     warnings += [w for t in trips for w in stale_plan_places(root, t, today)]
-    warnings += [w for t in trips for w in card_warnings(t, cfg.roles)]
+    warnings += [w for t in trips if t.active for w in card_warnings(t, cfg.roles)]  # 結束的旅程不必改寫
     problems += check_research(root)
     problems += check_pii(root)
     problems += check_conflicts(root)

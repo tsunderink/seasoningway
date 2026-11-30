@@ -414,10 +414,12 @@ class RepoTest(unittest.TestCase):
 
     def test_card_rules_flag_text_that_needs_rewriting(self):
         ok = {"summary": "河邊的庭園。", "detail": "先逛池子。再喝茶。最後從北門出去。", "season": {"tier": 3, "why": "雪吊架好了，值得順路去。", "notes": ["池面結冰"] * 5},
-              "facts": [{"label": "入住／退房", "value": "15:00（最晚 22:00；逾時要先聯絡）"}, {"label": "費用", "note": "大人", "items": [{"name": "一日券", "value": "¥600", "note": "含茶"}]}],
+              "facts": [{"label": "入住／退房", "value": "15:00（最晚 22:00；逾時要先聯絡）"}, {"label": "費用", "note": "大人", "items": [{"name": "一日券", "value": "¥600", "note": "含茶"}, {"name": "長輩", "value": "¥300"}]}],
               "visit": {"note": "逛一圈 40 分鐘（含拍照。不含茶屋）。", "sources": [{"url": "https://example.com", "title": "官網（票價）"}]},
               "sources": [{"url": "research/a.md"}], "agent_notes": ["使用者說過想去；見 research/a.md，查詢於 2098-11-10"], "unconfirmed": ["沒有找到票價頁"]}
         self.assertEqual(checks.card_rules(ok, ("長輩",)), set())
+        linked = {"detail": "先逛池子。再喝茶。比較見[筆記](research/" + "a" * 150 + ".md)。"}  # 只算看得到的連結文字
+        self.assertEqual(checks.card_rules(linked, ()), set())
         cases = {
             "prose": [{"summary": "庭園。有茶屋。"}, {"season": {"why": "值得；人少"}}, {"detail": "一。二。三。四。"}, {"detail": "字" * 161},
                       {"visit": {"note": "先逛池子。再喝茶。"}}, {"season": {"why": "字" * 51}}],
@@ -456,6 +458,9 @@ class RepoTest(unittest.TestCase):
         problems, warnings = checks.run_check(self.root, TODAY)
         self.assertEqual(problems, [])
         self.assertIn(expected, warnings)
+        readme = self.trip.path / "README.md"
+        readme.write_text(readme.read_text(encoding="utf-8").replace("status: 規劃中", "status: 已結束"), encoding="utf-8")
+        self.assertNotIn(expected, checks.run_check(self.root, TODAY)[1])  # 結束的旅程不提醒改寫
 
     def test_card_text_guide_example_follows_its_own_rules(self):
         text = guide("rewrite-cards")
