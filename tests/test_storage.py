@@ -1,4 +1,5 @@
 """旅程資料存在 Claude Code project 資料夾（storage.py、init --project、sessions/* 併回、資料夾的 sw.py）。"""
+import os
 import subprocess
 import sys
 import tomllib
@@ -123,6 +124,9 @@ class ProjectFolderTest(ProjectFolderBase):
         self.assertIn(f"python3 {self.folder.as_posix()}/seasoningway/sw.py status", output)
         self.assertEqual(self.remote("symbolic-ref", "HEAD").strip(), "refs/heads/main")
         self.assertEqual(self.remote("config", "core.logAllRefUpdates").strip(), "true")
+        umask = os.umask(0)
+        os.umask(umask)
+        self.assertEqual((self.folder / "seasoningway" / "data.git").stat().st_mode & 0o777, 0o777 & ~umask)
         self.assertEqual(self.remote("config", "gc.auto").strip(), "0")
         self.assertEqual(self.ok(self.git("remote", "get-url", "origin", cwd=self.clone)).strip(),
                          self.bare.as_posix())

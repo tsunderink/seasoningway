@@ -7,7 +7,8 @@ import shutil
 import tomllib
 from enum import Enum
 from pathlib import Path
-from tempfile import TemporaryDirectory, mkdtemp
+from tempfile import TemporaryDirectory
+from uuid import uuid4
 
 from . import __version__, config, storage
 from .common import CONFIG, LAUNCHER, RUN, TRIPS, VENV, Problem
@@ -352,9 +353,10 @@ def undo_project(bare: Path, clone: Path) -> None:
 def create_shared_repo(bare: Path) -> None:
     """先在不重複的暫存名稱建好 bare repo 再改名：兩個對話同時建立時，晚一步的改名失敗而停下，
     不會各自推送不相干的歷史，也不動對方建好的 data.git。"""
-    staging = Path(mkdtemp(prefix=f".{bare.name}-", dir=storage.data_dir()))
-    trust(staging)
+    # 不用 mkdtemp：它建出 0700 的目錄，改名後 data.git 也是 0700；交給 git init 依 umask 建立
+    staging = storage.data_dir() / f".{bare.name}-{uuid4().hex}"
     try:
+        trust(staging)
         checked_git(staging.parent, "init", "--bare", "--initial-branch=main", staging.name)
         # 保留分支的移動紀錄供救回；不自動 gc，避免兩個對話同時改寫共用的 packed-refs
         checked_git(staging, "config", "core.logAllRefUpdates", "true")
