@@ -115,14 +115,32 @@ def nth_numbers(text: str) -> set[int]:
     return {NUMERALS.get(c) or int(c) for c in re.findall(NTH, text)}
 
 
-def applies(name: str, text: str, month: int) -> bool:
-    """選項名稱是季節（「冬季」），或名稱、文字寫了月份範圍（「12月–3月」）時，只在那段期間算。"""
+PARENS = re.compile(r"（[^）]*）|\([^)]*\)")
+
+
+def in_range(m: re.Match, month: int) -> bool:
+    start, end = int(m[1]), int(m[2])
+    return start <= month <= end if start <= end else month >= start or month <= end
+
+
+def applies(name: str, month: int) -> bool:
+    """選項名稱是季節（「冬季」）或寫了月份範圍（「12月–3月」）時，只在那段期間算。"""
     if (m := SEASON_NAME.fullmatch(name.strip())) and month not in SEASONS[m[1]]:
         return False
-    if m := MONTHS.search(name) or MONTHS.search(text):
-        start, end = int(m[1]), int(m[2])
-        return start <= month <= end if start <= end else month >= start or month <= end
-    return True
+    return not (m := MONTHS.search(name)) or in_range(m, month)
+
+
+def month_pieces(text: str, month: int) -> list[str]:
+    """文字裡這個月適用的段落。月份範圍（「12月–3月」）管到下一個月份範圍或「；」為止，前面沒寫月份的都適用；
+    括號裡的月份是例外的說明，不切段。"""
+    masked = PARENS.sub(lambda m: " " * len(m[0]), text)  # 位置不變
+    cuts = sorted({0, len(text), *(m.start() for m in MONTHS.finditer(masked)), *(m.end() for m in re.finditer(r"[；;\n]", masked))})
+    pieces = []
+    for start, end in zip(cuts, cuts[1:]):
+        m = MONTHS.match(masked, start)
+        if not m or in_range(m, month):
+            pieces.append(text[start:end])
+    return pieces
 
 
 def closed(spot: dict, day: str) -> bool:
@@ -158,6 +176,14 @@ def closed(spot: dict, day: str) -> bool:
     (True, True)
     >>> closed(f("休息", "夏季週一", "夏季"), "2099-01-05"), closed(f("休息", "冬季週一", "冬季"), "2099-01-05")  # 選項是季節
     (False, True)
+    >>> [closed(f("休息", "週一（12月–2月無休）"), d) for d in ("2099-05-04", "2099-01-05")]  # 括號裡的月份是例外的說明
+    [True, True]
+    >>> [closed(f("休息", "週一；12月–3月 另休週二"), d) for d in ("2099-05-04", "2099-05-05", "2099-01-06")]  # 月份範圍只管它那一段
+    [True, False, True]
+    >>> [closed(f("休息", "12月–3月 第4水曜日休館；4月–11月 週一"), d) for d in ("2099-05-04", "2099-01-05", "2099-01-28")]
+    [True, False, True]
+    >>> closed(f("營業", "4月–11月 9:00–17:00、12月–3月 10:00–16:00 火曜定休"), "2099-01-13")
+    True
     >>> g = lambda fact: {"facts": [[fact["label"], *piece] for piece in fact_texts(fact)]}
     >>> closed(g({"label": "休息", "value": "週一", "note": "週一是假日就改休週二"}), "2099-01-06")  # 條件裡的週二不算
     False
@@ -168,27 +194,33 @@ def closed(spot: dict, day: str) -> bool:
     """
     d = datetime.date.fromisoformat(day)
     weekday, nth = d.weekday(), (d.day - 1) // 7 + 1
-    for label, name, text in spot.get("facts", []):
+    for label, name, whole in spot.get("facts", []):
         rest = label.startswith(("休", "公休", "定休"))
-        if not applies(name, text, d.month):
+        if not applies(name, d.month):
             continue
-        if rest:
-            text = re.sub(r"（[^）]*）|\([^)]*\)", "", text)
-            if day in text:
+        for text in month_pieces(whole, d.month):
+            if closed_text(text, rest, day, weekday, nth):
                 return True
-        for pattern, names in ((NTH_JA, WEEKDAYS_JA), (NTH_ZH, WEEKDAYS)):
-            for m in pattern.finditer(text):
-                suffix = text[m.end():].startswith(("定休", "休"))  # 營業欄要寫「第3月曜休」才算
-                if (rest or suffix) and nth in nth_numbers(m[1]) and names[weekday] in m[2].replace("天", "日"):
-                    return True
-            text = pattern.sub(" ", text)  # 第幾個的星期不再當成每週
-        for m in WEEKLY_JA.finditer(text):
-            days = m[1] or m[2]
-            if (rest or m[3]) and WEEKDAYS_JA[weekday] in days:
-                return True
-        if rest and WEEKDAYS[weekday] in re.findall(r"(?:週|星期|禮拜)([一二三四五六日天])", text.replace("天", "日")):
-            return True
     return False
+
+
+def closed_text(text: str, rest: bool, day: str, weekday: int, nth: int) -> bool:
+    """closed 的一段文字（這個月適用的）。"""
+    if rest:
+        text = PARENS.sub("", text)
+        if day in text:
+            return True
+    for pattern, names in ((NTH_JA, WEEKDAYS_JA), (NTH_ZH, WEEKDAYS)):
+        for m in pattern.finditer(text):
+            suffix = text[m.end():].startswith(("定休", "休"))  # 營業欄要寫「第3月曜休」才算
+            if (rest or suffix) and nth in nth_numbers(m[1]) and names[weekday] in m[2].replace("天", "日"):
+                return True
+        text = pattern.sub(" ", text)  # 第幾個的星期不再當成每週
+    for m in WEEKLY_JA.finditer(text):
+        days = m[1] or m[2]
+        if (rest or m[3]) and WEEKDAYS_JA[weekday] in days:
+            return True
+    return rest and WEEKDAYS[weekday] in re.findall(r"(?:週|星期|禮拜)([一二三四五六日天])", text.replace("天", "日"))
 
 
 def drive_report(trip_dir: Path, path: Path, today: datetime.date) -> str:
