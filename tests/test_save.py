@@ -311,6 +311,25 @@ class SaveTest(unittest.TestCase):
         self.assertEqual(self.git(self.root, "rev-parse", "HEAD"), head)
         self.assertIn('engine = "0.0.1"', (self.root / "seasoningway.toml").read_text(encoding="utf-8"))
 
+    def test_status_reports_non_utf8_custom_adapter_instead_of_stopping(self):
+        self.remote("main")
+        self.pin_old_engine()
+        custom = "自訂規則\n".encode("big5")
+        self.assertRaises(UnicodeDecodeError, custom.decode, "utf-8")
+        (self.root / "AGENTS.md").write_bytes(custom)
+        self.git(self.root, "add", "AGENTS.md")
+        self.git(self.root, "commit", "-m", "自訂規則")
+        self.git(self.root, "push", "origin", "main")
+        head = self.git(self.root, "rev-parse", "HEAD")
+        with mock.patch("seasoningway.status.editable_install", return_value=False):
+            _, output = self.invoke("status")
+        self.assertIn("AGENTS.md：已有自訂檔案，請先備份並把個人規則移到 profile/", output)
+        self.assertNotIn("codec", output)
+        self.assertIn(SLUG, output)  # 照常列出旅程
+        self.assertEqual((self.root / "AGENTS.md").read_bytes(), custom)
+        self.assertEqual(self.git(self.root, "status", "--porcelain"), "")
+        self.assertEqual(self.git(self.root, "rev-parse", "HEAD"), head)
+
     def without_identity(self):
         """模擬沒有設定 Git 作者的電腦（例如 CI）：不讀全域設定、不從主機名稱猜。"""
         empty = self.directory / "empty.gitconfig"

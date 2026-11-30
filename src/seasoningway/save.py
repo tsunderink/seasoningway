@@ -3,7 +3,7 @@ from datetime import date
 from pathlib import Path
 
 from . import __version__
-from .adapters import GIT_EVENTS, adapter_files, adapter_path, project_files
+from .adapters import GIT_EVENTS, State, adapter_files, adapter_path, adapter_state, project_files
 from .checks import print_issues, run_check
 from .common import CONFIG, OUT, PROFILE, RUN, TRIPS, Problem, data_path
 from .config import config_problems, engine_warning
@@ -23,8 +23,7 @@ def bootstrap_paths(root: Path, paths: set[str]) -> set[str]:
     if not candidates:
         return set()
     expected = {**project_files(), **adapter_files(__version__)}
-    return {p for p in candidates if p in expected and (root / p).is_file() and not (root / p).is_symlink()
-            and (root / p).read_text(encoding="utf-8") == expected[p]}
+    return {p for p in candidates if p in expected and adapter_state(root / p, expected[p]) is State.SAME}
 
 
 def new_paths(root: Path) -> set[str]:

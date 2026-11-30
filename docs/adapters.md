@@ -16,12 +16,26 @@
 
 - 檔頭標記「由 seasoningway 產生，不要手改」（`adapters.GENERATED`；JSON 寫在 `$comment`）。
 - 使用者的規則寫在 `profile/`。同名路徑已有不含標記的自訂檔案時，`init`、`upgrade` 拒絕覆寫，須先備份並移出。
-- `upgrade` 刪除轉接檔路徑內含標記而新版不再產生的檔案與留下的空目錄（含 `adapters.RETIRED_FILES`），並列出刪除的檔案與保留的自訂檔案。
+- `upgrade` 刪除轉接檔路徑內含標記而新版不再產生的檔案與留下的空目錄（含 `adapters.RETIRED_FILES`），並列出刪除的檔案與保留的檔案。
 - `core.hooksPath` 不是 `.githooks` 時，`init`、`upgrade`、`status`、`save` 與 `sw.py` 才設定它；`.git` 唯讀（沙箱）時重複寫入會失敗。
 
 ## 比對
 
-`check` 要求轉接檔與這版引擎產生的內容逐位元組相同；被修改、遺失或換成自訂檔案都算問題，因此 `save` 與 `pre-commit` 不會保存。`engine` 不是這版引擎，或 repo 尚無任何含標記的轉接檔時不比對。
+每個轉接檔路徑的狀態只由 `adapters.adapter_state` 判定。它比對檔案的位元組，不解碼、不轉換換行：不是 UTF-8 的檔案照常判定，CRLF 版本視為內容不同。
+
+| 狀態 | 條件 |
+|---|---|
+| `SAME` | 與這版引擎產生的內容逐位元組相同 |
+| `GENERATED` | 含標記但內容不同：舊版產生，或被改過 |
+| `CUSTOM` | 不含標記 |
+| `MISSING` | 不存在 |
+| `IRREGULAR` | 連結，或不是一般檔案 |
+
+- `check`：要求每個轉接檔都是 `SAME`，其他狀態都算問題，因此 `save` 與 `pre-commit` 不會保存。`engine` 不是這版引擎，或 repo 尚無任何含標記的轉接檔時不比對。
+- `init`、`upgrade`：重寫全部轉接檔；任何一個是 `CUSTOM` 就停止，不寫入任何檔案。連結、非一般檔案與上層路徑是連結的情況，寫入前由 `adapters.safe_destination` 擋下。
+- `upgrade` 對轉接檔路徑內這版不產生的檔案：刪除 `GENERATED`，其餘保留並列出。
+- `save`：資料路徑外的新檔只接受 `SAME` 的轉接檔與初始化用的 Git 設定檔（`.gitignore`、`.gitattributes`）。
+- `status`：未追蹤的 `sw.py` 是 `SAME` 時不算未保存的改動（[design.md 第 7 節「舊資料 repo」](design.md#7-版本與升級)）。
 
 ## subagent
 

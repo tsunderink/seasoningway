@@ -7,7 +7,7 @@ from importlib import metadata
 from pathlib import Path
 
 from . import __version__
-from .adapters import adapter_files, upgrade_repo
+from .adapters import State, adapter_files, adapter_state, upgrade_repo
 from .budget import PLAN_STATUSES, committed_line, compute_budget, target_line, total
 from .checks import print_issues, run_check
 from .common import LAUNCHER, RUN, TRIPS, VENV, Problem
@@ -61,8 +61,7 @@ def sync_status(root: Path, mode: str) -> None:
     # 升級會補上 .gitignore 的 /.venv/，保存時收進 sw.py
     launcher, path = adapter_files(__version__)[LAUNCHER], root / LAUNCHER
     untracked = names(checked_git(root, "ls-files", "-z", "--others", "--exclude-standard"))
-    downloaded = LAUNCHER in untracked and path.is_file() and not path.is_symlink() \
-        and path.read_bytes() == launcher.encode("utf-8")
+    downloaded = LAUNCHER in untracked and adapter_state(path, launcher) is State.SAME
     blocking = {name for name in untracked if not name.startswith(f"{VENV}/")} - ({LAUNCHER} if downloaded else set())
     if blocking or checked_git(root, "status", "--porcelain", "-z", "--untracked-files=no"):
         raise Problem("工作區有未保存的改動，請先處理")
@@ -105,11 +104,11 @@ def upgrade_due(cfg: Config) -> bool:
     return bool(pinned and installed and installed > pinned) and not editable_install()
 
 
-def auto_upgrade(args, root: Path, today: date) -> str | None:
+def auto_upgrade(root: Path, today: date) -> str | None:
     cfg = load_config(root, validate=False)  # 剛快轉同步過，可能已由別處升級
     if not upgrade_due(cfg):
         return engine_warning(cfg)
-    upgrade_repo(args, root, today)
+    upgrade_repo(root)
     try:
         cmd_save(argparse.Namespace(check=False, message=f"升級引擎到 {__version__}"), root, today)
     except Problem as error:
@@ -138,7 +137,7 @@ def cmd_status(args, root: Path, today: date) -> int:
         else:
             if upgrade:
                 try:
-                    notes.append(auto_upgrade(args, root, today))
+                    notes.append(auto_upgrade(root, today))
                 except Problem as error:
                     notes.append(str(error))
     notes = [note for note in notes if note]
