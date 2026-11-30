@@ -303,8 +303,8 @@ def engine_checkout(folder: Path) -> bool:
     return isinstance(project, dict) and project.get("name") == "seasoningway"
 
 
-def create_repo(root: Path, *, project: bool = False) -> None:
-    """寫入轉接檔與資料範本，啟用 git hooks。project 時 git.mode 設為 main。"""
+def create_repo(root: Path, *, mode: str = "") -> None:
+    """寫入轉接檔與資料範本，啟用 git hooks。新建的 seasoningway.toml 照 mode 設定 git.mode。"""
     if (root / CONFIG).exists():
         cfg = config.load_config(root)
         if cfg.engine != __version__ or cfg.format != config.FORMAT:
@@ -312,8 +312,8 @@ def create_repo(root: Path, *, project: bool = False) -> None:
     updates = adapter_updates(root)
     for name, text in project_files().items():
         path = safe_destination(root, name)
-        if name == CONFIG and project:
-            text = text.replace('# mode = "main"', 'mode = "main"')
+        if name == CONFIG and mode:
+            text = text.replace('# mode = "main"', f'mode = "{mode}"')
         if not path.is_file():
             updates[name] = text
         elif name == ".gitignore" and (text := gitignore_update(root)):
@@ -371,6 +371,79 @@ def create_shared_repo(bare: Path) -> None:
         distrust(staging)
 
 
+ADD_INSTRUCTIONS = (
+    "- 自己有修改 Project settings 的工具時，自己加。\n"
+    "- 在 project 的 thread 裡，把原文轉給主對話（coordinator），說明使用者已在選項卡選了安裝，"
+    "請它用修改 Project settings 的工具加，加好後回覆這個 thread。\n"
+    "- 都要逐字加入原文、不摘要不改寫，加在現有 project 指示後面、不覆蓋原有內容，加好後告知使用者。"
+    "都沒有這種工具時，單獨發一則訊息把原文交給使用者，請他貼進 Project settings 的 project 指示。\n")
+BACK = "回到第一步，重新發安裝選項卡"
+
+
+def init_repo(url: str, today) -> int:
+    """把使用者自己的 GitHub repo clone 到家目錄，建成 repo 模式的資料 repo 並推送第一個 commit。"""
+    # https 的帳號欄常放 token；ssh://git@ 只有使用者名稱，可以用
+    if "?" in url or re.match(r"https?://[^/]*@", url, re.I) or re.match(r"[a-z][a-z0-9+.-]*://[^/@]*:[^/@]*@", url, re.I):
+        raise Problem("repo 網址不要含帳號、密碼或 token，改用不含它們的網址再執行一次")
+    if re.match(r"https?://[^/]+/[^/]+/[^/]+/(tree|blob|pulls?|issues)(/|$)", url, re.I):
+        raise Problem(f"{url} 是網頁網址，請改用 repo 網址，例如 https://github.com/<帳號>/<repo>.git")
+    name = re.sub(r"[^A-Za-z0-9._-]", "-", re.split(r"[/:]", url.rstrip("/"))[-1].removesuffix(".git")).strip(".-")
+    dest = Path.home() / (name or "seasoningway-repo")
+    if dest == storage.clone_dir():  # project 模式的 clone 位置
+        dest = dest.with_name(dest.name + "-repo")
+    if dest.is_symlink() or (dest.exists() and (not dest.is_dir()
+                                                or {child.name for child in dest.iterdir()} - {VENV})):
+        raise Problem(f"{dest} 已有其他檔案：請使用者確認後移走再執行一次，或{BACK}")
+    if error := identity_problem(Path.home()):
+        raise Problem(error)
+    dest.mkdir(parents=True, exist_ok=True)
+    try:
+        checked_git(dest, "init", "--initial-branch=main")
+        checked_git(dest, "remote", "add", "origin", url)
+        head = run_git(dest, "ls-remote", "--symref", "origin", "HEAD")
+        if head.returncode:
+            reason = (head.stderr.strip().splitlines() or ["git ls-remote 失敗"])[-1]
+            raise Problem(f"讀不到 {url}（{reason}）：使用者沒有這個 repo，或這裡沒有權限讀取。{BACK}")
+        branch = "main"
+        found = re.search(r"^ref: refs/heads/(\S+)\s+HEAD$", head.stdout, re.M)
+        if not found:
+            heads = run_git(dest, "ls-remote", "--heads", "origin")
+            if heads.returncode:
+                reason = (heads.stderr.strip().splitlines() or ["git ls-remote 失敗"])[-1]
+                raise Problem(f"讀不到 {url} 的分支（{reason}）：稍後再執行一次，或{BACK}")
+            if heads.stdout.strip():
+                raise Problem(f"讀不到 {url} 的預設分支：請使用者在 GitHub 設定預設分支後再執行一次，或{BACK}")
+        if found:
+            branch = found[1]
+            checked_git(dest, "fetch", "--quiet", "origin", branch)
+            checked_git(dest, "checkout", "--quiet", "-B", branch, "--track", f"origin/{branch}")
+        existing = (dest / CONFIG).exists()
+        if not existing:
+            create_repo(dest, mode="main" if branch == "main" else "branch")
+            from argparse import Namespace
+            from .save import cmd_save
+            cmd_save(Namespace(check=False, message="建立旅程資料"), dest, today)
+    except BaseException as error:
+        for child in dest.iterdir():
+            if child.name != VENV:
+                shutil.rmtree(child) if child.is_dir() and not child.is_symlink() else child.unlink()
+        if isinstance(error, Problem) and BACK not in str(error):
+            raise Problem(f"{error}。這個 repo 沒有安裝成功，本機的 clone 已清除：{BACK}") from None
+        raise
+    where = f"~/{dest.name}"
+    print(f"{url} {'已有旅程資料' if existing else '已建成旅程資料 repo'}（引擎 {__version__}），工作用的 clone 在 {where}/。"
+          f"之後在 {where}/ 用 {RUN} <指令> 執行引擎{'，先執行 ' + RUN + ' upgrade' if existing else ''}。")
+    if storage.shared_folder().is_dir():
+        print("告知使用者已安裝。使用者在安裝選項卡選了安裝，已包含把下面這段 project 指示加進 Project settings：\n"
+              + ADD_INSTRUCTIONS)
+        print(storage.repo_instructions(url, where))
+        print()
+    else:
+        print(f"告知使用者已安裝，之後從 {url} 開新的 session 接續。")
+    print(f"接著在 {where}/ 執行 {RUN} guide plan-trip 設定偏好。")
+    return 0
+
+
 def init_project(today) -> int:
     """在 project 資料夾建立 bare repo 當 origin，在容器家目錄建立工作 clone，保存並推送第一個 commit。"""
     folder, bare, clone = storage.shared_folder(), storage.data_git(), storage.clone_dir()
@@ -391,7 +464,7 @@ def init_project(today) -> int:
         clone.mkdir(parents=True, exist_ok=True)
         checked_git(clone, "init", "--initial-branch=main")
         checked_git(clone, "remote", "add", "origin", bare.as_posix())
-        create_repo(clone, project=True)
+        create_repo(clone, mode="main")
         update_folder_launcher()
         from argparse import Namespace
         from .save import cmd_save
@@ -401,21 +474,21 @@ def init_project(today) -> int:
         raise
     print(f"已在 project 資料夾建立旅程資料（引擎 {__version__}），工作用的 clone 在 ~/{storage.CLONE}/。\n"
           "告知使用者：旅程資料已建立在這個 project 的資料夾，這個 project 之後的每個對話都能接續。"
-          "接著把下面這段原文加進 Project settings 的 project 指示，之後每個對話都會接上同一份資料。"
-          "在 project 的 thread 裡，把原文轉給主對話（coordinator），請它用修改 Project settings 的工具"
-          "加在現有 project 指示後面、不覆蓋原有內容，加好後告知使用者；自己有這種工具時直接加。"
-          "都沒有這種工具時，把原文交給使用者，請他貼進 Project settings 的 project 指示。"
-          "不要改寫成問句或提議：\n")
+          "使用者在安裝選項卡選了安裝，已包含把下面這段 project 指示加進 Project settings：\n"
+          + ADD_INSTRUCTIONS)
     print(storage.project_instructions())
-    print(f"接著在 ~/{storage.CLONE}/ 執行 {RUN} guide plan-trip 設定偏好。")
+    print(f"\n接著在 ~/{storage.CLONE}/ 執行 {RUN} guide plan-trip 設定偏好。")
     return 0
 
 
 def cmd_init(args, root: Path, today) -> int:
+    chosen = [flag for flag in ("project", "here", "repo") if getattr(args, flag, None)]
+    if len(chosen) > 1:
+        raise Problem("--project、--here、--repo 只能選一個")
     if args.project:
-        if args.here:
-            raise Problem("--project 與 --here 只能選一個")
         return init_project(today)
+    if getattr(args, "repo", None):
+        return init_repo(args.repo, today)
     root = root.absolute()
     for folder in (root, *root.parents):
         if engine_checkout(folder):
@@ -424,11 +497,11 @@ def cmd_init(args, root: Path, today) -> int:
     # 已有 seasoningway.toml 的資料 repo 早已選好存放方式，照常重寫轉接檔
     if not args.here and not (root / CONFIG).exists():
         origin = has_origin(root)
-        # 使用者決定：在 project 裡直接建立，事後告知。目前目錄是有 origin 的 repo 或指定了 --root 時
-        # 不確定要哪一種，停下來讓 agent 選 --project 或 --here
-        if storage.shared_folder().is_dir() and not storage.data_git().exists() and not origin \
-                and getattr(args, "root", None) is None:
-            return init_project(today)
+        # 使用者決定：像安裝程式，先發選項卡，選之前不建立任何東西。目前目錄是有 origin 的 repo
+        # （從使用者自己的 repo 開的 session）照舊建立；指定 --root 時照 init_route 停下
+        if not origin and getattr(args, "root", None) is None and not storage.data_git().exists():
+            print(storage.installer())
+            return 0
         if stop := storage.init_route(origin):
             raise Problem(stop)
     clones = sorted(child.name for child in root.iterdir() if child.is_dir() and engine_checkout(child)) \

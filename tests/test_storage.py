@@ -58,22 +58,72 @@ class ProjectFolderBase(DataRepoTest):
 
 
 class ProjectFolderTest(ProjectFolderBase):
-    def test_init_creates_in_the_project_or_stops_without_a_place_to_save(self):
-        result = self.cli("init")
-        self.assertEqual(result.returncode, 1)
-        self.assertIn("無處保存", result.stderr)
-        self.assertIn("init --here", result.stderr)
+    def test_init_shows_the_installer_and_creates_nothing_until_chosen(self):
+        output = self.ok(self.cli("init"))  # 沒有 project：只有 GitHub repo 與不安裝
+        self.assertIn("用自己的 GitHub repo」（推薦）", output)
+        self.assertIn("「不安裝」", output)
+        self.assertNotIn("project 資料夾", output)
         self.assertFalse((self.root / "seasoningway.toml").exists())
 
         self.folder.mkdir()
-        fake_engine(self.clone)
-        output = self.ok(self.cli("init"))  # project 裡直接建立，不先問
-        self.assertIn("告知使用者", output)
-        self.assertTrue(self.bare.is_dir())
+        output = self.ok(self.cli("init"))  # project 裡：預設安裝在 project 資料夾
+        self.assertIn("「安裝在 project 資料夾」（推薦）", output)
+        self.assertIn("init --repo", output)
+        self.assertIn("回到第一步", output)
+        self.assertFalse((self.folder / "seasoningway").exists())
         self.assertFalse((self.root / "seasoningway.toml").exists())
+
+        self.create_project()
         result = self.cli("init")
         self.assertEqual(result.returncode, 1)
         self.assertIn("已有旅程資料", result.stderr)
+
+    def repo_init(self, remote, *extra):
+        dest = self.home / remote.name.removesuffix(".git")
+        fake_engine(dest)
+        return dest, self.cli("init", "--repo", str(remote), *extra)
+
+    def test_init_repo_clones_the_users_repo_and_pushes_the_first_commit(self):
+        self.folder.mkdir()
+        remote = self.root.parent / "my-trips.git"
+        self.ok(self.git("init", "--bare", "--initial-branch=main", str(remote)))
+        dest, result = self.repo_init(remote)
+        output = self.ok(result)
+        self.assertIn(f"git clone {remote} ~/my-trips", output)  # project 指示
+        self.assertIn("逐字加入原文", output)
+        cfg = tomllib.loads((dest / "seasoningway.toml").read_text(encoding="utf-8"))
+        self.assertEqual(cfg["git"]["mode"], "main")
+        self.assertEqual(self.git("rev-parse", "main", cwd=dest).stdout,
+                         self.git("--git-dir", str(remote), "rev-parse", "main").stdout)
+        self.assertFalse((self.folder / "seasoningway").exists())
+
+    def test_init_repo_that_cannot_be_read_goes_back_to_the_installer(self):
+        dest, result = self.repo_init(self.root.parent / "missing.git")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("回到第一步", result.stderr)
+        self.assertEqual(sorted(p.name for p in dest.iterdir()), [".venv"])
+        result = self.cli("init", "--repo", "https://user:secret@example.com/trips.git")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("token", result.stderr)
+        result = self.cli("init", "--repo", "https://github.com/me/trips/tree/main")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("網頁網址", result.stderr)
+        dest, result = self.repo_init(self.root.parent / "issues")  # repo 名稱剛好是 issues 不算網頁網址
+        self.assertNotIn("網頁網址", result.stderr)
+
+    def test_init_repo_with_branches_but_no_default_goes_back_to_the_installer(self):
+        remote = self.root.parent / "odd.git"
+        self.ok(self.git("init", "--bare", "--initial-branch=main", str(remote)))
+        self.ok(self.git("init", "--initial-branch=trunk", "seed", cwd=self.root.parent))
+        seed = self.root.parent / "seed"
+        (seed / "README.md").write_text("x\n", encoding="utf-8")
+        self.ok(self.git("add", "README.md", cwd=seed))
+        self.ok(self.git("commit", "-qm", "seed", cwd=seed))
+        self.ok(self.git("push", "-q", str(remote), "trunk", cwd=seed))  # HEAD 仍指向不存在的 main
+        dest, result = self.repo_init(remote)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("預設分支", result.stderr)
+        self.assertEqual(sorted(p.name for p in dest.iterdir()), [".venv"])
 
     def test_init_in_a_project_with_an_origin_repo_asks_which_and_here_stays_local(self):
         self.folder.mkdir()
@@ -121,6 +171,7 @@ class ProjectFolderTest(ProjectFolderBase):
         output = self.create_project()
         self.assertIn("Project settings", output)
         self.assertIn("主對話（coordinator）", output)
+        self.assertIn("逐字加入原文", output)
         self.assertIn("點開那個 thread", output)
         self.assertIn(f"python3 {self.folder.as_posix()}/seasoningway/sw.py status", output)
         self.assertEqual(self.remote("symbolic-ref", "HEAD").strip(), "refs/heads/main")

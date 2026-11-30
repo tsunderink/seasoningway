@@ -56,6 +56,33 @@ def project_instructions() -> str:
     return text.replace("{{launcher}}", folder_launcher()).replace("{{clone}}", f"~/{CLONE}")
 
 
+def repo_instructions(url: str, clone: str) -> str:
+    from .project import TEMPLATES
+    text = TEMPLATES.joinpath("project-instructions-repo.md").read_text(encoding="utf-8")
+    return text.replace("{{url}}", url).replace("{{clone}}", clone)
+
+
+def installer() -> str:
+    """還沒安裝時給 agent 的步驟：先發選項卡，使用者選之前不建立任何東西（使用者決定：像安裝程式）。"""
+    in_project = shared_folder().is_dir()
+    options = []
+    if in_project:
+        options.append(f"「安裝在 project 資料夾」（推薦）：旅程資料存在這個 project，之後每個對話都能接續。"
+                       f"選了就執行 {RUN} init --project")
+    options.append(f"「用自己的 GitHub repo」{'' if in_project else '（推薦）'}：旅程資料存在使用者的私人 repo。"
+                   f"選了就問 repo 網址，執行 {RUN} init --repo <網址>。使用者沒有 repo，或 init 失敗（沒有權限、網址錯誤等），"
+                   "說明原因後回到第一步，重新發這張選項卡")
+    options.append("「不安裝」：不建立任何東西。告訴使用者沒安裝就不能規劃，之後隨時再貼一次 seasoningway 的網址就能重新安裝，"
+                   "然後停止規劃")
+    lines = "\n".join(f"{n}. {text}" for n, text in enumerate(options, 1))
+    relay = ("在 project 的 thread 裡，同時請主對話（coordinator）把這張選項卡顯示在主對話，不要改寫成一句問句，"
+             "也不轉達其他內容。\n" if in_project else "")
+    return ("還沒安裝 seasoningway，這次沒有建立任何東西。先停下，用選項卡工具（例如 request_decision）"
+            "請使用者選擇；使用者選之前不建立任何東西、不問旅程的問題、不開始規劃。"
+            "沒有選項卡工具時，單獨發一則訊息列出選項，等使用者回覆。\n"
+            f"問題：「要把 seasoningway 安裝在哪裡？」選項：\n{lines}\n{relay}")
+
+
 def init_route(has_origin: bool) -> str | None:
     """init 不在 project 資料夾建立時要不要停下；回傳停下的說明，None 表示在目前目錄照常建立。"""
     if shared_folder().is_dir():
