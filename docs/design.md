@@ -155,6 +155,7 @@ project 模式：
 
 | 方案 | 理由 |
 |---|---|
+| README「給 AI agent」寫 Windows 與沙箱的備案（`py`、Python 下載、核准在沙箱外執行） | 使用者決定：README 保持精簡；`curl` 或 `python3` 不能用、被沙箱擋下時由 agent 自行處理。安裝後的備案寫在資料 repo 的 `AGENTS.md` |
 | MCP 伺服器 | 各工具設定格式不同，需多跑一個伺服器，agent 仍可繞過它直接寫檔。出現沒有 shell 的 agent 時再評估，且只包 `check` 與 `save` |
 | 整個引擎做成 skill；全域 skill 或 plugin | 不保證載入，需先安裝，版本難以管理，或只限單一工具。skill 只作入口 |
 | 產生 Claude、Codex 的 hooks | 屬工具的進階開關，使用情境（第 1 節）不依賴它；例如 Codex 的 hooks 內容一變即被靜默停用。改由 `AGENTS.md` 的指示與 git hooks 把關 |
