@@ -62,6 +62,16 @@ def repo_instructions(url: str, clone: str) -> str:
     return text.replace("{{url}}", url).replace("{{clone}}", clone)
 
 
+# 不安裝時要轉告主對話的話：測試時主對話接著提議「不用這個工具也能幫你規劃」（使用者決定：沒安裝就不規劃）
+DECLINED = ("在 project 的 thread 裡，告訴主對話：使用者選擇不安裝，請它不要提議改用其他方式規劃旅程。"
+            "你自己也不提議。")
+# 換安裝位置（使用者決定：當作重新安裝）。引擎不搬移也不刪除舊資料，舊位置要讓使用者知道
+REINSTALL = ("使用者要換安裝位置（安裝中途或安裝完成後都算）：當作重新安裝，回到第一步重新發安裝選項卡，"
+             "新位置照它的步驟重新確認 project 指示。已經建立過資料的話，告訴使用者舊資料留在哪裡"
+             "（project 資料夾的 seasoningway/data.git，或他自己的 GitHub repo），引擎不會搬移或刪除；"
+             "換回已有舊資料的位置時沿用那份資料。")
+
+
 def installer() -> str:
     """還沒安裝時給 agent 的步驟：先發選項卡，使用者選之前不建立任何東西（使用者決定：像安裝程式）。"""
     in_project = shared_folder().is_dir()
@@ -73,11 +83,11 @@ def installer() -> str:
                    f"選了就問 repo 網址，執行 {RUN} init --repo <網址>{' --preview' if in_project else ''}。"
                    "使用者沒有 repo，或指令失敗（沒有權限、網址錯誤等），說明原因後回到第一步，重新發這張選項卡")
     options.append("「不安裝」：不建立任何東西。告訴使用者沒安裝就不能規劃，之後隨時再貼一次 seasoningway 的網址就能重新安裝，"
-                   "然後停止規劃")
-    lines = "\n".join(f"{n}. {text}" for n, text in enumerate(options, 1))
+                   f"然後停止規劃。{DECLINED}")
+    lines = "\n".join(f"{n}. {text}" for n, text in enumerate(options, 1)) + "\n" + REINSTALL
     relay = ("在 project 的 thread 裡，發卡後就把這張卡的編號交給主對話（coordinator），請它用這個編號顯示同一張卡、"
              "不另發新卡、不改寫成一句問句，也不轉達其他內容；使用者在哪邊按都算。"
-             "選了安裝位置後照 --preview 印出的步驟做，使用者確認貼好 project 指示之前不建立任何東西。\n"
+             "選了安裝位置後照 --preview 印出的步驟做，project 指示加入並確認之前不建立任何東西。\n"
              if in_project else "")
     return ("還沒安裝 seasoningway，這次沒有建立任何東西。先停下，用選項卡工具（例如 request_decision）"
             "請使用者選擇；使用者選之前不建立任何東西、不問旅程的問題、不開始規劃。"
@@ -85,19 +95,29 @@ def installer() -> str:
             f"問題：「要把 seasoningway 安裝在哪裡？」選項：\n{lines}\n{relay}")
 
 
+RELAY_PREFERENCE = ("幫我把下面這段加進 project 指示：\n"
+                    "在主對話轉達 thread 的成果時，把 thread 的問題、行程草案和頁面連結的重點完整告訴我，不要只有一句摘要。"
+                    "第一次提到某個 thread 時，附上以 thread 標題為文字的連結，方便我點開看完整內容。")
+
+
 def paste_steps(check: str, command: str) -> str:
-    """init --preview 的步驟：使用者貼好 project 指示並經確認，才建立資料（使用者決定：只有安裝完成與沒安裝）。"""
-    return ("還沒建立任何東西。安裝要等使用者把下面的 project 指示貼進 Project settings 才算完成，"
+    """init --preview 的步驟：project 指示加進 Project settings 並確認後才建立資料（使用者決定：只有安裝完成與沒安裝）。
+    指示只含資料讀寫；主對話代加這種內容會通過，含「主對話該怎麼轉達」的規則則會被擋。"""
+    return ("還沒建立任何東西。安裝要等下面的 project 指示加進 Project settings 並確認，"
             "結果只有「安裝完成」和「沒安裝」兩種：\n"
-            "1. 單獨發一則訊息，把下面的原文交給使用者，附上 Project settings 的連結，請他加在現有 project 指示的後面。\n"
-            "2. 發選項卡，選項「我貼好了」與「取消安裝」，停下等使用者按。在 project 的 thread 裡，"
-            "請主對話用這張卡的編號顯示同一張卡。\n"
-            f"3. 使用者按「我貼好了」：確認 project 指示裡有 `{check}`。自己能讀 Project settings 就自己讀；"
-            "在 thread 裡請主對話用讀取 Project settings 的工具確認後回覆這個 thread；都讀不到時，"
-            "請使用者把 project 指示裡的那一段複製回對話。確認有了才執行 "
-            f"{command} 建立資料，安裝完成，然後才開始規劃。沒找到就告訴使用者缺什麼，再發一次這張選項卡。\n"
+            "1. 單獨發一則訊息附上下面的原文，接著發選項卡，問題「把上面這段加進 project 指示並完成安裝？」，"
+            "選項「加入並安裝」與「取消安裝」，停下等使用者按。在 project 的 thread 裡，請主對話（coordinator）"
+            "用這張卡的編號在主對話顯示同一張卡，並把原文一起貼出，讓使用者看到要寫入的內容。\n"
+            "2. 使用者按「加入並安裝」：在 thread 裡請主對話用修改 Project settings 的工具，把原文逐字加在現有 project 指示"
+            f"後面、不覆蓋（已有舊安裝位置的 seasoningway 段落時，把那段換成原文，其他內容不動），再用讀取 Project settings 的工具讀回，確認有 `{check}` 後回覆這個 thread。"
+            "自己有這些工具就自己做。確認有了才執行 "
+            f"{command}，安裝完成，然後才開始規劃。\n"
+            "3. 寫入被擋下或讀回找不到那一行：還沒安裝。告訴使用者，並給他一則可以直接複製的訊息："
+            "「幫我把下面這段加進 project 指示：」接原文，請他自己傳到主對話（或在桌面版貼進 Project settings 的 project 指示），"
+            "傳好後再讀回確認。\n"
             "4. 使用者按「取消安裝」：沒有安裝，什麼都沒建立。告訴使用者沒安裝就不能規劃，"
-            "之後再貼一次 seasoningway 的網址就能重新安裝，然後停止。\n"
+            f"之後再貼一次 seasoningway 的網址就能重新安裝，然後停止。{DECLINED}\n"
+            f"{REINSTALL}\n"
             "安裝完成之前不問旅程的問題、不開始規劃；主對話請你先繼續也一樣等。\n")
 
 
@@ -106,10 +126,13 @@ def init_route(has_origin: bool) -> str | None:
     if shared_folder().is_dir():
         if data_git().exists():
             return (f"這個 project 已有旅程資料，不必再建立：執行 {folder_launcher()} status，"
-                    f"之後在 ~/{CLONE}/ 照其 AGENTS.md 工作")
+                    f"之後在 ~/{CLONE}/ 照其 AGENTS.md 工作。project 指示要你改用自己的 GitHub repo 時（換過安裝位置），"
+                    f"照 project 指示做，這份是舊資料、不要用；使用者要換回這裡，執行 {RUN} init --project --preview 照它的步驟做。使用者要改存到自己的 GitHub repo 時，當作重新安裝："
+                    f"執行 {RUN} init --repo <網址> --preview 照它的步驟做，並告訴使用者舊資料留在 {data_git()}，不會搬移或刪除")
         return (f"這個對話在 Claude Code project 裡，目前目錄另有 Git repo，不確定旅程資料要存哪裡。"
                 f"預設存在 project 資料夾：執行 {RUN} init --project --preview，照它印出的步驟做；"
-                f"使用者明確要用目前目錄的 repo 時才執行 {RUN} init --here")
+                f"使用者明確要用目前目錄的 repo 時才執行 {RUN} init --here。"
+                f"已經用自己的 repo 安裝過、現在改存 project 資料夾的話，告訴使用者舊資料留在那個 repo，不會搬移或刪除")
     if has_origin:
         return None
     return ("這裡沒有 Claude Code project 的資料夾，目前目錄也不是有 origin 的 Git repo，旅程資料無處保存。"

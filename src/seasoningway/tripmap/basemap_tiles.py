@@ -181,6 +181,8 @@ def main(argv, *, output: Path | None = None):
     if len(argv) < 3:
         print(__doc__); return 1
     t = MapTrip(Path(argv[0]))
+    if "basemap" not in t.config:
+        raise Problem("畫底圖需要地圖設定的 basemap（map/config.json）")
     b = t.config["basemap"]
     MAP, WIDE, FINE = t.map, tuple(b["wide"]), tuple(b["fine"])
     if not (MAP / "regions.json").is_file():

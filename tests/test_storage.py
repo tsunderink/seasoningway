@@ -62,7 +62,9 @@ class ProjectFolderTest(ProjectFolderBase):
         output = self.ok(self.cli("init"))  # 沒有 project：只有 GitHub repo 與不安裝
         self.assertIn("用自己的 GitHub repo」（推薦）", output)
         self.assertIn("「不安裝」", output)
-        self.assertNotIn("project 資料夾", output)
+        self.assertIn("不要提議改用其他方式規劃", output)  # 不安裝＝不規劃
+        self.assertIn("當作重新安裝", output)
+        self.assertNotIn("project 資料夾」", output)
         self.assertFalse((self.root / "seasoningway.toml").exists())
 
         self.folder.mkdir()
@@ -85,10 +87,14 @@ class ProjectFolderTest(ProjectFolderBase):
     def test_init_preview_prints_the_paste_steps_and_creates_nothing(self):
         self.folder.mkdir()
         output = self.ok(self.cli("init", "--project", "--preview"))
-        self.assertIn("「我貼好了」與「取消安裝」", output)
+        self.assertIn("「加入並安裝」與「取消安裝」", output)
+        self.assertIn("「幫我把下面這段加進 project 指示：」", output)  # 寫入被擋時的備案
         self.assertIn(f"python3 {self.folder.as_posix()}/seasoningway/sw.py status`", output)  # 確認用的文字
         self.assertIn("主對話請你先繼續也一樣等", output)
-        self.assertIn("(#<thread id>)", output)  # project 指示原文
+        self.assertIn("不要提議改用其他方式規劃", output)
+        self.assertIn("舊資料留在哪裡", output)
+        self.assertIn("由 seasoningway 管理", output)  # project 指示原文
+        self.assertNotIn("我的偏好", output)  # 主對話代加含轉達規則的指示會被擋
         self.assertFalse((self.folder / "seasoningway").exists())
         self.assertFalse(self.clone.exists())
 
@@ -196,9 +202,9 @@ class ProjectFolderTest(ProjectFolderBase):
 
     def test_init_project_creates_shared_repo_clone_and_first_save(self):
         output = self.create_project()
-        self.assertIn("請他現在貼上並確認貼好", output)
+        self.assertIn("第 2、3 步", output)
         self.assertIn("安裝完成", output)
-        self.assertIn("(#<thread id>)", output)
+        self.assertIn("可略過，不影響安裝", output)
         self.assertIn(f"python3 {self.folder.as_posix()}/seasoningway/sw.py status", output)
         self.assertEqual(self.remote("symbolic-ref", "HEAD").strip(), "refs/heads/main")
         self.assertEqual(self.remote("config", "core.logAllRefUpdates").strip(), "true")
@@ -222,6 +228,15 @@ class ProjectFolderTest(ProjectFolderBase):
         self.assertEqual(result.returncode, 1)
         self.assertIn("已有旅程資料", result.stderr)
         self.assertIn("已有旅程資料", self.cli("init").stderr)
+        self.assertIn(f"舊資料留在 {self.bare}", self.cli("init").stderr)  # 換到 repo＝重新安裝
+        remote = self.root.parent / "my-trips.git"
+        self.ok(self.git("init", "--bare", "--initial-branch=main", str(remote)))
+        output = self.ok(self.cli("init", "--repo", str(remote), "--preview"))
+        self.assertIn(f"已有旅程資料（{self.bare}）", output)
+        self.assertIn("這份是舊資料、不要用", self.cli("init").stderr)  # 換到 repo 後不回舊資料
+        output = self.ok(self.cli("init", "--project", "--preview"))  # 換回 project 資料夾：沿用舊資料
+        self.assertIn("沿用那份資料", output)
+        self.assertIn(f"確認有了才執行 python3 {self.folder.as_posix()}/seasoningway/sw.py status，安裝完成", output)
 
     def test_concurrent_saves_keep_both_commits(self):
         self.create_project()

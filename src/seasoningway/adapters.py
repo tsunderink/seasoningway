@@ -404,7 +404,12 @@ def remote_head(cwd: Path, remote: str, url: str) -> str:
 
 def init_preview(args) -> int:
     """只檢查並印出 project 指示與貼上步驟，不建立任何東西。"""
-    if args.project:
+    if args.project and storage.data_git().exists():
+        # 換回 project 資料夾（使用者決定：換位置＝重新安裝）：已有資料就沿用，只重新加 project 指示
+        print(f"這個 project 資料夾已有旅程資料（{storage.data_git()}），換回這裡會沿用那份資料，不重建。")
+        text = storage.project_instructions()
+        check = command = f"{storage.folder_launcher()} status"
+    elif args.project:
         check_project()
         text, check, command = (storage.project_instructions(), f"{storage.folder_launcher()} status",
                                 f"{RUN} init --project")
@@ -415,6 +420,9 @@ def init_preview(args) -> int:
         if error := identity_problem(Path.home()):
             raise Problem(error)
         remote_head(Path.home(), args.repo, args.repo)
+        if storage.data_git().exists():
+            print(f"這個 project 資料夾已有旅程資料（{storage.data_git()}）。改存到 repo 是重新安裝，"
+                  "舊資料留在原處、不會搬移或刪除，請告訴使用者。")
         text, check, command = (storage.repo_instructions(args.repo, f"~/{dest.name}"), f"git clone {args.repo}",
                                 f"{RUN} init --repo {args.repo}")
     else:
@@ -464,9 +472,10 @@ def init_repo(url: str, today) -> int:
     print(f"{url} {'已有旅程資料' if existing else '已建成旅程資料 repo'}（引擎 {__version__}），工作用的 clone 在 {where}/。"
           f"之後在 {where}/ 用 {RUN} <指令> 執行引擎{'，先執行 ' + RUN + ' upgrade' if existing else ''}。")
     if storage.shared_folder().is_dir():
-        print("安裝完成，告知使用者。下面的 project 指示應已貼進 Project settings；使用者還沒貼的話，"
-              "請他現在貼上並確認貼好，確認之前不開始規劃。\n")
+        print("安裝完成，告知使用者。下面的 project 指示應已加進 Project settings；還沒加的話，"
+              f"照 {RUN} init --repo <網址> --preview 印出的第 2、3 步加入並確認，確認之前不開始規劃。\n")
         print(storage.repo_instructions(url, where))
+        print(OFFER + storage.RELAY_PREFERENCE + "\n")
     else:
         print(f"安裝完成，告知使用者之後從 {url} 開新的 session 接續。")
     print(f"接著在 {where}/ 執行 {RUN} guide plan-trip 設定偏好。")
@@ -474,7 +483,7 @@ def init_repo(url: str, today) -> int:
 
 
 def check_project() -> None:
-    """init --project 建立前的檢查；--preview 也照做，確認貼好後的建立才不會失敗。"""
+    """init --project 建立前的檢查；--preview 也照做，確認加入後的建立才不會失敗。"""
     folder, bare, clone = storage.shared_folder(), storage.data_git(), storage.clone_dir()
     if not folder.is_dir():
         raise Problem(f"找不到 project 資料夾 {folder}：--project 只能在 Claude Code project 的對話裡用")
@@ -486,6 +495,10 @@ def check_project() -> None:
         raise Problem(f"{clone} 已有其他檔案：請使用者確認後移走，再執行一次")
     if error := identity_problem(folder):
         raise Problem(error)
+
+
+OFFER = ("安裝完成後問一次（可略過，不影響安裝）：使用者想要主對話完整轉達 thread 的內容時，"
+         "給他下面這則可以直接複製、自己傳到主對話的訊息：\n")
 
 
 def init_project(today) -> int:
@@ -509,9 +522,10 @@ def init_project(today) -> int:
         raise
     print(f"已在 project 資料夾建立旅程資料（引擎 {__version__}），工作用的 clone 在 ~/{storage.CLONE}/。\n"
           "安裝完成，告知使用者：旅程資料已建立在這個 project 的資料夾，這個 project 之後的每個對話都能接續。"
-          "下面的 project 指示應已貼進 Project settings；使用者還沒貼的話，請他現在貼上並確認貼好，"
-          "確認之前不開始規劃。\n")
+          "下面的 project 指示應已加進 Project settings；還沒加的話，"
+          f"照 {RUN} init --project --preview 印出的第 2、3 步加入並確認，確認之前不開始規劃。\n")
     print(storage.project_instructions())
+    print("\n" + OFFER + storage.RELAY_PREFERENCE)
     print(f"\n接著在 ~/{storage.CLONE}/ 執行 {RUN} guide plan-trip 設定偏好。")
     return 0
 

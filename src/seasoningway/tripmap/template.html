@@ -528,7 +528,7 @@ path.dayline.dim { stroke-opacity: .55; }  /* 其他天淡一點但看得到全�
 <footer>
   <p><!--__DRIVE_NOTE__--></p>
   <p>評分查詢於 <span id="asof"></span>：<!--__RATINGS_NOTE__--></p>
-  <p class="credits">照片 Wikimedia Commons，作者與授權見各照片<span class="sep" aria-hidden="true">・</span>底圖 <a href="https://www.openstreetmap.org/copyright">© OpenStreetMap 貢獻者</a>（ODbL），<a href="https://protomaps.com/">Protomaps</a> <span id="tiles-date"></span> 版，Claude 繪製<span class="sep" aria-hidden="true">・</span>山影 <a href="https://registry.opendata.aws/terrain-tiles/">Terrain Tiles on AWS</a>（Mapzen）<!--__CREDITS__--></p>
+  <p class="credits">照片 Wikimedia Commons，作者與授權見各照片<span class="sep" aria-hidden="true">・</span><span id="base-credit">底圖 <a href="https://www.openstreetmap.org/copyright">© OpenStreetMap 貢獻者</a>（ODbL），<a href="https://protomaps.com/">Protomaps</a> <span id="tiles-date"></span> 版，Claude 繪製<span class="sep" aria-hidden="true">・</span>山影 <a href="https://registry.opendata.aws/terrain-tiles/">Terrain Tiles on AWS</a>（Mapzen）</span><!--__CREDITS__--></p>
 </footer>
 <dialog class="plan-transfer" id="plan-import-dialog" aria-labelledby="plan-import-title" aria-describedby="plan-import-hint">
   <form id="plan-import-form">
@@ -600,7 +600,11 @@ let minTier = 1, catOn = new Set();
 try { minTier = Number(localStorage.getItem(SK + "min-tier")) || 1; catOn = new Set(JSON.parse(localStorage.getItem(SK + "cats") || "[]").filter(k => k in CAT && k !== "base")); } catch (e) {}
 
 document.getElementById("asof").textContent = DATA.as_of;
-document.getElementById("tiles-date").textContent = BASE.tiles.date;
+// 還沒畫底圖的地區（BASE.blank）：只有背景色、地區界線、路線與地點。線上圖磚接不了：artifact 不能讀外部圖片，
+// 直接打開檔案時沒有 Referer，OpenStreetMap 的圖磚伺服器會擋
+// 有路網（cache/roads.txt，BASE.roads）時路網也來自 OSM，出處照樣要看得到
+if (BASE.blank) document.getElementById("base-credit").innerHTML = "這個地區還沒有底圖" + (BASE.roads ? '<span class="sep" aria-hidden="true">・</span>路網 <a href="https://www.openstreetmap.org/copyright">© OpenStreetMap 貢獻者</a>（ODbL）' : "");
+else document.getElementById("tiles-date").textContent = BASE.tiles.date;
 // 底圖兩層圖磚：外圍（拉遠看全程）上面疊細緻（景點所在的地區）
 const FB = BASE.fine, FBOUNDS = [[FB.south, FB.west], [FB.north, FB.east]];
 const WB = BASE.wide, WBOUNDS = [[WB.south, WB.west], [WB.north, WB.east]];
@@ -621,7 +625,7 @@ map.on("zoomend", zoomCls);
 let baseLayers = [], dayLayers = [], pinLayer, pinIndex = {}, cityMarks = [];
 // 底圖圖磚：每 A×A 張拼成一張大圖（artifact 檔案數有上限），每張圖磚是一個 div、背景用大圖位移到那一塊。
 // 全是海的大圖沒有存檔（tiles.json 的 have 沒列），div 留空，露出地圖背景的海色
-const HAVE = new Set(Object.entries(BASE.tiles.have).flatMap(([z, l]) => l.map(k => z + "/" + k)));
+const HAVE = new Set(Object.entries(BASE.blank ? {} : BASE.tiles.have).flatMap(([z, l]) => l.map(k => z + "/" + k)));
 const atlasLoad = {};
 const loadAtlas = url => atlasLoad[url] || (atlasLoad[url] = new Promise(res => { const i = new Image(); i.onload = i.onerror = () => res(); i.src = url; }));
 const BaseTiles = L.TileLayer.extend({ createTile(c, done) {
@@ -658,15 +662,17 @@ function syncPlaces(span) {
 function drawBase() {
   baseLayers.forEach(l => l.remove()); cityMarks = [];
   const opt = (cls, extra) => Object.assign({ pane: "basevec", renderer: baseRenderer, interactive: false, className: cls }, extra || {});
-  const url = "base/tiles/" + (isDark() ? "dark" : "light") + "/{z}/{a}.webp", fz = BASE.tiles.fine_min;
-  baseLayers = [
+  const url = "base/tiles/" + (isDark() ? "dark" : "light") + "/{z}/{a}.webp", fz = BASE.blank ? 0 : BASE.tiles.fine_min;
+  baseLayers = BASE.blank ? [] : [
     new BaseTiles(url, { minNativeZoom: 4, maxNativeZoom: fz - 1, bounds: WBOUNDS, className: "basetile" }),
     new BaseTiles(url, { minZoom: fz - .5, minNativeZoom: fz, maxNativeZoom: BASE.tiles.max, bounds: FBOUNDS, className: "basetile" }),
+  ];
+  baseLayers.push(
     // 縣界合成一條 SVG 路徑：地圖每移動一次，Leaflet 要重新裁切、重畫每條線，條數多了整頁會卡
     L.polygon(GEO.features.flatMap(f => f.geometry.coordinates.map(poly => poly.map(r => r.map(([x, y]) => [y, x])))), opt("pref-border", { fill: false })),
     L.layerGroup(LABELS.map(l => { const m = L.marker([l.lat, l.lon], { pane: "cities", interactive: false, keyboard: false,
       icon: L.divIcon({ className: "pref-name", html: "<span>" + esc(l.zh) + "</span>", iconSize: [0, 0] }) }); cityMarks.push({ m, text: l.zh, pref: true, focus: l.focus }); return m; })),
-  ];
+  );
   baseLayers.forEach(l => l.addTo(map));
 }
 // 地圖控制項：右上一欄（全程／這天、放大／縮小）、左下圖例（可收合）、右下「© OpenStreetMap」圖資出處（點開才展開）
@@ -692,7 +698,7 @@ const toggleCtl = (cls, label, body, key, dflt) => L.Control.extend({ options: {
   return d; } });
 const bigMap = () => { const r = document.getElementById("map").getBoundingClientRect(); return r.width >= 700 && r.height >= 600; };
 const LegendCtl = toggleCtl("maplegend", "圖例" + CHEV_UP, '<div class="lg-panel" id="legend"></div>', SK + "legend", bigMap());
-const InfoCtl = toggleCtl("mapinfo", "© OpenStreetMap", '<div class="attr">底圖：<a href="https://www.openstreetmap.org/copyright">© OpenStreetMap 貢獻者</a>（經 <a href="https://protomaps.com/">Protomaps</a>）｜山影：Terrain Tiles on AWS' + DATA.page.credits.map(c => "｜" + esc(c.what) + "：" + esc(c.source)).join("") + "。詳見頁尾。</div>", null, false);
+const InfoCtl = toggleCtl("mapinfo", BASE.blank && !BASE.roads ? "出處" : "© OpenStreetMap", '<div class="attr">' + (BASE.blank ? "這個地區還沒有底圖" + (BASE.roads ? '｜路網：<a href="https://www.openstreetmap.org/copyright">© OpenStreetMap 貢獻者</a>' : "") : '底圖：<a href="https://www.openstreetmap.org/copyright">© OpenStreetMap 貢獻者</a>（經 <a href="https://protomaps.com/">Protomaps</a>）｜山影：Terrain Tiles on AWS') + DATA.page.credits.map(c => "｜" + esc(c.what) + "：" + esc(c.source)).join("") + "。詳見頁尾。</div>", null, false);
 map.addControl(new MapCtl()); map.addControl(new LegendCtl()); map.addControl(new InfoCtl());
 
 let activeDay = null;  // 我的行程「目前這天」：只有點選才換（點景點、大標題、精簡列、路線、「這天」），捲動不換
