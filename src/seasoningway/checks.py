@@ -219,8 +219,8 @@ def safe_is_file(path: Path) -> bool:
 
 
 def without_section(text: str, heading: str) -> str:
-    """去掉 ## 標題那一段（換成空行，行號不變）。"""
-    return re.sub(rf"^##[ \t]+{heading}[ \t]*\n.*?(?=^#|\Z)", lambda m: "\n" * m[0].count("\n"), text, flags=re.M | re.S)
+    """去掉 ## 標題那一段（換成空行，行號不變）。段內的 ### 小標題不結束這一段，下一個 # 或 ## 標題才結束。"""
+    return re.sub(rf"^##[ \t]+{heading}[ \t]*\n.*?(?=^##?[ \t]|\Z)", lambda m: "\n" * m[0].count("\n"), text, flags=re.M | re.S)
 
 
 def missing_mentions(root: Path, texts: dict[Path, str]) -> list[str]:
