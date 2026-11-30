@@ -35,6 +35,8 @@
 
 第 1 輪和程式碼審查同時進行。本機切到這輪的 commit、工作區乾淨，執行 `/security-review`。它只看相對 `origin/HEAD` 已 commit 的改動，執行前同樣確認 `git symbolic-ref -q refs/remotes/origin/HEAD` 成功。第 2 輪起的程式碼審查要暫時改動 `origin/HEAD`，安全審查在派 subagent 前跑完，或等 `origin/HEAD` 還原後再跑。
 
+`/security-review` 要求回覆只放報告；報告不是本程序的終點，寫完報告後在同一回合接著做下一步，不要以報告結束回合，否則沒有事件會再喚醒 session。
+
 ## 3. 合併
 
 `git fetch origin`，確認 head 仍是最後一輪的 commit、base 分支和該輪相同，且該輪程式碼審查通過、安全審查沒有問題、CI 通過；照 AGENTS.md 第 4 步合併，指定這個 commit。head 已變就再跑一輪；base 分支已變就審整個 PR。
