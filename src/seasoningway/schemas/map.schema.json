@@ -4,7 +4,7 @@
   "description": "地圖頁（seasoningway.tripmap）這趟旅程的設定：標題、類別、評分網站、旅行月份、開車參數、底圖範圍。景點是 places/*.json，日期取旅程 README 開頭的 start、end。",
   "type": "object",
   "additionalProperties": false,
-  "required": ["$schema", "title", "short_title", "storage_prefix", "home", "categories", "season", "drive"],
+  "required": ["$schema", "title", "short_title", "storage_prefix", "home", "categories", "season"],
   "properties": {
     "$schema": {"const": "https://raw.githubusercontent.com/tsunderink/seasoningway/main/src/seasoningway/schemas/map.schema.json"},
     "title": {"type": "string", "minLength": 1, "description": "頁面標題（瀏覽器分頁）"},
@@ -109,7 +109,7 @@
     "drive": {
       "type": "object",
       "additionalProperties": false,
-      "description": "自駕：開車時數的估法和每天的上限（目前只支援自駕；只有租車取車點到還車點之間算開車）",
+      "description": "自駕：開車時數的估法和每天的上限（目前只支援自駕；只有租車取車點到還車點之間算開車）。不開車的旅程不寫，地圖頁就不顯示開車時數和超時警告",
       "required": ["max_hours"],
       "properties": {
         "max_hours": {"type": "number", "exclusiveMinimum": 0, "description": "每天開車上限（小時），超過標 ⚠️"},

@@ -16,6 +16,8 @@ DEFAULT_TEXTS = {
 }
 # 沒有路網（cache/roads.txt）時時數全是直線估算，頁尾不寫沿道路
 STRAIGHT_NOTE = "開車時數以直線距離粗估" + DRIVE_NOTE_REST
+# 不開車的旅程（設定沒有 drive）：頁尾不提開車
+NO_DRIVE_NOTE = "推薦度是 Claude 的評估；停留時間由誰定寫在各張卡片上。"
 
 
 def load_json(path: Path):
@@ -180,8 +182,8 @@ def page_data(t: MapTrip) -> dict:
     cfg = t.config
     place_ids = t.optional("place_ids.json", {"ids": {}}, cached=True)["ids"]
     photos = t.optional("photos.json", {})
-    roads = t.optional("roads.json", cached=True)
-    drive = cfg["drive"]
+    drive = cfg.get("drive")  # 沒有就是不開車的旅程：路網快取留著也不用
+    roads = t.optional("roads.json", cached=True) if drive else None
     known = {c["id"] for c in cfg["categories"]}
     unknown = sorted({c for p in t.places for c in p["categories"]} - known)
     if unknown:
@@ -205,8 +207,8 @@ def page_data(t: MapTrip) -> dict:
     lat = [p["location"]["lat"] for p in t.places]
     lon = [p["location"]["lon"] for p in t.places]
     view = cfg.get("view") or {"lat": round((min(lat) + max(lat)) / 2, 2), "lon": round((min(lon) + max(lon)) / 2, 2), "zoom": 6}
-    straight = drive.get("straight", {"express": [1.2, 80], "local": [1.35, 50], "express_km": 40})
-    network = drive.get("network", {"speed": [80, 55, 50, 45, 35, 25], "link": 45})
+    straight = (drive or {}).get("straight", {"express": [1.2, 80], "local": [1.35, 50], "express_km": 40})
+    network = (drive or {}).get("network", {"speed": [80, 55, 50, 45, 35, 25], "link": 45})
     return {
         "as_of": f"{dates[0]}～{dates[-1]}" if dates else "",
         "spots": spots,
@@ -214,12 +216,13 @@ def page_data(t: MapTrip) -> dict:
         "trip": {"start": t.start, "end": t.end, "home": home, "holidays": cfg.get("holidays", {}),
                  "notes": cfg.get("notes", {}), "preset": preset},
         "road": {"express": straight["express"], "local": straight["local"], "express_km": straight["express_km"], "net": network},
-        "max_h": drive["max_hours"],
+        "max_h": drive["max_hours"] if drive else None,
         "roads": {"asof": roads["asof"], "snap": roads["snap"]} if roads else None,
         "page": {
             "short": cfg["short_title"], "storage": cfg["storage_prefix"], "view": view,
             "region_order": cfg.get("region_order", []), "season": cfg["season"]["label"], "tiers": cfg["season"]["tiers"],
             "ratings": cfg.get("ratings", []), "credits": cfg.get("basemap", {}).get("credits", []),
-            "texts": {**DEFAULT_TEXTS, **({} if roads else {"drive_note": STRAIGHT_NOTE}), **cfg.get("texts", {})},
+            "texts": {**DEFAULT_TEXTS, **({"drive_note": NO_DRIVE_NOTE} if not drive else {} if roads else {"drive_note": STRAIGHT_NOTE}),
+                      **cfg.get("texts", {})},
         },
     }

@@ -2,7 +2,7 @@
 
 將一趟旅程的地點產生為互動地圖頁（單一 `index.html`，發布成私人 artifact），含「我的行程」「景點清單」「住宿清單」三個分頁。使用者在頁面上排行程、加星號，資料存在 artifact 資料庫與瀏覽器。
 
-限制：開車時數只算自駕；還沒畫底圖的旅程，地圖頁沒有底圖（[tripmap-ui.md](tripmap-ui.md) 的「底圖」）。完整清單見 [roadmap.md](roadmap.md)。介面行為見 [tripmap-ui.md](tripmap-ui.md)（修改 `tripmap/template.html` 前必讀）。
+限制：開車時數只算自駕，不開車的旅程在 `map/config.json` 不寫 `drive`，地圖頁就不顯示開車時數，`fetch drive`、`fetch roads` 也不跑；還沒畫底圖的旅程，地圖頁沒有底圖（[tripmap-ui.md](tripmap-ui.md) 的「底圖」）。完整清單見 [roadmap.md](roadmap.md)。介面行為見 [tripmap-ui.md](tripmap-ui.md)（修改 `tripmap/template.html` 前必讀）。
 
 ## 一趟旅程的檔案
 
