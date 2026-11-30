@@ -16,10 +16,12 @@ from .views import render_index
 
 def view_links(text: str, slug: str) -> str:
     def rebase(match: re.Match) -> str:
-        target = match[1]
+        group = "angle" if match["angle"] else "bare"
+        target = match[group]
         if re.match(r"[a-z][a-z0-9+.-]*:|[#/]", target, re.I):
             return match[0]
-        return f"](../../trips/{slug}/{target})"
+        start, end = match.start(group) - match.start(), match.end(group) - match.start()
+        return f"{match[0][:start]}../../trips/{slug}/{target}{match[0][end:]}"
 
     return LINK_RE.sub(rebase, text)
 
