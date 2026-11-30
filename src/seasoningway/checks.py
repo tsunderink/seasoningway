@@ -51,7 +51,8 @@ def check_research(root: Path) -> list[str]:
 #   旅程資料夾裡同層沒有 README、或 README 沒提到的程式（.py、.mjs）、「已決定」開頭沒寫日期、「下一步」開頭沒寫誰做、
 #   不是助理（ASSISTANTS）做的「下一步」要訂東西卻沒連到 bookings.json、待訂的項目過了 book_on、artifact 的檔案改了還沒重新發布（published.json）、出發前 60 天內還沒有入境規定的筆記。
 
-# Markdown 連結的 ](目標)：目標可用角括號包住（可含空白），或不含空白、括號最多一層且成對；後面可接 "標題"
+# Markdown 連結的 ](目標)：目標可用角括號包住（可含空白），或不含空白、括號最多一層且成對；後面可接 "標題"。
+# 括號沒成對的（](a(1.md)）照 CommonMark 不是連結，顯示成原文，所以不檢查
 LINK_RE = re.compile(r"""\]\([ \t]*(?:<(?P<angle>[^<>\n]+)>|(?P<bare>(?:[^()\s]|\([^()\s]*\))+))"""
                      r"""(?:[ \t]+(?:"[^"\n]*"|'[^'\n]*'|\([^()\n]*\)))?[ \t]*\)""")
 PATH_TOKEN_RE = re.compile(r"[A-Za-z0-9_./%-]+")  # 一串路徑字元；提及從裡面挑（research_refs）
@@ -59,11 +60,13 @@ PATH_TOKEN_RE = re.compile(r"[A-Za-z0-9_./%-]+")  # 一串路徑字元；提及�
 URL_RE = re.compile(r"(?<![A-Za-z0-9+.-])[a-z][a-z0-9+.-]*://[!-(*-~]+", re.I)
 CONFLICT_RE = re.compile(rb"^(?:<{7}|>{7})(?: |$)", re.M)
 BINARY_SUFFIXES = (".jpg", ".jpeg", ".png", ".webp", ".gif", ".pdf")
-CODE_RE = re.compile(r"(?<!`)(`+)(?!`)(?:(?!\n[ \t]*\n).)*?(?<!`)\1(?!`)", re.S)  # 行內程式碼：前後的 ` 一樣多，不跨空行（段落）
+# 行內程式碼：前後的 ` 一樣多，不跨段落（空行）、清單項或標題
+CODE = r"(?<!`)(?P<code>`+)(?!`)(?:(?!\n[ \t]*(?:\n|(?:[-*+]|\d{1,9}[.)])[ \t]|#)).)*?(?<!`)(?P=code)(?!`)"
 # 圍起來的程式碼區塊（``` 或 ~~~，前面最多三個空白；``` 那一行後面還有 ` 的是行內程式碼），用同一種字元關上，沒關的延伸到檔尾。
-# 和 HTML 註解從前往後一起找，先出現的算：程式碼區塊裡的 <!-- 不是註解，註解裡的 ``` 也不是區塊
+# 和 HTML 註解、行內程式碼從前往後一起找，先出現的算：程式碼區塊和行內程式碼裡的 <!-- 不是註解，註解裡的 ``` 也不是區塊。
+# 縮排 4 格的程式碼區塊不認：清單裡縮排的子項目會被誤認，資料 repo 的程式碼一律用 ```
 FENCE = r"^ {0,3}(?:(?P<bt>`{3,})[^`\n]*(?=\n|\Z)|(?P<tl>~{3,})[^\n]*)(?:.*?\n {0,3}(?:(?P=bt)`*|(?P=tl)~*)[ \t]*(?=\n|\Z)|.*\Z)"
-BLOCK_RE = re.compile(FENCE + r"|<!--.*?-->", re.M | re.S)
+BLOCK_RE = re.compile(FENCE + r"|<!--.*?-->|" + CODE, re.M | re.S)
 ESCAPE_RE = re.compile(r"\\([!-/:-@\[-`{-~])")  # Markdown 的跳脫，例如 \_
 REPEAT_CITES = 3
 CHAR_BUDGET = (  # （路徑樣式, 字數上限）：超過就提醒精簡，第一個符合的算數（PurePath.full_match，** 可以是零層）
@@ -84,7 +87,17 @@ def link_targets(text: str) -> list[str]:
 def prose(text: str) -> str:
     """去掉 HTML 註解、程式碼區塊和行內程式碼，裡面的範例連結不算。跨行的只留下換行，後面的行號不變。"""
     keep_lines = lambda m: "\n" * m[0].count("\n")
-    return CODE_RE.sub(keep_lines, BLOCK_RE.sub(keep_lines, text))
+    return BLOCK_RE.sub(keep_lines, text)
+
+
+def unclosed_fence(text: str) -> int | None:
+    """沒關上的 ``` 或 ~~~ 從第幾行開始：它延伸到檔尾，後面的連結都不檢查（和渲染一致）。"""
+    for m in BLOCK_RE.finditer(text):
+        fence = m["bt"] or m["tl"]
+        if fence and not re.fullmatch(r" {0,3}" + re.escape(fence) + re.escape(fence[0]) + r"*[ \t]*", m[0].split("\n")[-1]) \
+                or fence and "\n" not in m[0]:
+            return text.count("\n", 0, m.start()) + 1
+    return None
 
 
 def research_refs(text: str, slug: str) -> list[str]:
@@ -205,17 +218,26 @@ def safe_is_file(path: Path) -> bool:
         return False
 
 
+def without_section(text: str, heading: str) -> str:
+    """去掉 ## 標題那一段（換成空行，行號不變）。"""
+    return re.sub(rf"^##[ \t]+{heading}[ \t]*\n.*?(?=^#|\Z)", lambda m: "\n" * m[0].count("\n"), text, flags=re.M | re.S)
+
+
 def missing_mentions(root: Path, texts: dict[Path, str]) -> list[str]:
-    """旅程裡的 Markdown 沒加連結提到的研究筆記不存在。JSON 指向筆記的欄位由 x-ref 檢查（records.ref_problems）。"""
+    """旅程裡的 Markdown 沒加連結提到的研究筆記不存在。註解、程式碼裡的不算；旅程 README「下一步」常寫還沒寫的筆記，也不算。
+    JSON 指向筆記的欄位由 x-ref 檢查（records.ref_problems）。"""
     warnings = []
     for path, text in texts.items():
         parts = path.relative_to(root).parts
         if path.suffix != ".md" or parts[:1] != (TRIPS,) or len(parts) <= 2:
             continue
         trip = root.joinpath(*parts[:2])
-        linked = {link_path(t).removeprefix("./") for t in link_targets(prose(text))}  # [research/x.md](research/x.md)：連結檢查已經報了
+        text = prose(text)
+        if len(parts) == 3 and path.name == "README.md":
+            text = without_section(text, "下一步")
+        linked = {safe_resolve(path.parent / link_path(t)) for t in link_targets(text)}  # [research/x.md](x.md)：連結檢查已經報了
         for ref in dict.fromkeys(research_refs(mention_text(path, text), parts[1])):
-            if ref not in linked and not safe_is_file(trip / ref):
+            if safe_resolve(trip / ref) not in linked and not safe_is_file(trip / ref):
                 warnings.append(f"{path.relative_to(root).as_posix()}：提到的 {ref} 不存在；改成現有的筆記，或刪掉這段提及")
     return warnings
 
@@ -226,6 +248,8 @@ def note_warnings(rel: str, text: str, linked: set[Path], path: Path) -> list[st
     limit = next(n for pattern, n in CHAR_BUDGET if PurePosixPath(rel).full_match(pattern))
     if len(text) > limit:
         warnings.append(f"{rel}：{len(text):,} 字，超過 {limit:,} 字的預算，精簡或拆檔")
+    if (line := unclosed_fence(text)) is not None:
+        warnings.append(f"{rel}:{line}：``` 或 ~~~ 沒有關上，後面整個檔案都當成程式碼，連結不檢查；補上結尾那一行")
     if "/research/" not in rel:
         return warnings
     section, counts = "", {}
@@ -392,8 +416,9 @@ CARD_FACT = {"label": 5, "value": 40, "name": 12, "item_value": 16, "note": 40} 
 CARD_ASIDE = re.compile(r"[（(][^（）()]*[）)]|「[^「」]*」")  # 括號、引號裡的句號和分號不算
 # 助理名稱只在它當主詞做規劃的事時才算（「Claude 估計」），人名裡的同一個字（Claude Monet）不算
 CARD_PROCESS = re.compile(r"使用者|(?:" + "|".join(ASSISTANTS) + r")\s*(?:估|評估|推算|抓|查|找|認為|判斷|建議|排)|查詢於|搜尋摘要|二手轉述|沒有找到|[\w-]+\.(?:json|md)\b")
-CARD_LINK = re.compile(r"\[([^\]]*)\]\((?:[^()\s]|\([^()\s]*\))+\)")  # 卡片上只看得到連結文字：字數和用語都照連結文字算
-CARD_BOOKED = re.compile(r"已訂(?!滿)|已預訂(?!滿)|已預約(?!滿)|已經?訂好|(?:訂|預訂|預約)好了|訂到了|已付")  # 「常已訂滿」說的是地點、「要提早訂好」是建議，不是這趟
+CARD_LINK = re.compile(r"\[([^\]]*)" + LINK_RE.pattern)  # 卡片上只看得到連結文字：字數和用語都照連結文字算
+CARD_BOOKED = re.compile(r"已訂(?!滿)|已預訂(?!滿)|已預約(?!滿)|已經?訂好|(?:訂|預訂|預約)好了(?!再)|(?<!難)訂到了|已付")
+# 「常已訂滿」「很難訂到了」說的是地點、「要提早訂好」「訂好了再出發」是建議，不是這趟
 CARD_RULES = {  # 規則 → 提醒的說法；一趟旅程一條規則彙整成一行
     "prose": "的判斷、介紹或停留依據要改寫（各欄只寫規定的句數、不用分號串句、不超過上限）",
     "notes": "的「要注意」超過 {0} 條或有一條超過 {1} 字".format(*CARD_NOTES),
