@@ -121,6 +121,7 @@ class ProjectFolderTest(ProjectFolderBase):
         output = self.create_project()
         self.assertIn("Project settings", output)
         self.assertIn("主對話（coordinator）", output)
+        self.assertIn("不問旅程的問題", output)
         self.assertIn("點開那個 thread", output)
         self.assertIn(f"python3 {self.folder.as_posix()}/seasoningway/sw.py status", output)
         self.assertEqual(self.remote("symbolic-ref", "HEAD").strip(), "refs/heads/main")
