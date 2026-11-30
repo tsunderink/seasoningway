@@ -1,4 +1,5 @@
 """旅程資料存在 Claude Code project 資料夾（storage.py、init --project、sessions/* 併回、資料夾的 sw.py）。"""
+import os
 import subprocess
 import sys
 import tomllib
@@ -57,7 +58,7 @@ class ProjectFolderBase(DataRepoTest):
 
 
 class ProjectFolderTest(ProjectFolderBase):
-    def test_init_stops_and_points_to_the_right_route(self):
+    def test_init_creates_in_the_project_or_stops_without_a_place_to_save(self):
         result = self.cli("init")
         self.assertEqual(result.returncode, 1)
         self.assertIn("無處保存", result.stderr)
@@ -65,16 +66,48 @@ class ProjectFolderTest(ProjectFolderBase):
         self.assertFalse((self.root / "seasoningway.toml").exists())
 
         self.folder.mkdir()
+        fake_engine(self.clone)
+        output = self.ok(self.cli("init"))  # project 裡直接建立，不先問
+        self.assertIn("告知使用者", output)
+        self.assertTrue(self.bare.is_dir())
+        self.assertFalse((self.root / "seasoningway.toml").exists())
         result = self.cli("init")
         self.assertEqual(result.returncode, 1)
-        self.assertIn("先向使用者確認", result.stderr)
-        self.assertIn("init --project", result.stderr)
-        self.assertNotIn("--here", result.stderr)
+        self.assertIn("已有旅程資料", result.stderr)
+
+    def test_init_in_a_project_with_an_origin_repo_asks_which_and_here_stays_local(self):
+        self.folder.mkdir()
         self.ok(self.git("init", "--initial-branch=main"))
         self.ok(self.git("remote", "add", "origin", str(self.root.parent / "elsewhere.git")))
-        self.assertIn("init --here", self.cli("init").stderr)
-        self.assertFalse((self.root / "seasoningway.toml").exists())
+        result = self.cli("init")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("init --project", result.stderr)
+        self.assertIn("init --here", result.stderr)
         self.assertFalse((self.folder / "seasoningway").exists())
+        self.ok(self.cli("init", "--here"))
+        self.assertTrue((self.root / "seasoningway.toml").is_file())
+        self.assertFalse((self.folder / "seasoningway").exists())
+
+    def test_init_project_stops_when_another_conversation_created_data_first(self):
+        self.folder.mkdir()
+        fake_engine(self.clone)
+        real = Path.rename
+
+        def rename(path, target):  # 改名前另一個對話已建好 data.git
+            Path(target).mkdir(parents=True)
+            (Path(target) / "HEAD").write_text("ref: refs/heads/main\n", encoding="utf-8")
+            return real(path, target)
+
+        from seasoningway import cli
+        with mock.patch.object(Path, "rename", rename):
+            self.assertEqual(cli.main(["init", "--project"]), 1)
+        shared = self.folder / "seasoningway"
+        self.assertEqual([p.name for p in shared.iterdir() if p.name.startswith(".")], [])
+        self.assertTrue((shared / "data.git" / "HEAD").is_file())  # 對方建好的 data.git 不刪
+        self.assertEqual(sorted(p.name for p in self.clone.iterdir()), [".venv"])
+        trusted = subprocess.run(["git", "config", "--global", "--get-all", "safe.directory"],
+                                 capture_output=True, text=True).stdout
+        self.assertNotIn("/.data.git-", trusted)
 
     def test_init_in_a_repo_with_origin_outside_a_project_keeps_the_github_route(self):
         self.ok(self.git("init", "--initial-branch=main"))
@@ -87,9 +120,14 @@ class ProjectFolderTest(ProjectFolderBase):
     def test_init_project_creates_shared_repo_clone_and_first_save(self):
         output = self.create_project()
         self.assertIn("Project settings", output)
+        self.assertIn("主對話（coordinator）", output)
+        self.assertIn("點開那個 thread", output)
         self.assertIn(f"python3 {self.folder.as_posix()}/seasoningway/sw.py status", output)
         self.assertEqual(self.remote("symbolic-ref", "HEAD").strip(), "refs/heads/main")
         self.assertEqual(self.remote("config", "core.logAllRefUpdates").strip(), "true")
+        umask = os.umask(0)
+        os.umask(umask)
+        self.assertEqual((self.folder / "seasoningway" / "data.git").stat().st_mode & 0o777, 0o777 & ~umask)
         self.assertEqual(self.remote("config", "gc.auto").strip(), "0")
         self.assertEqual(self.ok(self.git("remote", "get-url", "origin", cwd=self.clone)).strip(),
                          self.bare.as_posix())

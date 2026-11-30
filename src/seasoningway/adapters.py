@@ -8,11 +8,13 @@ import tomllib
 from enum import Enum
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from uuid import uuid4
 
 from . import __version__, config, storage
 from .common import CONFIG, LAUNCHER, RUN, TRIPS, VENV, Problem
 from .files import replace_paths, write_text
-from .gitops import checked_git, enable_hooks, git_repo_problem, identity_problem, run_git, trust
+from .gitops import checked_git, enable_hooks, git_repo_problem, identity_problem, run_git, trust, \
+    distrust
 from .guides import TOPICS, guide
 from .project import OLDEST, TEMPLATES, migrate, template_files
 
@@ -348,6 +350,27 @@ def undo_project(bare: Path, clone: Path) -> None:
                 shutil.rmtree(child) if child.is_dir() and not child.is_symlink() else child.unlink()
 
 
+def create_shared_repo(bare: Path) -> None:
+    """先在不重複的暫存名稱建好 bare repo 再改名：兩個對話同時建立時，晚一步的改名失敗而停下，
+    不會各自推送不相干的歷史，也不動對方建好的 data.git。"""
+    # 不用 mkdtemp：它建出 0700 的目錄，改名後 data.git 也是 0700；交給 git init 依 umask 建立
+    staging = storage.data_dir() / f".{bare.name}-{uuid4().hex}"
+    try:
+        trust(staging)
+        checked_git(staging.parent, "init", "--bare", "--initial-branch=main", staging.name)
+        # 保留分支的移動紀錄供救回；不自動 gc，避免兩個對話同時改寫共用的 packed-refs
+        checked_git(staging, "config", "core.logAllRefUpdates", "true")
+        checked_git(staging, "config", "gc.auto", "0")
+        staging.rename(bare)
+    except BaseException as error:
+        shutil.rmtree(staging, ignore_errors=True)
+        if isinstance(error, OSError) and bare.exists():
+            raise Problem(storage.init_route(False)) from None
+        raise
+    finally:
+        distrust(staging)
+
+
 def init_project(today) -> int:
     """在 project 資料夾建立 bare repo 當 origin，在容器家目錄建立工作 clone，保存並推送第一個 commit。"""
     folder, bare, clone = storage.shared_folder(), storage.data_git(), storage.clone_dir()
@@ -363,11 +386,8 @@ def init_project(today) -> int:
         raise Problem(error)
     storage.data_dir().mkdir(exist_ok=True)
     trust(bare)
+    create_shared_repo(bare)
     try:
-        checked_git(storage.data_dir(), "init", "--bare", "--initial-branch=main", bare.name)
-        # 保留分支的移動紀錄供救回；不自動 gc，避免兩個對話同時改寫共用的 packed-refs
-        checked_git(bare, "config", "core.logAllRefUpdates", "true")
-        checked_git(bare, "config", "gc.auto", "0")
         clone.mkdir(parents=True, exist_ok=True)
         checked_git(clone, "init", "--initial-branch=main")
         checked_git(clone, "remote", "add", "origin", bare.as_posix())
@@ -380,7 +400,12 @@ def init_project(today) -> int:
         undo_project(bare, clone)
         raise
     print(f"已在 project 資料夾建立旅程資料（引擎 {__version__}），工作用的 clone 在 ~/{storage.CLONE}/。\n"
-          f"請使用者把下面這段貼進 Project settings 的 project 指示，之後每個對話都會接上同一份資料：\n")
+          "告知使用者：旅程資料已建立在這個 project 的資料夾，這個 project 之後的每個對話都能接續。"
+          "接著把下面這段原文加進 Project settings 的 project 指示，之後每個對話都會接上同一份資料。"
+          "在 project 的 thread 裡，把原文轉給主對話（coordinator），請它用修改 Project settings 的工具"
+          "加在現有 project 指示後面、不覆蓋原有內容，加好後告知使用者；自己有這種工具時直接加。"
+          "都沒有這種工具時，把原文交給使用者，請他貼進 Project settings 的 project 指示。"
+          "不要改寫成問句或提議：\n")
     print(storage.project_instructions())
     print(f"接著在 ~/{storage.CLONE}/ 執行 {RUN} guide plan-trip 設定偏好。")
     return 0
@@ -397,8 +422,15 @@ def cmd_init(args, root: Path, today) -> int:
             raise Problem(f"{folder} 是 seasoningway 引擎的原始碼，不是資料 repo。回到 workspace 根目錄執行 init；"
                           "workspace 本身就是引擎 repo 時，改用自己的私人 repo 開 session。規劃旅程不需要 clone 引擎。")
     # 已有 seasoningway.toml 的資料 repo 早已選好存放方式，照常重寫轉接檔
-    if not args.here and not (root / CONFIG).exists() and (stop := storage.init_route(has_origin(root))):
-        raise Problem(stop)
+    if not args.here and not (root / CONFIG).exists():
+        origin = has_origin(root)
+        # 使用者決定：在 project 裡直接建立，事後告知。目前目錄是有 origin 的 repo 或指定了 --root 時
+        # 不確定要哪一種，停下來讓 agent 選 --project 或 --here
+        if storage.shared_folder().is_dir() and not storage.data_git().exists() and not origin \
+                and getattr(args, "root", None) is None:
+            return init_project(today)
+        if stop := storage.init_route(origin):
+            raise Problem(stop)
     clones = sorted(child.name for child in root.iterdir() if child.is_dir() and engine_checkout(child)) \
         if root.is_dir() else []
     root.mkdir(parents=True, exist_ok=True)

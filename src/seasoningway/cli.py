@@ -61,7 +61,7 @@ def configure_save(p: argparse.ArgumentParser) -> None:
 
 def configure_init(p: argparse.ArgumentParser) -> None:
     p.add_argument("--project", action="store_true",
-                   help="使用者確認後，把旅程資料建在 Claude Code project 的資料夾（clone 在 ~/seasoningway-data/）")
+                   help="把旅程資料建在 Claude Code project 的資料夾（clone 在 ~/seasoningway-data/），建好後告知使用者")
     p.add_argument("--here", action="store_true", help="在目前目錄建立，即使它沒有 origin（只存在本機）")
 
 

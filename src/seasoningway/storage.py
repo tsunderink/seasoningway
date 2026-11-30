@@ -57,15 +57,14 @@ def project_instructions() -> str:
 
 
 def init_route(has_origin: bool) -> str | None:
-    """沒有 --project、--here 時 init 要不要停下；回傳停下的說明，None 表示在目前目錄照常建立。"""
+    """init 不在 project 資料夾建立時要不要停下；回傳停下的說明，None 表示在目前目錄照常建立。"""
     if shared_folder().is_dir():
         if data_git().exists():
             return (f"這個 project 已有旅程資料，不必再建立：執行 {folder_launcher()} status，"
                     f"之後在 ~/{CLONE}/ 照其 AGENTS.md 工作")
-        alternative = f"若使用者要改用目前目錄的 Git repo，執行 {RUN} init --here。" if has_origin else ""
-        return (f"這個對話在 Claude Code project 裡，旅程資料會存在 project 資料夾（{data_dir()}），"
-                f"這個 project 之後的每個對話都能接續。先向使用者確認要在這個 project 建立旅程資料，"
-                f"確認後執行 {RUN} init --project。{alternative}")
+        return (f"這個對話在 Claude Code project 裡，目前目錄另有 Git repo，不確定旅程資料要存哪裡。"
+                f"預設存在 project 資料夾：執行 {RUN} init --project，並告知使用者；"
+                f"使用者明確要用目前目錄的 repo 時才執行 {RUN} init --here")
     if has_origin:
         return None
     return ("這裡沒有 Claude Code project 的資料夾，目前目錄也不是有 origin 的 Git repo，旅程資料無處保存。"
