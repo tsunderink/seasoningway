@@ -53,7 +53,7 @@ repo 以外的狀態：
 
 - 來源是 `{url, title, via}`（`common.schema.json` 的 `source`）；`via` 註明只讀到搜尋摘要或二手轉述。查詢日期是該筆的 `as_of`。筆記採資料 repo `AGENTS.md`「研究與引用」的行內寫法，語意相同。
 - 每項事實帶自己的來源，不以整筆共用一個日期。
-- 過期：查詢日期欄位都引用 `common.schema.json` 的 `as_of`，天數只定義在它的 `x-freshness-days`（30），由 `records.STALE_DAYS` 讀取。提醒的範圍：預算的估價與匯率；行程用到的地點（`places`、`stay_place`，`checks.stale_plan_places`）；「待決定」連到的研究筆記中的引用。未排進行程的地點不提醒，以免雜訊。
+- 過期：查詢日期欄位都引用 `common.schema.json` 的 `as_of`，天數只定義在它的 `x-freshness-days`（30），由 `records.STALE_DAYS` 讀取。提醒的範圍：預算的估價與匯率；行程用到的地點（`places`、`stay_place`，`checks.stale_plan_places`）；「待決定」連到或提到的研究筆記中的引用。未排進行程的地點不提醒，以免雜訊。
 - 入境規定於出發前 14 天內重查（`checks.ENTRY_RECHECK_DAYS`）。
 
 ## 6. 個資

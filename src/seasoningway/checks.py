@@ -14,7 +14,7 @@ from .common import CONFIG, ENGINE_DOCS, RUN, TRIPS, Problem, real_date
 from .config import ASSISTANTS, Config, config_problems
 from .gitops import files_to_scan
 from .pii import check_pii
-from .published import published_states, unpublished
+from .published import PUBLISHED, published_states, unpublished
 from .records import (STALE_DAYS, missing_dependency, record_kind, record_paths,
                       record_problems, ref_problems, stale_values)
 from .trips import Trip, load_trips, section_lines
@@ -50,7 +50,8 @@ def check_research(root: Path) -> list[str]:
 #   不是助理（ASSISTANTS）做的「下一步」要訂東西卻沒連到 bookings.json、待訂的項目過了 book_on、artifact 的檔案改了還沒重新發布（published.json）、出發前 60 天內還沒有入境規定的筆記。
 
 LINK_RE = re.compile(r"\]\(([^)\s]+)\)")
-RESEARCH_REF_RE = re.compile(r"research/[A-Za-z0-9_./-]+\.md")
+# 沒加連結的提及。前面接著路徑字元的不算：別趟旅程的路徑（../別趟/research/x.md）、網址
+RESEARCH_REF_RE = re.compile(r"(?<![A-Za-z0-9_./%-])(?:\./)?(research/[A-Za-z0-9_./-]+\.md)")
 CONFLICT_RE = re.compile(rb"^(?:<{7}|>{7})(?: |$)", re.M)
 BINARY_SUFFIXES = (".jpg", ".jpeg", ".png", ".webp", ".gif", ".pdf")
 CODE_RE = re.compile(r"`[^`]*`")
@@ -70,6 +71,11 @@ DECIDED_RE = re.compile(r"\d{4}-\d{2}-\d{2}")  # 「已決定」每項的開頭
 def prose(text: str) -> str:
     """去掉 HTML 註解和行內程式碼，裡面的範例連結不算。"""
     return CODE_RE.sub("", COMMENT_RE.sub("", text))
+
+
+def research_refs(text: str) -> list[str]:
+    """文字裡寫到的 research/….md（相對於旅程資料夾）。HTML 註解裡的不算；行內程式碼裡的算，路徑常用反引號括起來。"""
+    return RESEARCH_REF_RE.findall(COMMENT_RE.sub("", text))
 
 
 def is_utf8(path: Path) -> bool:
@@ -123,15 +129,16 @@ def check_conflicts(root: Path) -> list[str]:
 
 def linked_notes(root: Path, texts: dict[Path, str]) -> set[Path]:
     """有別的檔案連到或提到的筆記：Markdown 的相對連結（相對於所在的檔案），以及同一趟旅程的檔案裡寫到的
-    research/….md（JSON 的連結和來源、README 裡沒加連結的提及，都相對於旅程資料夾）。"""
+    research/….md（JSON 的連結和來源、README 裡沒加連結的提及，都相對於旅程資料夾）。
+    發布紀錄的 inputs 列出旅程的每個檔案，不算提及。"""
     linked = set()
     for path, text in texts.items():
         targets = set()
         if path.suffix == ".md":
             targets |= {(path.parent / link_path(t)).resolve() for t in LINK_RE.findall(prose(text)) if not re.match(r"[a-z]+:|#", t)}
         parts = path.relative_to(root).parts
-        if parts[:1] == (TRIPS,) and len(parts) > 2:
-            targets |= {(root.joinpath(*parts[:2]) / r).resolve() for r in RESEARCH_REF_RE.findall(text)}
+        if parts[:1] == (TRIPS,) and len(parts) > 2 and path.name != PUBLISHED:
+            targets |= {(root.joinpath(*parts[:2]) / r).resolve() for r in research_refs(text)}
         linked |= targets - {path.resolve()}
     return linked
 
@@ -236,11 +243,10 @@ def entry_missing(trip: Trip, today: date) -> list[str]:
 
 
 def stale_for_decisions(root: Path, trip: Trip, today: date) -> list[str]:
-    """「待決定」連到的研究筆記有超過 STALE_DAYS 天的引用：做決定前要重查。其他筆記不提醒，免得雜訊蓋過重點。"""
+    """「待決定」連到或提到的研究筆記有超過 STALE_DAYS 天的引用：做決定前要重查。其他筆記不提醒，免得雜訊蓋過重點。"""
     targets = []
     for line in section_lines(trip.path / "README.md", "待決定"):
-        for target in LINK_RE.findall(prose(line)):
-            path = trip.path / link_path(target)
+        for path in [trip.path / link_path(t) for t in LINK_RE.findall(prose(line))] + [trip.path / r for r in research_refs(line)]:
             if "/research/" in path.as_posix() and path.suffix == ".md" and path.is_file() and path not in targets:
                 targets.append(path)
     warnings = []

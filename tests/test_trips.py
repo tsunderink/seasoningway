@@ -575,6 +575,10 @@ class RepoTest(unittest.TestCase):
                           encoding="utf-8")
         other = project.create_trip(self.root, "2099-02-other", "另一趟", 1, "TWD", TODAY)
         (other.path / "research" / "x.md").write_text("- 見 research/lodging.md\n", encoding="utf-8")  # 別趟同名的筆記不算
+        (other.path / "research" / "lodging.md").write_text(f"- 事實{cite}\n", encoding="utf-8")
+        readme.write_text(readme.read_text(encoding="utf-8").replace(  # 指向別趟的連結、網址裡的同名路徑，也不算提到這一趟的
+            "## 已決定\n", "## 已決定\n\n- 2026-11-17：參考 [另一趟的住宿](../2099-02-other/research/lodging.md)、"
+            "https://example.com/research/lodging.md\n"), encoding="utf-8")
         warnings = "\n".join(checks.run_check(self.root, TODAY)[1])
         self.assertNotIn("ramen.md：沒有任何檔案連到它", warnings)
         self.assertNotIn("soba.md：沒有任何檔案連到它", warnings)
@@ -583,7 +587,7 @@ class RepoTest(unittest.TestCase):
     def test_orphan_notes_count_same_trip_mentions_in_json_and_plain_text(self):
         self.set_config('# mode = "main"', 'mode = "main"')
         cite = "（[官網](https://example.com/a)，查詢於 2026-11-17）"
-        for rel in ("lodging.md", "food/ramen.md", "transport.md", "unused.md"):
+        for rel in ("lodging.md", "food/ramen.md", "transport.md", "tickets.md", "unused.md"):
             note = self.trip.path / "research" / rel
             note.parent.mkdir(parents=True, exist_ok=True)
             note.write_text(f"- 事實{cite}\n", encoding="utf-8")
@@ -591,16 +595,21 @@ class RepoTest(unittest.TestCase):
             {"date": "2099-01-01", "stay": "範例飯店 A（[住宿候選](research/lodging.md)）"}, {"date": "2099-01-02"}]})
         readme = self.trip.path / "README.md"
         readme.write_text(readme.read_text(encoding="utf-8").replace(  # README 裡沒加連結的提及
-            "## 已決定\n", "## 已決定\n\n- 2026-11-17：晚餐照 research/food/ramen.md 的候選\n"), encoding="utf-8")
+            "## 已決定\n", "## 已決定\n\n- 2026-11-17：晚餐照 research/food/ramen.md 的候選，票價見 `./research/tickets.md`\n"
+            "<!-- 舊：research/unused.md 不用了 -->\n"), encoding="utf-8")  # 反引號裡的算，HTML 註解裡的不算
         (self.trip.path / "research" / "food" / "ramen.md").write_text(  # 子資料夾的筆記提到的路徑也相對於旅程資料夾
             f"- 事實{cite}\n- 車班見 research/transport.md\n", encoding="utf-8")
         (self.trip.path / "research" / "unused.md").write_text(f"- 事實{cite}\n- 本檔 research/unused.md\n", encoding="utf-8")  # 自己提到自己不算
         problems, warnings = checks.run_check(self.root, TODAY)
         self.assertEqual(problems, [])
         joined = "\n".join(warnings)
-        for name in ("lodging.md", "ramen.md", "transport.md"):
+        for name in ("lodging.md", "ramen.md", "transport.md", "tickets.md"):
             self.assertNotIn(f"{name}：沒有任何檔案連到它", joined)
         self.assertIn("research/unused.md：沒有任何檔案連到它", joined)
+        with contextlib.redirect_stdout(io.StringIO()):  # 發布紀錄的 inputs 列出每個檔案，不算提及
+            self.assertEqual(cli.main(["published", self.trip.slug, "v1", "--slug", "s"], root=self.root, today=TODAY), 0)
+        self.assertIn("research/unused.md", (self.trip.path / "published.json").read_text(encoding="utf-8"))
+        self.assertIn("research/unused.md：沒有任何檔案連到它", "\n".join(checks.run_check(self.root, TODAY)[1]))
 
     def test_encoded_links_and_nested_notes_budget(self):
         self.set_config('# mode = "main"', 'mode = "main"')
@@ -642,6 +651,10 @@ class RepoTest(unittest.TestCase):
         readme.write_text(text.replace("## 待決定\n", "## 待決定\n\n- 住哪間（[hotel](research/hotel.md)）\n"), encoding="utf-8")
         _, warnings = checks.run_check(self.root, TODAY)
         self.assertIn("hotel.md：「待決定」用到它，有 1 處引用超過 30 天（最舊 2026-09-01）", "\n".join(warnings))
+        readme.write_text(text.replace("## 待決定\n", "## 待決定\n\n- 住哪間（research/hotel.md）\n"), encoding="utf-8")  # 沒加連結的提及也算
+        _, warnings = checks.run_check(self.root, TODAY)
+        self.assertEqual("\n".join(warnings).count("hotel.md：「待決定」用到它，有 1 處引用超過 30 天"), 1)
+        self.assertNotIn("hotel.md：沒有任何檔案連到它", "\n".join(warnings))
 
     def test_entry_note_required_close_to_departure(self):
         readme = self.trip.path / "README.md"
