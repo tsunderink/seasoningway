@@ -44,14 +44,13 @@ def check_research(root: Path) -> list[str]:
 # ---------------------------------------------------------------- 整理債（hygiene）
 # repo 只有規劃助理在讀。能用程式判斷的整理規則寫在這裡，不只寫在 AGENTS.md（AGENTS.md 只寫原則，指到這裡）。
 # ✗ 擋下：壞的相對連結、合併衝突留下的標記。
-# ⚠️ 提醒（開場的 status 會列出，碰到那個檔案的回合順手修）：同一段重複引用同一來源、沒人連到的研究筆記、
-#   「已決定」裡的「見下」、README 各段項數、字數預算、「待決定」連到的筆記有過期引用、
+# ⚠️ 提醒（開場的 status 會列出，碰到那個檔案的回合順手修）：同一段重複引用同一來源、沒人連到或提到的研究筆記、
+#   「已決定」裡的「見下」、README 各段項數、字數預算、「待決定」連到或提到的筆記有過期引用、
 #   旅程資料夾裡同層沒有 README、或 README 沒提到的程式（.py、.mjs）、「已決定」開頭沒寫日期、「下一步」開頭沒寫誰做、
 #   不是助理（ASSISTANTS）做的「下一步」要訂東西卻沒連到 bookings.json、待訂的項目過了 book_on、artifact 的檔案改了還沒重新發布（published.json）、出發前 60 天內還沒有入境規定的筆記。
 
 LINK_RE = re.compile(r"\]\(([^)\s]+)\)")
-# 沒加連結的提及。前面接著路徑字元的不算：別趟旅程的路徑（../別趟/research/x.md）、網址
-RESEARCH_REF_RE = re.compile(r"(?<![A-Za-z0-9_./%-])(?:\./)?(research/[A-Za-z0-9_./-]+\.md)")
+PATH_TOKEN_RE = re.compile(r"[A-Za-z0-9_./%-]+")  # 一串路徑字元；提及從裡面挑（research_refs）
 CONFLICT_RE = re.compile(rb"^(?:<{7}|>{7})(?: |$)", re.M)
 BINARY_SUFFIXES = (".jpg", ".jpeg", ".png", ".webp", ".gif", ".pdf")
 CODE_RE = re.compile(r"`[^`]*`")
@@ -73,9 +72,33 @@ def prose(text: str) -> str:
     return CODE_RE.sub("", COMMENT_RE.sub("", text))
 
 
-def research_refs(text: str) -> list[str]:
-    """文字裡寫到的 research/….md（相對於旅程資料夾）。HTML 註解裡的不算；行內程式碼裡的算，路徑常用反引號括起來。"""
-    return RESEARCH_REF_RE.findall(COMMENT_RE.sub("", text))
+def research_refs(text: str, slug: str) -> list[str]:
+    """文字裡沒加連結、提到這一趟（slug）研究筆記的路徑，回傳相對於旅程資料夾的寫法：research/….md、./research/….md，
+    或從 repo 根目錄寫起的 trips/<slug>/research/….md（check 的提醒和指引用這種寫法）。
+    整串路徑要剛好是這幾種：別趟旅程的路徑、網址、x.md.bak、含 .. 的不算。HTML 註解裡的不算；行內程式碼裡的算，路徑常用反引號括起來。"""
+    refs = []
+    for token in PATH_TOKEN_RE.findall(COMMENT_RE.sub("", text)):
+        ref = unquote(token.strip("_").rstrip(".")).removeprefix("./").removeprefix(f"{TRIPS}/{slug}/")
+        if ref.startswith("research/") and ref.endswith(".md") and ".." not in ref.split("/"):
+            refs.append(ref)
+    return refs
+
+
+def json_strings(value) -> list[str]:
+    if isinstance(value, str):
+        return [value]
+    children = value.values() if isinstance(value, dict) else value if isinstance(value, list) else []
+    return [s for child in children for s in json_strings(child)]
+
+
+def mention_text(path: Path, text: str) -> str:
+    """找提及用的文字。JSON 取解析後的字串值：原始文字裡 \\n 這類跳脫會黏在路徑前面；解析不了就用原始文字。"""
+    if path.suffix != ".json":
+        return text
+    try:
+        return "\n".join(json_strings(json.loads(text)))
+    except ValueError:
+        return text
 
 
 def is_utf8(path: Path) -> bool:
@@ -138,7 +161,7 @@ def linked_notes(root: Path, texts: dict[Path, str]) -> set[Path]:
             targets |= {(path.parent / link_path(t)).resolve() for t in LINK_RE.findall(prose(text)) if not re.match(r"[a-z]+:|#", t)}
         parts = path.relative_to(root).parts
         if parts[:1] == (TRIPS,) and len(parts) > 2 and path.name != PUBLISHED:
-            targets |= {(root.joinpath(*parts[:2]) / r).resolve() for r in research_refs(text)}
+            targets |= {(root.joinpath(*parts[:2]) / r).resolve() for r in research_refs(mention_text(path, text), parts[1])}
         linked |= targets - {path.resolve()}
     return linked
 
@@ -245,10 +268,11 @@ def entry_missing(trip: Trip, today: date) -> list[str]:
 def stale_for_decisions(root: Path, trip: Trip, today: date) -> list[str]:
     """「待決定」連到或提到的研究筆記有超過 STALE_DAYS 天的引用：做決定前要重查。其他筆記不提醒，免得雜訊蓋過重點。"""
     targets = []
-    for line in section_lines(trip.path / "README.md", "待決定"):
-        for path in [trip.path / link_path(t) for t in LINK_RE.findall(prose(line))] + [trip.path / r for r in research_refs(line)]:
-            if "/research/" in path.as_posix() and path.suffix == ".md" and path.is_file() and path not in targets:
-                targets.append(path)
+    lines = section_lines(trip.path / "README.md", "待決定")
+    paths = [trip.path / link_path(t) for line in lines for t in LINK_RE.findall(prose(line))]
+    for path in paths + [trip.path / r for r in research_refs("\n".join(lines), trip.slug)]:  # 整段一起看，跨行的註解才去得掉
+        if "/research/" in path.as_posix() and path.suffix == ".md" and path.is_file() and path not in targets:
+            targets.append(path)
     warnings = []
     for path in targets:
         old = [d for d in ACCESSED_RE.findall(path.read_text(encoding="utf-8"))
