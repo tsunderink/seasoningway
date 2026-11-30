@@ -1,6 +1,6 @@
 # seasoningway 引擎 repo
 
-本檔供開發引擎的 agent 使用。要以 seasoningway 規劃旅程，改照 [README「建立資料 repo」](README.md#建立資料-repo)。
+本檔供開發引擎的 agent 使用。要以 seasoningway 規劃旅程，改照 [README「給 AI agent」](README.md#給-ai-agent)。
 
 本 repo 公開。使用者的旅程資料在各自的私人資料 repo 或 Claude Code project 資料夾，不在此處。
 

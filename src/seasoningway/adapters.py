@@ -615,8 +615,9 @@ def cmd_init(args, root: Path, today) -> int:
         if engine_checkout(folder):
             raise Problem(f"{folder} 是 seasoningway 引擎的原始碼，不是資料 repo。回到 workspace 根目錄執行 init；"
                           "workspace 本身就是引擎 repo 時，改用私人資料 repo 開 session。規劃旅程不需要 clone 引擎。")
-    # 已有 seasoningway.toml 的資料 repo 早已選好存放方式，照常重寫轉接檔
-    if not args.here and not (root / CONFIG).exists():
+    # 已有 seasoningway.toml 的資料 repo 早已選好存放方式：只補缺的轉接檔，告知已安裝
+    installed = (root / CONFIG).exists()
+    if not args.here and not installed:
         origin = has_origin(root)
         # 使用者決定：像安裝程式，先發選項卡，選之前不建立任何東西。目前目錄是有 origin 的 repo
         # （從使用者的資料 repo 開的 session）照舊建立；指定 --root 時照 init_route 停下
@@ -629,8 +630,13 @@ def cmd_init(args, root: Path, today) -> int:
         if root.is_dir() else []
     root.mkdir(parents=True, exist_ok=True)
     create_repo(root)
-    print(f"資料 repo 已備妥（引擎 {__version__}）。之後用 {RUN} <指令> 執行引擎，"
-          f"先執行 {RUN} guide plan-trip 設定偏好。")
+    if installed:
+        # 不問要不要覆蓋：init 不覆蓋資料；換安裝位置由選項卡的流程處理
+        print(f"這裡已經安裝了 Seasoningway（引擎 {__version__}），不需要重新安裝；只補上缺少的檔案、更新轉接檔，旅程資料沒有變動。"
+              f"告訴使用者已經裝好，接著執行 {RUN} status，照 AGENTS.md 工作。")
+    else:
+        print(f"資料 repo 已備妥（引擎 {__version__}）。之後用 {RUN} <指令> 執行引擎，"
+              f"先執行 {RUN} guide plan-trip 設定偏好。")
     for name in clones:
         print(f"提醒：{name}/ 是 clone 下來的引擎原始碼，規劃旅程用不到。刪掉它，否則 save 會因為它的檔案停下。")
     return 0
