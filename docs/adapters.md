@@ -21,7 +21,7 @@
 
 ## 比對
 
-轉接檔路徑的狀態由 `adapters.adapter_state` 判定（狀態見 `adapters.State`）：只比對位元組，不解碼、不轉換換行，所以不是 UTF-8 的檔案照常判定，CRLF 版本算內容不同。`check`、`init`、`upgrade`、`save` 接受新增的轉接檔與 Git 設定檔、`status` 略過下載的 `sw.py` 時都用它。
+轉接檔路徑的狀態一律由 `adapters.adapter_state` 判定；比對方式、狀態與使用處見它和 `adapters.State` 的說明。
 
 `check` 要求轉接檔與這版引擎產生的內容逐位元組相同；被修改、遺失、換成自訂檔案或不是一般檔案都算問題，因此 `save` 與 `pre-commit` 不會保存。`engine` 不是這版引擎，或 repo 尚無任何含標記的轉接檔時不比對。
 

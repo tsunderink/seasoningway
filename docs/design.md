@@ -91,7 +91,7 @@ AGENTS.md 等轉接檔     由 init、upgrade 產生（adapters.md）
 | 快取（需連網取得，重抓結果未必相同） | 路線、底圖、地點 ID | `trips/<旅程>/cache/`，由 `fetch` 寫入 | 是，視同資料 |
 | 產物（可由前兩者重算） | 預算表、行程表、預訂表、總覽、地圖頁 | `out/` | 否 |
 
-`out/<旅程>/` 放單趟產物，地圖與相鄰資源在其中的 `map/`。`published.json` 記錄該旅程來源與快取的 SHA-256，`check` 據此提醒尚未重新發布的改動（`publish.target = "artifact"` 時）。`migrate` 自第 3 版升級的 `published.json` 保留 slug 與版本、`inputs` 為空：下次執行 `published` 才建立基準，在此之前 `check` 把全部來源與快取列為尚未重新發布。
+`out/<旅程>/` 放單趟產物，地圖與相鄰資源在其中的 `map/`。`published.json` 記錄該旅程來源與快取的 SHA-256，`check` 據此提醒尚未重新發布的改動（`publish.target = "artifact"` 時）。`migrate` 為缺少 `inputs` 的 `published.json` 補上空的 `inputs`，保留 slug 與版本：下次執行 `published` 才建立基準，在此之前 `check` 對這份紀錄提醒尚未重新發布。
 
 ## 5. 品質關卡
 
@@ -112,7 +112,7 @@ AGENTS.md 等轉接檔     由 init、upgrade 產生（adapters.md）
 
 ## 7. 版本與升級
 
-- 引擎版本的改法見 [AGENTS.md「改動流程」](../AGENTS.md#改動流程)第 6 步。`0.x` 期間資料格式可變，每次變動必須附 `migrate` 步驟。
+- 引擎版本的改法見 [AGENTS.md「改動流程」](../AGENTS.md#改動流程)的「發新版」。`0.x` 期間資料格式可變，每次變動必須附 `migrate` 步驟。
 - 資料格式以 `format` 記錄。改紀錄 schema 或旅程 README 的欄位時：遞增 `config.FORMAT`，在 `project.MIGRATIONS` 新增自前一版升級的步驟，以虛構資料測試。`migrate` 支援自第 `project.OLDEST` 版起升級。
 - 資料 repo 的 `seasoningway.toml` 記 `engine = "X.Y.Z"`。`upgrade` 同步更新它、CI 的 `uses:` 版本與轉接檔。
 - 安裝的引擎與 `engine` 的 major.minor 不同時：`status` 提醒，`save` 拒絕保存，避免以錯誤格式寫入。
@@ -139,5 +139,5 @@ AGENTS.md 等轉接檔     由 init、upgrade 產生（adapters.md）
 | 以 JSONL 存放、每次載入記憶體中的 SQLite 驗證 | 載入層須自行實作，且做法少見；改用通用的 JSON Schema |
 | 自製 JSON Schema 驗證器以移除 `jsonschema` | 使用者決定：自製會增加維護複雜度 |
 | 依賴預先打包進 Release | `jsonschema` 依賴的 `rpds-py` 是編譯套件，需為每種作業系統與 Python 版本各打一包 |
-| `init` 偵測全域安裝並提醒 | 要提醒的情況是以殘留的全域安裝執行 `init`，但它是舊版，不含這段偵測；建立資料 repo 的流程以 `sw.py` 執行，已不含全域安裝。以殘留的舊版全域安裝執行 `init` 建出的資料 repo，在首次 `save` 後的 `status` 會自動升級 |
+| `init` 偵測全域安裝並提醒 | 要提醒的情況是以殘留的全域安裝執行 `init`，而殘留的版本早於這段偵測，無從提醒；建立資料 repo 的流程以 `sw.py` 執行，不用全域安裝。這樣建出的資料 repo，在首次 `save` 後的 `status` 會自動升級 |
 | README 列出各種起始狀態的做法 | 使用者決定：過長降低遵從性，只留三步 |
