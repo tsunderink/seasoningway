@@ -18,7 +18,7 @@ basemap_tiles_render.mjs 用無頭 Chromium 打開 basemap_tiles.html（配色�
 再切成 512px 的圖磚（螢幕上顯示成 256px，iPad、手機上字才清楚），每 4×4 張拼成一張大圖：artifact 一個版本最多 512 個檔，一張一檔放不下。
 大圖右邊、下面多留 4px 鄰居的內容，地圖頁每張圖磚多蓋 0.6px 時才有東西可蓋（分數縮放時圖磚之間不露縫）。全是海的大圖不存，地圖頁直接露出背景色。
 外圍（拉遠看全程用）預設 z4–z7，細緻（景點所在的地區）z8–z10；放大超過細緻的最大縮放時，地圖頁拿最大的那層放大顯示。"""
-import argparse, datetime
+import argparse, datetime, hashlib
 import functools, gzip, json, math, os, shutil, subprocess, sys, threading
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from importlib.resources import as_file, files
@@ -151,7 +151,8 @@ def rail_from_tiles(url, out):
         for found in pool.map(get, todo): lines += found
     feats = []
     if lines:
-        merged = linemerge(unary_union([LineString(l) for l in lines if len(l) > 1])).simplify(0.0003)
+        joined = unary_union([LineString(l) for l in lines if len(l) > 1])
+        merged = (linemerge(joined) if joined.geom_type == "MultiLineString" else joined).simplify(0.0003)  # 只有一段時 linemerge 不收
         feats.append({"type": "Feature", "properties": {"kind": "jr"}, "geometry": mapping(merged)})
     Path(out).write_text(json.dumps({"type": "FeatureCollection", "features": feats}, separators=(",", ":")), encoding="utf-8", newline="\n")
     print(f"鐵路：{len(lines)} 段（OpenStreetMap，z{RAIL_Z} 圖磚 {len(todo)} 張）")
@@ -197,8 +198,9 @@ def places(url, langs=()):
                 for ft in L.get("features", []):
                     p = ft["properties"]
                     if p.get("kind") != "locality" or p.get("kind_detail") not in ("city", "town"): continue
-                    name = next((p[k] for k in (*(f"name:{l}" for l in langs), "name") if p.get(k)), "")
-                    if not name or name.endswith("区"): continue
+                    local = p.get("name") or ""  # 排除和改寫看當地寫法，langs 只決定顯示的文字
+                    name = next((p[k] for k in (f"name:{l}" for l in langs) if p.get(k)), "東京" if local == "東京都" else local)
+                    if not name or local.endswith("区"): continue
                     cap, pop = p.get("capital") in ("yes", "4"), p.get("population") or 0
                     t = 1 if cap else 4 if p["kind_detail"] == "town" else 2 if pop >= 100000 else 3
                     if z == 6 and t > 2: continue
@@ -208,7 +210,7 @@ def places(url, langs=()):
                     if inside is not None and not inside.contains(Point(lon, lat)): continue  # 只要 regions.json 範圍內的
                     key = p.get("wikidata") or name
                     if key in out and out[key]["z"] >= z: continue
-                    out[key] = {"n": "東京" if name == "東京都" else name, "lat": round(lat, 4), "lon": round(lon, 4), "t": t, "p": pop, "z": z}
+                    out[key] = {"n": name, "lat": round(lat, 4), "lon": round(lon, 4), "t": t, "p": pop, "z": z}
     rows = sorted(out.values(), key=lambda r: (r["t"], -r["p"]))
     for r in rows: del r["z"]
     (BASE_DIR / "places.json").write_text(json.dumps(rows, ensure_ascii=False, separators=(",", ":")), encoding="utf-8", newline="\n")
@@ -315,7 +317,8 @@ def main(argv, *, output: Path | None = None):
     BASE_DIR = output if output is not None else t.cache / "base"
     BASE_DIR.mkdir(parents=True, exist_ok=True)
     wz = b.get("wide_zooms", [4, 7])
-    fz = b.get("fine_zooms") or auto_fine_zooms(WIDE, FINE, range(wz[0], wz[1] + 1))
+    # 細緻縮放沒寫：範圍是手寫的就固定 [8, 10]，照地點算的才依檔數降低
+    fz = b.get("fine_zooms") or ([8, 10] if "fine" in b else auto_fine_zooms(WIDE, FINE, range(wz[0], wz[1] + 1)))
     ZOOMS = {"wide": range(wz[0], wz[1] + 1), "fine": range(fz[0], fz[1] + 1)}
     work_root = args.work.resolve()
     build = args.date or latest_build()
@@ -325,6 +328,8 @@ def main(argv, *, output: Path | None = None):
     url = serve(work, work_root / "node_modules", f"https://build.protomaps.com/{build}.pmtiles")
     if args.rail: rail(args.rail, work / "rail.geojson")
     else: rail_from_tiles(url, work / "rail.geojson")
+    # 塊圖畫過就不重畫（中斷後接著跑）；鐵路畫在塊圖裡，鐵路變了（範圍變大、改給 --rail）就換一個資料夾重畫
+    chunks = work / ("chunks-" + hashlib.sha1((work / "rail.geojson").read_bytes()).hexdigest()[:12])
     jobs = []
     for part, zs in ZOOMS.items():
         for z in zs:
@@ -334,10 +339,10 @@ def main(argv, *, output: Path | None = None):
                     ws = 256 * 2 ** z; px, py = (cx + N / 2) * 256, (cy + N / 2) * 256
                     lon, lat = px / ws * 360 - 180, math.degrees(math.atan(math.sinh(math.pi * (1 - 2 * py / ws))))
                     for th in THEMES:
-                        out = work / "chunks" / f"{th}-{z}-{cx}-{cy}.png"
+                        out = chunks / f"{th}-{z}-{cx}-{cy}.png"
                         jobs.append({"theme": th, "z": z, "lon": lon, "lat": lat, "size": N * 256 + 2 * MG, "out": str(out)})
     jobs.sort(key=lambda j: j["theme"])  # 同一種配色連著畫，不用一直重建地圖
-    (work / "chunks").mkdir(exist_ok=True)
+    chunks.mkdir(exist_ok=True)
     (work / "jobs.json").write_text(json.dumps(jobs), newline="\n")
     node_paths = [str(work_root / "node_modules")]
     if os.environ.get("NODE_PATH"):
@@ -362,7 +367,7 @@ def main(argv, *, output: Path | None = None):
                 k = (th, cx, cy)
                 if k not in cache:
                     if len(cache) > 6: cache.clear()
-                    cache[k] = Image.open(work / "chunks" / f"{th}-{z}-{cx}-{cy}.png").convert("RGB")
+                    cache[k] = Image.open(chunks / f"{th}-{z}-{cx}-{cy}.png").convert("RGB")
                 bx = ((MG + (x - cx) * 256) * 2, (MG + (y - cy) * 256) * 2)
                 return cache[k].crop(bx + (bx[0] + 512, bx[1] + 512))
 
