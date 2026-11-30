@@ -87,7 +87,7 @@ def card(n: int, message: str, question: str, options: list[tuple[str, str, str]
 
 # 換安裝位置（使用者決定：當作重新安裝）。引擎不搬移也不刪除舊資料，舊位置要讓使用者知道
 def reinstall(in_project: bool = True) -> str:
-    old = "Project 資料夾的 seasoningway/data.git，或他自己的 GitHub repo" if in_project else "他自己的 GitHub repo"
+    old = "Project 資料夾的 seasoningway/data.git，或他的 GitHub repository" if in_project else "他的 GitHub repository"
     return (f"使用者要換安裝位置（安裝中途或安裝完成後都算）：當作重新安裝，重新發第二張卡（「{WHERE}」），"
             "新位置照它的步驟重新加入並確認 project 指示。已經建立過資料的話，告訴使用者舊資料留在哪裡"
             f"（{old}），引擎不會搬移或刪除；"
@@ -102,7 +102,7 @@ def installer() -> str:
     if in_project:
         places.append(("Project", "旅程相關資料將會存在 Project 的內建資料夾呢。",
                        f"執行 {RUN} init --project --preview，照它印出的步驟做（會再發第三張卡）"))
-    places.append(("自己的 GitHub repo", "旅程相關資料將會存在你自己的私人 GitHub repo，接著會問 repo 網址。",
+    places.append(("GitHub repository", "旅程相關資料將會存在私人 GitHub repository，接著會問 repository 網址。",
                    f"問 repo 網址，執行 {RUN} init --repo <網址>{' --preview' if in_project else ''}"
                    f"{'，照它印出的步驟做（會再發第三張卡）' if in_project else ''}。"
                    "使用者沒有 repo，或指令失敗（沒有權限、網址錯誤等），說明原因後重新發這張卡"))
@@ -136,8 +136,8 @@ def paste_steps(check: str, command: str) -> str:
             "1. 在 Project 的 thread 裡，先把下面的原文傳給主對話（coordinator），說明接著會發一張卡，"
             "使用者按「同意」後請它照第 3 步寫入；還不要寫。\n"
             "2. 發卡（同前兩張卡的做法，主對話照抄附帶訊息、顯示同一張卡，不另外用自己的話發問，也不提議不安裝時改用其他方式規劃）：\n"
-            + card(3, "要把 Seasoningway 裝在 Project，得在 Project instructions 裡加一段指示，需要你同意才會加。",
-                   "在 Project 裡安裝 Seasoningway，需要在 Project instructions 裡新增一段指令，以確保後續能正確載入。你同意新增指令嗎？",
+            + card(3, "安裝前還有最後一步。",
+                   "要在 Project 使用 Seasoningway，得在 Project instructions 裡加一段指示。你同意嗎？",
                    [("同意", "把該段指令加進 Project instructions，完成安裝。", "照第 3 步"),
                     ("不同意，重新選擇安裝位置", "不寫入任何東西，重新選擇安裝位置。",
                      f"沒有寫入、沒有建立任何東西。重新發第二張卡（「{WHERE}」），照使用者新的選擇做")])
@@ -162,15 +162,15 @@ def init_route(has_origin: bool) -> str | None:
     if shared_folder().is_dir():
         if data_git().exists():
             return (f"這個 project 已有旅程資料，不必再建立：執行 {folder_launcher()} status，"
-                    f"之後在 ~/{CLONE}/ 照其 AGENTS.md 工作。project 指示要你改用自己的 GitHub repo 時（換過安裝位置），"
-                    f"照 project 指示做，這份是舊資料、不要用；使用者要換回這裡，執行 {RUN} init --project --preview 照它的步驟做。使用者要改存到自己的 GitHub repo 時，當作重新安裝："
+                    f"之後在 ~/{CLONE}/ 照其 AGENTS.md 工作。project 指示要你改用 GitHub repository 時（換過安裝位置），"
+                    f"照 project 指示做，這份是舊資料、不要用；使用者要換回這裡，執行 {RUN} init --project --preview 照它的步驟做。使用者要改存到 GitHub repository 時，當作重新安裝："
                     f"執行 {RUN} init --repo <網址> --preview 照它的步驟做，並告訴使用者舊資料留在 {data_git()}，不會搬移或刪除")
         return (f"這個對話在 Claude Code project 裡，卻要在目前目錄或 --root 指定的目錄建立，不確定旅程資料要存哪裡。"
                 f"預設存在 project 資料夾：執行 {RUN} init --project --preview，照它印出的步驟做；"
                 f"使用者明確要用那個目錄時才執行 {RUN} init --here。"
-                f"已經用自己的 repo 安裝過、現在改存 project 資料夾的話，告訴使用者舊資料留在那個 repo，不會搬移或刪除")
+                f"已經用 GitHub repository 安裝過、現在改存 project 資料夾的話，告訴使用者舊資料留在那個 repo，不會搬移或刪除")
     if has_origin:
         return None
     return ("這裡沒有 Claude Code project 的資料夾，目前目錄也不是有 origin 的 Git repo，旅程資料無處保存。"
-            "請使用者在 Claude Code project 裡開對話，或用自己的私人 GitHub repo 開對話，再執行 init。"
+            "請使用者在 Claude Code project 裡開對話，或用私人 GitHub repository 開對話，再執行 init。"
             f"只存在自己電腦上時，執行 {RUN} init --here")
