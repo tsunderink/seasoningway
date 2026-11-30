@@ -9,7 +9,7 @@ import unittest
 from pathlib import Path
 
 from seasoningway import __version__
-from seasoningway.adapters import GENERATED, adapter_files
+from seasoningway.adapters import GENERATED, State, adapter_files, adapter_state
 from seasoningway.config import FORMAT
 from seasoningway.guides import TOPICS, guide
 from seasoningway.trips import load_trips
@@ -18,6 +18,7 @@ from test_cli import run
 
 DEMO = Path(__file__).parent / "fixtures/demo"
 SYNTHETIC_PII = "護照號碼" + " AB" + "0" * 8
+NOT_UTF8 = "自訂規則\n".encode("big5")
 # 0.5.0 以前產生的 .claude/settings.json（虛構）
 LEGACY_SETTINGS = {"permissions": {"allow": ["Bash(seasoningway:*)"]}, "hooks": {
     "SessionStart": [{"hooks": [{"type": "command", "command": "seasoningway hook claude session-start",
@@ -265,6 +266,186 @@ class AdapterTest(DataRepoTest):
         config.write_text(config.read_text(encoding="utf-8").replace(f'engine = "{__version__}"', 'engine = "0.0.1"'),
                           encoding="utf-8")
         self.assertNotIn("AGENTS.md", self.cli("check").stdout)
+
+    def test_adapter_state_compares_bytes_without_decoding(self):
+        text = f"# {GENERATED}\n規則\n"
+        data = text.encode("utf-8")
+        path = self.root / "AGENTS.md"
+        self.assertRaises(UnicodeDecodeError, NOT_UTF8.decode, "utf-8")
+        self.assertIs(adapter_state(path, text), State.MISSING)
+        for content, state in (
+            (data, State.SAME),
+            (data.replace(b"\n", b"\r\n"), State.MARKED),
+            (b"\xef\xbb\xbf" + data, State.MARKED),  # BOM
+            (data + b"\xff", State.MARKED),  # 含標記但不是 UTF-8
+            (NOT_UTF8, State.CUSTOM),
+            (text.encode("utf-16"), State.CUSTOM),  # 標記不是 UTF-8 編碼就不算
+            (b"", State.CUSTOM),
+        ):
+            with self.subTest(content=content):
+                path.write_bytes(content)
+                self.assertIs(adapter_state(path, text), state)
+        path.write_bytes(data)
+        self.assertIs(adapter_state(path), State.MARKED)  # 這版不產生的路徑沒有可比對的內容
+        link = self.root / "link.md"
+        link.symlink_to(path)
+        self.assertIs(adapter_state(link, text), State.IRREGULAR)  # 連到內容相同的檔案也不算
+        path.unlink()
+        self.assertIs(adapter_state(link, text), State.IRREGULAR)  # 斷掉的連結
+        path.mkdir()
+        self.assertIs(adapter_state(path, text), State.IRREGULAR)
+
+    def test_non_utf8_adapters_are_judged_by_marker(self):
+        """不是 UTF-8 的檔案：沒有標記的是自訂檔案，init、upgrade 拒絕覆寫；有標記的由 upgrade 還原。"""
+        self.initialize()
+        self.ok(self.cli("save"))
+        agents = self.root / "AGENTS.md"
+        original = agents.read_bytes()
+        agents.write_bytes(NOT_UTF8)
+        self.assertIn("AGENTS.md：已有自訂檔案", self.cli("check").stdout)
+        for command in ("upgrade", "init"):
+            with self.subTest(command=command):
+                result = self.cli(command)
+                self.assertEqual(result.returncode, 1)
+                self.assertEqual(result.stderr, "錯誤：AGENTS.md：已有自訂檔案，請先備份並把個人規則移到 profile/\n")
+                self.assertEqual(agents.read_bytes(), NOT_UTF8)
+                self.assertEqual(self.ok(self.git("status", "--porcelain")), " M AGENTS.md\n")
+        agents.write_bytes(original + b"\xff")
+        self.assertIn("AGENTS.md 被改過", self.cli("check").stdout)
+        self.ok(self.cli("upgrade"))
+        self.assertEqual(agents.read_bytes(), original)
+        self.assertEqual(self.ok(self.git("status", "--porcelain")), "")
+
+    def test_save_accepts_new_adapters_only_when_bytes_match(self):
+        """engine 是其他修訂版時 check 不比對轉接檔；save 收新檔仍用同一個判定，CRLF 版本不算原版。"""
+        self.initialize()
+        major, minor, patch = __version__.split(".")
+        config = self.root / "seasoningway.toml"
+        config.write_text(config.read_text(encoding="utf-8").replace(
+            f'engine = "{__version__}"', f'engine = "{major}.{minor}.{int(patch) + 1}"'), encoding="utf-8")
+        agents = self.root / "AGENTS.md"
+        original = agents.read_bytes()
+        agents.write_bytes(original.replace(b"\n", b"\r\n"))
+        self.assertNotIn("AGENTS.md", self.ok(self.cli("check")))
+        result = self.cli("save")
+        self.assertEqual(result.returncode, 1)
+        self.assertTrue(result.stderr.endswith("資料路徑外有新檔，請移到資料路徑內或加到 .gitignore：\nAGENTS.md\n"),
+                        result.stderr)
+        self.assertNotEqual(self.git("rev-parse", "--verify", "HEAD").returncode, 0)  # 沒有 commit
+        agents.write_bytes(original)
+        self.ok(self.cli("save"))
+        self.assertEqual(self.ok(self.git("status", "--porcelain")), "")
+
+    def test_links_and_non_files_at_adapter_paths_are_refused(self):
+        self.initialize()
+        self.ok(self.cli("save"))
+        restore = "刪掉後執行 python3 sw.py upgrade 還原；個人規則寫在 profile/"
+        agents = self.root / "AGENTS.md"
+        original = agents.read_bytes()
+        outside = self.root.parent / "outside.md"
+        outside.write_bytes(original)
+        agents.unlink()
+        agents.symlink_to(outside)  # 連到內容相同的檔案
+        hook = self.root / ".githooks/pre-push"
+        hook.unlink()
+        hook.mkdir()
+        result = self.cli("check")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn(f"AGENTS.md：不是一般檔案，{restore}", result.stdout)
+        self.assertIn(f".githooks/pre-push：不是一般檔案，{restore}", result.stdout)
+
+        for command in ("upgrade", "init"):
+            with self.subTest(command=command):
+                result = self.cli(command)
+                self.assertEqual(result.returncode, 1)
+                self.assertEqual(result.stderr, "錯誤：AGENTS.md：無法寫入連結或非目錄的上層路徑\n")
+        self.assertTrue(agents.is_symlink())
+        agents.unlink()
+        result = self.cli("upgrade")
+        self.assertEqual(result.stderr, "錯誤：.githooks/pre-push：已有同名的非普通檔案\n")
+        hook.rmdir()
+
+        skills = self.root / ".claude/skills"
+        moved = self.root.parent / "skills"
+        skills.rename(moved)
+        skills.symlink_to(moved, target_is_directory=True)
+        skill = moved / "decide/SKILL.md"
+        skill.write_text(skill.read_text(encoding="utf-8") + "改過\n", encoding="utf-8")
+        changed = skill.read_bytes()
+        result = self.cli("upgrade")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("SKILL.md：無法寫入連結或非目錄的上層路徑", result.stderr)
+        self.assertEqual(skill.read_bytes(), changed)  # 不透過連結改 repo 外的檔案
+        self.assertFalse(agents.exists())  # 任何一個路徑不能寫就什麼都不寫
+        self.assertEqual(outside.read_bytes(), original)
+
+        skills.unlink()
+        self.ok(self.cli("upgrade"))
+        self.assertEqual(agents.read_bytes(), original)
+        self.ok(self.cli("save"))
+        self.assertEqual(self.ok(self.git("status", "--porcelain")), "")
+
+    def test_upgrade_keeps_paths_it_did_not_generate(self):
+        """轉接檔路徑內這版不產生的檔案：只刪含標記的一般檔案，不是 UTF-8、連結、目錄都保留並提醒。"""
+        self.initialize()
+        self.ok(self.cli("save"))
+        (self.root / ".claude/skills/mine.md").write_bytes(NOT_UTF8)
+        (self.root / ".claude/agents/link.md").symlink_to(self.root / "AGENTS.md")  # 連到含標記的檔案
+        (self.root / ".codex/hooks.json").mkdir()
+        (self.root / ".codex/agents/old.toml").write_bytes(f"# {GENERATED}\n".encode("utf-8") + b"\xff")
+        kept = (".claude/agents/link.md", ".claude/skills/mine.md", ".codex/hooks.json")
+        output = self.ok(self.cli("upgrade"))
+        self.assertEqual([line for line in output.splitlines() if "轉接檔" in line],
+                         ["已刪除舊轉接檔：.codex/agents/old.toml", *(f"提醒：保留自訂轉接檔 {name}" for name in kept)])
+        self.assertFalse((self.root / ".codex/agents/old.toml").exists())
+        self.assertEqual((self.root / ".claude/skills/mine.md").read_bytes(), NOT_UTF8)
+        self.assertTrue((self.root / ".claude/agents/link.md").is_symlink())
+        self.assertTrue((self.root / ".codex/hooks.json").is_dir())
+        self.assertTrue((self.root / "AGENTS.md").is_file())
+
+    def test_upgrade_from_older_engine_restores_exact_adapters_and_saves(self):
+        """engine 是 0.7.0 的資料 repo：check 不比對，upgrade 後轉接檔與這版產生的逐位元組相同，save 收得進去。
+
+        舊版的內容以這版範本產生，再改一個檔案代表範本後來改過；只有 check.yml 真的帶版本。
+        """
+        self.initialize()
+        old = adapter_files("0.7.0")
+        old["AGENTS.md"] += "\n- 舊版範本才有的規則。\n"
+        for name, text in old.items():
+            self.write(name, text)
+        config = self.root / "seasoningway.toml"
+        self.write("seasoningway.toml", config.read_text(encoding="utf-8").replace(
+            f'engine = "{__version__}"', 'engine = "0.7.0"'))
+        self.ok(self.git("add", "--all"))
+        self.ok(self.git("-c", "core.hooksPath=.git/hooks", "commit", "-m", "虛構的 0.7.0 資料 repo"))
+        self.assertIn("uses: tsunderink/seasoningway@v0.7.0",
+                      (self.root / ".github/workflows/check.yml").read_text(encoding="utf-8"))
+        self.assertNotIn("被改過", self.cli("check").stdout)
+
+        self.assertIn(f"已更新為引擎 {__version__}", self.ok(self.cli("upgrade")))
+        for name, text in adapter_files(__version__).items():
+            with self.subTest(name=name):
+                self.assertEqual((self.root / name).read_bytes(), text.encode("utf-8"))
+        self.assertEqual(tomllib.loads(config.read_text(encoding="utf-8"))["engine"], __version__)
+        self.ok(self.cli("check"))
+        self.ok(self.cli("save"))
+        self.assertIn("save --check 通過", self.ok(self.cli("save", "--check")))
+        changed = self.ok(self.git("diff-tree", "--no-commit-id", "--name-only", "-r", "HEAD")).splitlines()
+        self.assertEqual(set(changed), {".github/workflows/check.yml", "AGENTS.md", "seasoningway.toml"})
+        self.assertEqual(self.ok(self.git("status", "--porcelain")), "")
+
+    def test_non_utf8_gitignore_stops_init_and_upgrade_before_writing(self):
+        self.initialize()
+        self.ok(self.cli("save"))
+        ignore = self.root / ".gitignore"
+        ignore.write_bytes("/筆記/\n".encode("big5"))
+        (self.root / ".githooks/pre-push").unlink()  # 沒被擋下的話會補回來
+        for command in ("upgrade", "init"):
+            with self.subTest(command=command):
+                result = self.cli(command)
+                self.assertEqual(result.returncode, 1)
+                self.assertEqual(result.stderr, "錯誤：.gitignore：不是 UTF-8，無法補上忽略規則，請先轉成 UTF-8\n")
+                self.assertFalse((self.root / ".githooks/pre-push").exists())
 
     def test_refuses_to_overwrite_custom_file_and_avoids_initializing_nested_repo(self):
         self.write("AGENTS.md", "# 自訂規則\n")

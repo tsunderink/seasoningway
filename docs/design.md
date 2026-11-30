@@ -77,7 +77,7 @@ AGENTS.md 等轉接檔     由 init、upgrade 產生（adapters.md）
 
 1. 驗證；未通過即停止並列出問題。`-m` 的說明含疑似個資時拒絕。
 2. 檢查 Git 作者；未設定即停止，請使用者決定名字和 email，agent 不代填。此時尚未暫存檔案，也尚未接續進行中的 rebase、merge，不會停在半途。
-3. 加入已追蹤檔案的改動，以及資料路徑（`common.DATA_DIRS`、`DATA_FILES`）內的新檔；`init`、`upgrade` 新增且內容與範本相同的轉接檔和 Git 設定檔也接受。其他新檔列出後停止，由 agent 移走或加入 `.gitignore`。
+3. 加入已追蹤檔案的改動，以及資料路徑（`common.DATA_DIRS`、`DATA_FILES`）內的新檔；`init`、`upgrade` 新增且內容與範本相同的轉接檔和 Git 設定檔也接受（[adapters.md](adapters.md#比對)）。其他新檔列出後停止，由 agent 移走或加入 `.gitignore`。
 4. commit 訊息由程式產生（旅程、檔案種類），`-m` 附加一句說明。
 5. 依 `git.mode` 同步。`main`：`pull --rebase` 後 push，本地有未 push 的 merge 時改用 `--no-rebase`；`branch`：push 到目前分支的 upstream；`local`：只 commit。
 6. 衝突時停在衝突處，列出衝突檔案，結束碼非 0。agent 整合後再執行 `save` 即接續完成；程式不自動擇一。
@@ -116,7 +116,7 @@ AGENTS.md 等轉接檔     由 init、upgrade 產生（adapters.md）
 - 資料格式以 `format` 記錄。改紀錄 schema 或旅程 README 的欄位時：遞增 `config.FORMAT`，在 `project.MIGRATIONS` 新增自前一版升級的步驟，以虛構資料測試。`migrate` 支援自第 `project.OLDEST` 版起升級。
 - 資料 repo 的 `seasoningway.toml` 記 `engine = "X.Y.Z"`。`upgrade` 同步更新它、CI 的 `uses:` 版本與轉接檔。
 - 安裝的引擎與 `engine` 的 major.minor 不同時：`status` 提醒，`save` 拒絕保存，避免以錯誤格式寫入。
-- 自動升級：安裝的引擎是已發布版本（非可編輯安裝）且比 `engine` 新時，`status` 在快轉同步後執行 `upgrade` 與 `save`。工作區不乾淨、設定有格式以外的問題或沒有 Git 作者時不升級，只提醒。`sw.py` 在 `status` 時安裝最新正式版（[adapters.md](adapters.md#swpy)），因此以 `python3 sw.py status` 開場即可跟上新版。
+- 自動升級：安裝的引擎是已發布版本（非可編輯安裝）且比 `engine` 新時，`status` 在快轉同步後執行 `upgrade` 與 `save`。工作區不乾淨、設定有格式以外的問題或沒有 Git 作者時不升級，只提醒。`upgrade` 停下（例如轉接檔路徑上有自訂檔案）時提醒升級沒有完成，照常列出旅程。`sw.py` 在 `status` 時安裝最新正式版（[adapters.md](adapters.md#swpy)），因此以 `python3 sw.py status` 開場即可跟上新版。
 
 舊資料 repo：
 

@@ -4,6 +4,7 @@ import json
 import os
 import re
 import tomllib
+from enum import Enum
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -12,7 +13,7 @@ from .common import CONFIG, LAUNCHER, RUN, TRIPS, Problem
 from .files import replace_paths
 from .gitops import checked_git, enable_hooks, git_repo_problem, run_git
 from .guides import TOPICS, guide
-from .project import OLDEST, TEMPLATES, cmd_migrate, template_files
+from .project import OLDEST, TEMPLATES, migrate, template_files
 
 GENERATED = "由 seasoningway 產生，不要手改"
 CLAUDE_SETTINGS = ".claude/settings.json"
@@ -102,6 +103,33 @@ def adapter_files(engine: str) -> dict[str, str]:
     return result
 
 
+class State(Enum):
+    """一個路徑相對於這版引擎產生的內容。"""
+    SAME = "same"  # 逐位元組相同
+    MARKED = "marked"  # 含產生標記但內容不同：舊版產生的，或被改過
+    CUSTOM = "custom"  # 不含產生標記
+    MISSING = "missing"
+    IRREGULAR = "irregular"  # 連結，或不是一般檔案
+
+
+def adapter_state(path: Path, expected: str | None = None) -> State:
+    """check、init、upgrade 判斷轉接檔，save 收新檔，status 認下載的 sw.py，都用這裡的結果。
+
+    只比對位元組，不解碼也不轉換換行：不是 UTF-8 的檔案照樣判定，CRLF 版本算內容不同。
+    expected 是這版引擎為該路徑產生的內容；這版不產生的路徑不傳。
+    """
+    if path.is_symlink() or path.is_junction():
+        return State.IRREGULAR
+    if not path.exists():
+        return State.MISSING
+    if not path.is_file():
+        return State.IRREGULAR
+    data = path.read_bytes()
+    if expected is not None and data == expected.encode("utf-8"):
+        return State.SAME
+    return State.MARKED if GENERATED.encode("utf-8") in data else State.CUSTOM
+
+
 def adapter_problems(root: Path, engine: str) -> list[str]:
     """轉接檔要和這版引擎產生的逐位元組相同。engine 不是這版時內容本來就可能不同，交給版本提醒。
 
@@ -109,24 +137,17 @@ def adapter_problems(root: Path, engine: str) -> list[str]:
     """
     if engine != __version__:
         return []
-    expected = adapter_files(__version__)
-    marker = GENERATED.encode("utf-8")
-    paths = {name: root / name for name in expected}
-    if not any(path.is_file() and not path.is_symlink() and marker in path.read_bytes() for path in paths.values()):
+    states = {name: adapter_state(root / name, text) for name, text in adapter_files(__version__).items()}
+    if not any(state in (State.SAME, State.MARKED) for state in states.values()):
         return []
     restore = f"執行 {RUN} upgrade 還原；個人規則寫在 profile/"
-    problems = []
-    for name, path in paths.items():
-        if path.is_symlink() or (path.exists() and not path.is_file()):
-            problems.append(f"{name}：不是一般檔案，刪掉後{restore}")
-        elif not path.is_file():
-            problems.append(f"{name} 不見了，{restore}")
-        elif (data := path.read_bytes()) != expected[name].encode("utf-8"):
-            if marker in data:
-                problems.append(f"{name} 被改過，{restore}")
-            else:
-                problems.append(f"{name}：已有自訂檔案，請先備份並把個人規則移到 profile/，再執行 {RUN} upgrade")
-    return problems
+    messages = {
+        State.IRREGULAR: f"：不是一般檔案，刪掉後{restore}",
+        State.MISSING: f" 不見了，{restore}",
+        State.MARKED: f" 被改過，{restore}",
+        State.CUSTOM: f"：已有自訂檔案，請先備份並把個人規則移到 profile/，再執行 {RUN} upgrade",
+    }
+    return [name + messages[state] for name, state in states.items() if state is not State.SAME]
 
 
 def adapter_path(rel: str) -> bool:
@@ -155,7 +176,10 @@ def gitignore_update(root: Path) -> str | None:
     path = safe_destination(root, ".gitignore")
     if not path.is_file():
         return project_files()[".gitignore"]
-    previous = path.read_text(encoding="utf-8")
+    try:
+        previous = path.read_text(encoding="utf-8")
+    except UnicodeError:
+        raise Problem(".gitignore：不是 UTF-8，無法補上忽略規則，請先轉成 UTF-8") from None
     lines = previous.splitlines()
     missing = [line for line in project_files()[".gitignore"].splitlines() if line not in lines]
     return previous.rstrip("\n") + "\n" + "".join(f"{line}\n" for line in missing) if missing else None
@@ -174,17 +198,15 @@ def safe_destination(root: Path, name: str) -> Path:
 
 
 def adapter_updates(root: Path) -> dict[str, str]:
-    result = {}
-    for name, text in adapter_files(__version__).items():
-        path = safe_destination(root, name)
-        previous = path.read_text(encoding="utf-8") if path.is_file() else ""
-        if path.is_file() and previous != text and GENERATED not in previous:
+    result = adapter_files(__version__)
+    for name, text in result.items():
+        if adapter_state(safe_destination(root, name), text) is State.CUSTOM:
             raise Problem(f"{name}：已有自訂檔案，請先備份並把個人規則移到 profile/")
-        result[name] = text
     return result
 
 
 def obsolete_adapters(root: Path, updates: dict[str, str]) -> tuple[list[str], list[str]]:
+    """轉接檔路徑內這版不產生的檔案：含產生標記的要刪，其餘保留並提醒。"""
     current = {root / name for name in updates}
     candidates = {root / name for name in ADAPTER_FILES}
     for name in ADAPTER_DIRS:
@@ -199,13 +221,12 @@ def obsolete_adapters(root: Path, updates: dict[str, str]) -> tuple[list[str], l
                         candidates.add(path)
 
     obsolete, custom = [], []
-    marker = GENERATED.encode("utf-8")
     for path in sorted(candidates - current):
-        name = path.relative_to(root).as_posix()
-        if path.is_symlink() or path.is_junction() or path.resolve() != path:
-            custom.append(name)
-        elif path.is_file():
-            (obsolete if marker in path.read_bytes() else custom).append(name)
+        state = State.IRREGULAR if path.resolve() != path else adapter_state(path)
+        if state is State.MARKED:
+            obsolete.append(path.relative_to(root).as_posix())
+        elif state is not State.MISSING:
+            custom.append(path.relative_to(root).as_posix())
     return obsolete, custom
 
 
@@ -307,7 +328,7 @@ def upgrade_config(text: str) -> str:
     raise Problem(f'{CONFIG}：請將 engine 設定整理為一行 engine = "X.Y.Z" 後再升級')
 
 
-def upgrade_repo(args, root: Path, today) -> None:
+def upgrade_repo(root: Path) -> None:
     """更新轉接檔、engine 版本並遷移資料；不保存。"""
     path = safe_destination(root, CONFIG)
     if not path.is_file():
@@ -328,11 +349,11 @@ def upgrade_repo(args, root: Path, today) -> None:
     prune_adapter_dirs(root, obsolete)
     for name in custom:
         print(f"提醒：保留自訂轉接檔 {name}")
-    cmd_migrate(args, root, today)
+    migrate(root)
     enable_hooks(root)
 
 
 def cmd_upgrade(args, root: Path, today) -> int:
-    upgrade_repo(args, root, today)
+    upgrade_repo(root)
     print(f"已更新為引擎 {__version__}，請執行 {RUN} save 保存。")
     return 0

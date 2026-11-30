@@ -68,7 +68,8 @@ def set_format(root: Path, version: int) -> None:
     write_text(path, new if n else f"format = {version}\n" + text)
 
 
-def cmd_migrate(args: argparse.Namespace, root: Path, today: date) -> int:
+def migrate(root: Path) -> None:
+    """把資料升級到這版引擎的格式，印出每一步做了什麼。"""
     assert sorted(MIGRATIONS) == list(range(OLDEST + 1, config.FORMAT + 1)), "MIGRATIONS 要涵蓋 OLDEST+1..FORMAT"
     if not (root / CONFIG).is_file():
         raise Problem(f"找不到 {CONFIG}：migrate 需要已建立的資料 repo")
@@ -85,6 +86,10 @@ def cmd_migrate(args: argparse.Namespace, root: Path, today: date) -> int:
         set_format(root, version)
     how = "（本來就是）" if start == config.FORMAT else f"（從第 {start} 版升級）"
     print(f"資料格式是第 {config.FORMAT} 版{how}")
+
+
+def cmd_migrate(args: argparse.Namespace, root: Path, today: date) -> int:
+    migrate(root)
     return 0
 
 
