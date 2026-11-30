@@ -48,7 +48,6 @@ python3 sw.py init
 ```
 
 - 不要 clone 本 repo，也不要用 pip 安裝。在 Claude Code Project 裡，`sw.py` 放在暫存目錄，不放進 Project 資料夾。
-- 目前目錄已有 `seasoningway.toml` 就是裝好了：不執行 `init`，改執行 `python3 sw.py status`，再照同目錄的 `AGENTS.md` 工作。
 
 ## 開發
 
