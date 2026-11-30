@@ -9,6 +9,7 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+from unittest import mock
 from datetime import date
 from importlib.resources import as_file, files
 from pathlib import Path
@@ -234,6 +235,46 @@ class MapTest(unittest.TestCase):
             self.assertEqual(cli.main(["render", self.slug], root=self.root, today=self.today), 0)
         self.assertIn("沿 OpenStreetMap 的主要道路粗估", (out / "index.html").read_text(encoding="utf-8"))
         self.check_blank_credit(out, "這個地區還沒有底圖・路網 © OpenStreetMap 貢獻者（ODbL）", "© OpenStreetMap")
+
+    def test_render_copy_to_puts_the_map_where_the_publish_tool_reads(self):
+        """--copy-to：地圖頁另存到工作資料夾；不能指向 project 資料夾或資料 repo 裡，不覆蓋別的檔案。"""
+        base = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, base)
+        work = base / "work"
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(cli.main(["render", self.slug, "--copy-to", str(work)], root=self.root, today=self.today), 0)
+        copy = work / f"{self.slug}-map"
+        self.assertEqual((copy / "index.html").read_bytes(),
+                         (self.root / "out" / self.slug / "map/index.html").read_bytes())
+        self.assertIn(f"{copy}/，發布時用這份", out.getvalue())
+        (copy / "old.txt").write_text("舊的")
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(cli.main(["render", self.slug, "--copy-to", str(work)], root=self.root, today=self.today), 0)
+        self.assertFalse((copy / "old.txt").exists())  # 之前複製的整份換掉
+        with mock.patch("shutil.copytree", side_effect=OSError("磁碟已滿")), contextlib.redirect_stdout(io.StringIO()), \
+                contextlib.redirect_stderr(io.StringIO()):
+            self.assertNotEqual(cli.main(["render", self.slug, "--copy-to", str(work)], root=self.root, today=self.today), 0)
+        self.assertTrue((copy / ".seasoningway-copy").is_file())
+        with contextlib.redirect_stdout(io.StringIO()):  # 中途失敗留下的半份照樣能取代
+            self.assertEqual(cli.main(["render", self.slug, "--copy-to", str(work)], root=self.root, today=self.today), 0)
+        self.assertTrue((copy / "index.html").is_file())
+        folder = base / "project-files"
+        with mock.patch.dict(os.environ, {"SEASONINGWAY_PROJECT_FILES": str(folder)}):
+            for bad in (folder / "pages", self.root / "pages"):
+                with contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(io.StringIO()) as err:
+                    self.assertEqual(cli.main(["render", self.slug, "--copy-to", str(bad)], root=self.root, today=self.today), 1)
+                self.assertIn("--copy-to 不能指向", err.getvalue() + out.getvalue())
+                self.assertFalse(bad.exists())
+        other = base / "other"
+        (other / f"{self.slug}-map").mkdir(parents=True)
+        (other / f"{self.slug}-map/notes.txt").write_text("使用者的檔案")
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(cli.main(["render", self.slug, "--copy-to", str(other)], root=self.root, today=self.today), 1)
+        self.assertTrue((other / f"{self.slug}-map/notes.txt").exists())
+        (other / f"{self.slug}-map/index.html").write_text("使用者自己的頁面")  # 有 index.html 也不算之前複製的
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(cli.main(["render", self.slug, "--copy-to", str(other)], root=self.root, today=self.today), 1)
+        self.assertEqual((other / f"{self.slug}-map/index.html").read_text(), "使用者自己的頁面")
 
     def check_blank_credit(self, out: Path, credit: str, info: str) -> None:
         result = browse(out / "index.html")
