@@ -199,7 +199,7 @@ def sync_target(root: Path, mode: str) -> Target | None:
         raise Problem(f"{branch} 還沒有 upstream：請先設定這個分支的 upstream")
     if tracking[1] == ".":  # upstream 是本機分支：push 只會更新本機，資料沒到遠端
         raise Problem(f"{branch} 的 upstream 是本機分支 {tracking[2].removeprefix('refs/heads/')}，保存不會推到遠端："
-                      f"把 upstream 改成遠端的分支（git branch -u origin/<分支>）")
+                      f"把 upstream 改成遠端的分支（git branch -u <遠端>/<分支>）")
     return Target(tracking[1], tracking[2], tracking[0])
 
 

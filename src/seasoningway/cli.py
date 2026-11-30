@@ -98,7 +98,7 @@ COMMANDS = (
     Command("migrate", "把資料升級到目前引擎的格式", cmd_migrate),
     Command("guide", "印出流程說明（給讀不到 skill 的 agent）", cmd_guide, Needs.NOTHING,
             lambda p: p.add_argument("topic", choices=TOPICS, help="流程主題")),
-    Command("init", "建立資料 repo，寫入各 agent 的轉接檔；依環境建在 project 資料夾或目前的 Git repo", cmd_init,
+    Command("init", "建立資料 repo，寫入各 agent 的轉接檔；還沒選安裝位置時只印出安裝選項卡的步驟", cmd_init,
             Needs.HERE, configure_init),
     Command("upgrade", "換引擎版本後更新轉接檔並遷移資料", cmd_upgrade),
     Command("hook", "給 git hooks 呼叫：hook git <事件>", cmd_hook, Needs.NOTHING,

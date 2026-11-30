@@ -226,10 +226,16 @@ def from_project(args: list[str]) -> int:
             fail(f"clone 失敗：{result.stderr.strip()}")
     if git("-C", str(clone), "rev-parse", "--verify", "--quiet", "HEAD").returncode:
         # 先前 clone 時資料還沒有第一次保存（clone 是空的）：補拉 main，有了就能接著用
-        git("-C", str(clone), "pull", "--quiet", "--ff-only", "origin", "main")
+        # 不用 pull：空 clone 的目前分支不一定是 main（舊版 Git 停在 master）
+        result = git("-C", str(clone), "fetch", "--quiet", "origin", "main")
+        if not result.returncode:
+            result = git("-C", str(clone), "checkout", "--quiet", "-B", "main", "--track", "origin/main")
+        if result.returncode:
+            fail(f"讀不到 project 資料夾裡旅程資料的 main（{result.stderr.strip()}）：還沒有第一次保存（建立時沒有完成）的話，"
+                 "回到建立資料的對話執行 python3 sw.py save")
     launcher = clone / "sw.py"
     if not launcher.is_file():
-        fail(f"project 資料夾裡的旅程資料還沒有第一次保存（建立時沒有完成）：回到建立資料的對話執行 python3 sw.py save")
+        fail("project 資料夾裡的旅程資料沒有 sw.py（建立時沒有完成）：回到建立資料的對話執行 python3 sw.py save")
     try:
         return subprocess.run([sys.executable, str(launcher), *args], cwd=clone).returncode
     except KeyboardInterrupt:

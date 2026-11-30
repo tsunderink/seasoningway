@@ -105,7 +105,7 @@ NTHS = rf"第{NTH}(?:\s*[・、,，和及與]\s*第?{NTH})*"
 # 第幾個週幾：「第2・4火曜日」「第4水曜日」「每月第二、四個週二」「第1個星期一」
 NTH_JA = re.compile(rf"({NTHS})\s*([月火水木金土日](?:・[月火水木金土日])*)曜日?")
 NTH_ZH = re.compile(rf"(?:每月)?({NTHS})\s*個?\s*(?:週|星期|禮拜)([一二三四五六日天])")
-WEEKLY_JA = re.compile(r"毎週([月火水木金土日])曜|([月火水木金土日](?:・[月火水木金土日])*)曜日?(定休|休)?")
+WEEKLY_JA = re.compile(r"毎週([月火水木金土日])曜日?(定休|休)?|([月火水木金土日](?:・[月火水木金土日])*)曜日?(定休|休)?")
 SEASONS = {"春": (3, 4, 5), "夏": (6, 7, 8), "秋": (9, 10, 11), "冬": (12, 1, 2)}
 SEASON_NAME = re.compile(r"([春夏秋冬])(?:季|期|天|季節)?")
 MONTHS = re.compile(r"(\d{1,2})\s*月\s*[–—~〜～-]\s*(\d{1,2})\s*月")
@@ -156,6 +156,8 @@ def closed(spot: dict, day: str) -> bool:
     False
     >>> closed(f("營業", "9:00–16:30 火曜定休"), "2099-01-13")  # 週二
     True
+    >>> closed(f("營業", "9:00–17:00 毎週火曜休"), "2099-01-13"), closed(f("營業", "毎週火曜日定休"), "2099-01-13")
+    (True, True)
     >>> closed(f("營業", "毎週金曜日は20:00まで"), "2099-01-09")  # 週五；營業欄的「毎週」不是公休
     False
     >>> closed(f("營業", "9:00–17:00（火曜日は15:00まで）"), "2099-01-13")  # 營業欄只寫星期幾不是公休
@@ -217,8 +219,8 @@ def closed_text(text: str, rest: bool, day: str, weekday: int, nth: int) -> bool
                 return True
         text = pattern.sub(" ", text)  # 第幾個的星期不再當成每週
     for m in WEEKLY_JA.finditer(text):
-        days = m[1] or m[2]
-        if (rest or m[3]) and WEEKDAYS_JA[weekday] in days:
+        days = m[1] or m[3]
+        if (rest or m[2] or m[4]) and WEEKDAYS_JA[weekday] in days:
             return True
     return rest and WEEKDAYS[weekday] in re.findall(r"(?:週|星期|禮拜)([一二三四五六日天])", text.replace("天", "日"))
 
