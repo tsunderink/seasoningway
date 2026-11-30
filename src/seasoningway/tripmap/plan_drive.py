@@ -126,8 +126,6 @@ def closed(spot: dict, day: str) -> bool:
     False
     >>> closed(g({"label": "休息", "items": [{"name": "火曜日", "value": "休館"}]}), "2099-01-13")
     True
-    >>> [closed(g({"label": "休息", "value": v}), "2099-01-13") for v in ("火曜日", "月・火曜日", "火曜日（祝日の場合は翌日）", "第2火曜日", "水曜日（火曜が祝日の場合）")]  # 「第幾個」不判斷
-    [True, True, True, False, False]
     >>> [closed(g({"label": "休息", "value": v}), "2099-01-06") for v in ("第 2、4 個週二", "第2週二", "每月第 2 個週二", "週二")]
     [False, False, False, True]
     """
@@ -136,12 +134,10 @@ def closed(spot: dict, day: str) -> bool:
         rest = label.startswith(("休", "公休", "定休"))
         ja = {c for m in re.finditer(r"(?<!第\d)毎週([月火水木金土日])曜|(?<!第\d)([月火水木金土日](?:・[月火水木金土日])*)曜日?(?:定休|休)", text)
               if m.group(2) or rest for c in (m.group(1) or m.group(2)) if c != "・"}
-        if rest:  # 項目本身是休息：「火曜日」「火・水曜日」也算，括號裡的條件和「第 N 個」不算
-            text = re.sub(r"[（(][^）)]*[）)]|(?:每月)?第[^週曜]*(?:週.|[月火水木金土日]曜日?)", "", text)
-            ja |= {c for m in re.finditer(r"([月火水木金土日](?:・[月火水木金土日])*)曜", text) for c in m.group(1) if c != "・"}
         if WEEKDAYS_JA[d.weekday()] in ja:
             return True
-        if rest:
+        if rest:  # 括號裡的條件和「第 N 個週X」不算（有沒有寫「每月」都一樣）
+            text = re.sub(r"（[^）]*）|(?:每月)?第[^週]*週[一二三四五六日]", "", text)
             if day in text or WEEKDAYS[d.weekday()] in re.findall(r"週([一二三四五六日])", text):
                 return True
     return False
