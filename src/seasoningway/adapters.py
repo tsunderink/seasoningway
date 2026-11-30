@@ -382,10 +382,15 @@ BACK = "回到第一步，重新發安裝選項卡"
 
 def init_repo(url: str, today) -> int:
     """把使用者自己的 GitHub repo clone 到家目錄，建成 repo 模式的資料 repo 並推送第一個 commit。"""
-    if re.match(r"[a-z][a-z0-9+.-]*://[^/]*@", url, re.I):
+    # https 的帳號欄常放 token；ssh://git@ 只有使用者名稱，可以用
+    if "?" in url or re.match(r"https?://[^/]*@", url, re.I) or re.match(r"[a-z][a-z0-9+.-]*://[^/@]*:[^/@]*@", url, re.I):
         raise Problem("repo 網址不要含帳號、密碼或 token，改用不含它們的網址再執行一次")
+    if re.search(r"/(tree|blob|pulls?|issues)(/|$)", url):
+        raise Problem(f"{url} 是網頁網址，請改用 repo 網址，例如 https://github.com/<帳號>/<repo>.git")
     name = re.sub(r"[^A-Za-z0-9._-]", "-", re.split(r"[/:]", url.rstrip("/"))[-1].removesuffix(".git")).strip(".-")
     dest = Path.home() / (name or "seasoningway-repo")
+    if dest == storage.clone_dir():  # project 模式的 clone 位置
+        dest = dest.with_name(dest.name + "-repo")
     if dest.is_symlink() or (dest.exists() and (not dest.is_dir()
                                                 or {child.name for child in dest.iterdir()} - {VENV})):
         raise Problem(f"{dest} 已有其他檔案：請使用者確認後移走再執行一次，或{BACK}")
@@ -400,7 +405,10 @@ def init_repo(url: str, today) -> int:
             reason = (head.stderr.strip().splitlines() or ["git ls-remote 失敗"])[-1]
             raise Problem(f"讀不到 {url}（{reason}）：使用者沒有這個 repo，或這裡沒有權限讀取。{BACK}")
         branch = "main"
-        if found := re.search(r"^ref: refs/heads/(\S+)\s+HEAD$", head.stdout, re.M):
+        found = re.search(r"^ref: refs/heads/(\S+)\s+HEAD$", head.stdout, re.M)
+        if not found and run_git(dest, "ls-remote", "--heads", "origin").stdout.strip():
+            raise Problem(f"{url} 已有分支，但讀不到它的預設分支：請使用者在 GitHub 設定預設分支，或{BACK}")
+        if found:
             branch = found[1]
             checked_git(dest, "fetch", "--quiet", "origin", branch)
             checked_git(dest, "checkout", "--quiet", "-B", branch, "--track", f"origin/{branch}")
@@ -410,10 +418,12 @@ def init_repo(url: str, today) -> int:
             from argparse import Namespace
             from .save import cmd_save
             cmd_save(Namespace(check=False, message="建立旅程資料"), dest, today)
-    except BaseException:
+    except BaseException as error:
         for child in dest.iterdir():
             if child.name != VENV:
                 shutil.rmtree(child) if child.is_dir() and not child.is_symlink() else child.unlink()
+        if isinstance(error, Problem) and BACK not in str(error):
+            raise Problem(f"{error}。這個 repo 沒有安裝成功，本機的 clone 已清除：{BACK}") from None
         raise
     where = f"~/{dest.name}"
     print(f"{url} {'已有旅程資料' if existing else '已建成旅程資料 repo'}（引擎 {__version__}），工作用的 clone 在 {where}/。"

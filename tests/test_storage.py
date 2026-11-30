@@ -105,6 +105,23 @@ class ProjectFolderTest(ProjectFolderBase):
         result = self.cli("init", "--repo", "https://user:secret@example.com/trips.git")
         self.assertEqual(result.returncode, 1)
         self.assertIn("token", result.stderr)
+        result = self.cli("init", "--repo", "https://github.com/me/trips/tree/main")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("網頁網址", result.stderr)
+
+    def test_init_repo_with_branches_but_no_default_goes_back_to_the_installer(self):
+        remote = self.root.parent / "odd.git"
+        self.ok(self.git("init", "--bare", "--initial-branch=main", str(remote)))
+        self.ok(self.git("init", "--initial-branch=trunk", "seed", cwd=self.root.parent))
+        seed = self.root.parent / "seed"
+        (seed / "README.md").write_text("x\n", encoding="utf-8")
+        self.ok(self.git("add", "README.md", cwd=seed))
+        self.ok(self.git("commit", "-qm", "seed", cwd=seed))
+        self.ok(self.git("push", "-q", str(remote), "trunk", cwd=seed))  # HEAD 仍指向不存在的 main
+        dest, result = self.repo_init(remote)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("預設分支", result.stderr)
+        self.assertEqual(sorted(p.name for p in dest.iterdir()), [".venv"])
 
     def test_init_in_a_project_with_an_origin_repo_asks_which_and_here_stays_local(self):
         self.folder.mkdir()
