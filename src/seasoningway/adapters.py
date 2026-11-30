@@ -475,7 +475,7 @@ def init_preview(args) -> int:
 
 
 def init_repo(url: str, today) -> int:
-    """把使用者自己的 GitHub repo clone 到家目錄，建成 repo 模式的資料 repo 並推送第一個 commit。"""
+    """把使用者的 GitHub repository clone 到家目錄，建成 repo 模式的資料 repo 並推送第一個 commit。"""
     dest = repo_destination(url)
     if error := identity_problem(Path.home()):
         raise Problem(error)
@@ -614,13 +614,13 @@ def cmd_init(args, root: Path, today) -> int:
     for folder in (root, *root.parents):
         if engine_checkout(folder):
             raise Problem(f"{folder} 是 seasoningway 引擎的原始碼，不是資料 repo。回到 workspace 根目錄執行 init；"
-                          "workspace 本身就是引擎 repo 時，改用自己的私人 repo 開 session。規劃旅程不需要 clone 引擎。")
+                          "workspace 本身就是引擎 repo 時，改用私人資料 repo 開 session。規劃旅程不需要 clone 引擎。")
     # 已有 seasoningway.toml 的資料 repo 早已選好存放方式：只補缺的轉接檔，告知已安裝
     installed = (root / CONFIG).exists()
     if not args.here and not installed:
         origin = has_origin(root)
         # 使用者決定：像安裝程式，先發選項卡，選之前不建立任何東西。目前目錄是有 origin 的 repo
-        # （從使用者自己的 repo 開的 session）照舊建立；指定 --root 時照 init_route 停下
+        # （從使用者的資料 repo 開的 session）照舊建立；指定 --root 時照 init_route 停下
         if not origin and getattr(args, "root", None) is None and not storage.data_git().exists():
             print(storage.installer())
             return 0

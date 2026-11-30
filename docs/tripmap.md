@@ -2,7 +2,7 @@
 
 將一趟旅程的地點產生為互動地圖頁（單一 `index.html`，發布成私人 artifact），含「我的行程」「景點清單」「住宿清單」三個分頁。使用者在頁面上排行程、加星號，資料存在 artifact 資料庫與瀏覽器。
 
-限制：開車時數只算自駕；還沒畫底圖的旅程，地圖頁沒有底圖（[tripmap-ui.md](tripmap-ui.md) 的「底圖」）。完整清單見 [roadmap.md](roadmap.md)。介面行為見 [tripmap-ui.md](tripmap-ui.md)（修改 `tripmap/template.html` 前必讀）。
+限制：開車時數只算自駕，不開車的旅程在 `map/config.json` 不寫 `drive`，地圖頁就不顯示開車時數，`fetch drive`、`fetch roads` 也不跑；還沒畫底圖的旅程，地圖頁沒有底圖（[tripmap-ui.md](tripmap-ui.md) 的「底圖」）。完整清單見 [roadmap.md](roadmap.md)。介面行為見 [tripmap-ui.md](tripmap-ui.md)（修改 `tripmap/template.html` 前必讀）。
 
 ## 一趟旅程的檔案
 
@@ -14,7 +14,7 @@
 | `map/config.json` | 頁面設定：標題、類別、評分網站、季節推薦度、開車參數、底圖範圍（[map.schema.json](../src/seasoningway/schemas/map.schema.json)）。有此檔的旅程才產生地圖 | 手寫 |
 | `README.md` 開頭的 `start`、`end` | 頁面的日期 | 手寫 |
 | `itinerary.json` | 每天的 `places`、`stay_place` 作為初始行程 | 手寫 |
-| `bookings.json` | 已訂且 `place` 指向地點的項目，顯示在那張卡片的「你的預訂」；沒有這個檔就不顯示 | 手寫 |
+| `bookings.json` | 已訂且 `place` 指向地點的項目，顯示在那張卡片的「你的預訂」；待訂、看需要的項目列在頁首「下一個要做的事」；沒有這個檔就都不顯示 | 手寫 |
 | `map/regions.json` | 一級行政區界（GeoJSON），`properties` 須有 `zh`（名稱）、`focus`（是否重點地區）；拉遠時在圖磚上畫界線與名稱；有此檔時底圖只取界線範圍內的地名。可省略 | 自行政區界開放資料轉換，出處寫進設定的 `basemap.credits` |
 | `map/photos.json`、`map/photos/` | 照片與授權資訊（選用），`photos.json` 的鍵是地點 id | 手動 |
 | `map/README.md` | 這趟旅程的地圖說明：artifact 連結、照片進度、底圖已知限制 | 手寫 |

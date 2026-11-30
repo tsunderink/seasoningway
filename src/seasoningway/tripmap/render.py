@@ -73,8 +73,10 @@ def load_page(t: MapTrip, data: dict) -> MapPage:
     roads_path = t.cache / "roads.txt"
     if roads_path.is_symlink():
         raise Problem(f"{where}：cache/roads.txt 不能是檔案連結")
-    has_road_data = roads_path.is_file()
-    has_road_metadata = (t.cache / "roads.json").is_file()
+    # 不開車的旅程（設定沒有 drive）不內嵌路網、不列路網出處，以前抓過的快取也不用
+    drives = "drive" in t.config
+    has_road_data = drives and roads_path.is_file()
+    has_road_metadata = drives and (t.cache / "roads.json").is_file()
     if has_road_data != has_road_metadata:
         missing.append("cache/roads.txt" if has_road_metadata else "cache/roads.json")
     if missing:

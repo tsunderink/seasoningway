@@ -65,7 +65,7 @@ class ProjectFolderTest(ProjectFolderBase):
         self.assertIn("問題：「要不要安裝 Seasoningway？」", output)  # 先問要不要安裝，再問位置
         self.assertIn("「安裝」，說明「接著選擇安裝位置。」：發第二張卡", output)
         self.assertIn("問題：「要把 Seasoningway 安裝至哪裡？」", output)
-        self.assertIn("「自己的 GitHub repo」，說明", output)
+        self.assertIn("「GitHub repository」，說明", output)
         self.assertIn("第一個選項是推薦的", output)
         self.assertIn("「取消安裝」", output)
         self.assertIn("產品名寫 Seasoningway", output)  # 給使用者看的字眼
@@ -74,7 +74,7 @@ class ProjectFolderTest(ProjectFolderBase):
         self.assertIn("不要提議改用其他方式規劃", output)  # 不安裝＝不規劃
         self.assertIn("當作重新安裝", output)
         self.assertNotIn("project 資料夾", output)  # 沒有 project 時不提 project 資料夾的舊資料
-        self.assertIn("舊資料留在哪裡（他自己的 GitHub repo）", output)
+        self.assertIn("舊資料留在哪裡（他的 GitHub repository）", output)
         self.assertFalse((self.root / "seasoningway.toml").exists())
         for args, message in ((("init", "--repo", ""), "--repo 要接 repo 網址"),
                               (("--root", str(self.root), "init", "--repo", "https://example.invalid/a/b.git"),
@@ -104,8 +104,8 @@ class ProjectFolderTest(ProjectFolderBase):
     def test_init_preview_prints_the_paste_steps_and_creates_nothing(self):
         self.folder.mkdir()
         output = self.ok(self.cli("init", "--project", "--preview"))
-        self.assertIn("問題：「在 Project 裡安裝 Seasoningway，需要在 Project instructions 裡新增一段指令", output)  # 第三張卡
-        self.assertIn("附帶訊息：「要把 Seasoningway 裝在 Project，得在 Project instructions 裡加一段指示", output)
+        self.assertIn("問題：「要在 Project 使用 Seasoningway，得在 Project instructions 裡加一段指示。你同意嗎？」", output)  # 第三張卡
+        self.assertIn("附帶訊息：「安裝前還有最後一步。」", output)
         self.assertIn("「同意」，說明「把該段指令加進 Project instructions，完成安裝。」", output)
         self.assertIn("「不同意，重新選擇安裝位置」", output)
         self.assertIn("先把下面的原文傳給主對話", output)  # 卡片比原文先到時主對話沒有原文

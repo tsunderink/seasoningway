@@ -28,7 +28,7 @@ repo 以外的狀態：
 | 種類 | 位置 | schema | 視圖 |
 |---|---|---|---|
 | 預算、匯率 | `trips/<旅程>/budget.json`（`items`、`rates`） | `budget` | `budget.md` |
-| 預訂 | `trips/<旅程>/bookings.json` | `bookings` | `bookings.md`；已訂且有 `place` 的項目另外顯示在地圖頁那張卡片 |
+| 預訂 | `trips/<旅程>/bookings.json` | `bookings` | `bookings.md`；已訂且有 `place` 的項目另外顯示在地圖頁那張卡片，待訂、看需要的項目顯示在地圖頁頁首 |
 | 行程 | `trips/<旅程>/itinerary.json`，每天一項 | `itinerary` | `itinerary.md` |
 | 地點 | `trips/<旅程>/places/<id>.json`，一筆一檔 | `place` | 地圖頁（[tripmap.md](tripmap.md)） |
 | 地圖設定 | `trips/<旅程>/map/config.json` | `map` | 地圖頁 |

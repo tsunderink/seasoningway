@@ -16,6 +16,8 @@ DEFAULT_TEXTS = {
 }
 # 沒有路網（cache/roads.txt）時時數全是直線估算，頁尾不寫沿道路
 STRAIGHT_NOTE = "開車時數以直線距離粗估" + DRIVE_NOTE_REST
+# 不開車的旅程（設定沒有 drive）：頁尾不提開車
+NO_DRIVE_NOTE = "推薦度是 Claude 的評估；停留時間由誰定寫在各張卡片上。"
 
 
 def load_json(path: Path):
@@ -151,27 +153,49 @@ def page_spot(p: dict, cfg: dict, place_ids: dict, photos: dict) -> dict:
     return s
 
 
-def booked_places(t: MapTrip) -> dict[str, list[dict]]:
-    """bookings.json 裡已訂、指向地點的項目 → {地點 id: [頁面欄位]}，卡片的「你的預訂」用：
-    i＝項目、d／e＝第一天／最後一天、c＝免費取消期限、p＝平台（寫成一個連結時 pu＝網址）、r＝明細 [名稱, 值]。"""
+def bookings(t: MapTrip) -> list[dict]:
+    """bookings.json 的項目；沒有這個檔就是空的。"""
     root, path = t.dir.parents[1], t.dir / "bookings.json"
     if not path.is_file():
-        return {}
+        return []
     data = read_record(root, path)
     problems = ref_problems(root, path.relative_to(root).as_posix(), "bookings", data)
     if problems:
         raise Problem("\n".join(problems))
+    return data["items"]
+
+
+def platform(b: dict) -> dict:
+    """平台欄位 → {p: 平台名稱}；寫成一個連結時加 pu＝網址。"""
+    if "platform" not in b:
+        return {}
+    link = re.fullmatch(r"\[([^\]]+)\]\((https?://[^)\s]+)\)", b["platform"])
+    return {"p": link[1], "pu": link[2]} if link else {"p": b["platform"]}
+
+
+def booked_places(items: list[dict]) -> dict[str, list[dict]]:
+    """已訂、指向地點的項目 → {地點 id: [頁面欄位]}，卡片的「你的預訂」用：
+    i＝項目、d／e＝第一天／最後一天、c＝免費取消期限、p／pu＝平台、r＝明細 [名稱, 值]。"""
     out: dict[str, list[dict]] = {}
-    for b in sorted(data["items"], key=lambda b: b.get("date", "9999")):
+    for b in sorted(items, key=lambda b: b.get("date", "9999")):
         if b["status"] != "已訂" or "place" not in b:
             continue
         s = {"i": b["item"], **{short: b[key] for short, key in (("d", "date"), ("e", "end_date"), ("c", "cancel_by")) if key in b}}
-        if "platform" in b:
-            link = re.fullmatch(r"\[([^\]]+)\]\((https?://[^)\s]+)\)", b["platform"])
-            s.update({"p": link[1], "pu": link[2]} if link else {"p": b["platform"]})
+        s.update(platform(b))
         if "details" in b:
             s["r"] = [[d["label"], d["value"]] for d in b["details"]]
         out.setdefault(b["place"], []).append(s)
+    return out
+
+
+def todo_bookings(items: list[dict]) -> list[dict]:
+    """還沒訂的項目，頁首「下一個要做的事」用，照 bookings.md 待訂清單的順序（沒寫 book_on 的最前面），「看需要」排在後面：
+    i＝項目、k＝狀態、d＝使用的第一天（過了就不顯示）、b＝打算哪天訂、w＝建議預訂時間、p／pu＝平台。"""
+    out = []
+    for status in ("待訂", "看需要"):
+        for b in sorted((b for b in items if b["status"] == status), key=lambda b: b.get("book_on", "")):
+            out.append({"i": b["item"], "k": status, **{short: b[key] for short, key in (("d", "date"), ("b", "book_on"), ("w", "when")) if key in b},
+                        **platform(b)})
     return out
 
 
@@ -180,8 +204,8 @@ def page_data(t: MapTrip) -> dict:
     cfg = t.config
     place_ids = t.optional("place_ids.json", {"ids": {}}, cached=True)["ids"]
     photos = t.optional("photos.json", {})
-    roads = t.optional("roads.json", cached=True)
-    drive = cfg["drive"]
+    drive = cfg.get("drive")  # 沒有就是不開車的旅程：路網快取留著也不用
+    roads = t.optional("roads.json", cached=True) if drive else None
     known = {c["id"] for c in cfg["categories"]}
     unknown = sorted({c for p in t.places for c in p["categories"]} - known)
     if unknown:
@@ -199,27 +223,29 @@ def page_data(t: MapTrip) -> dict:
         day["date"]: {target: day[source] for source, target in (("places", "ids"), ("stay_place", "stay")) if source in day}
         for day in itinerary["days"]
     }
-    booked = booked_places(t)
+    items = bookings(t)
+    booked = booked_places(items)
     spots = [page_spot(p, cfg, place_ids, photos) | ({"booked": booked[p["id"]]} if p["id"] in booked else {}) for p in t.places]
     dates = sorted(p["as_of"] for p in t.places)
     lat = [p["location"]["lat"] for p in t.places]
     lon = [p["location"]["lon"] for p in t.places]
     view = cfg.get("view") or {"lat": round((min(lat) + max(lat)) / 2, 2), "lon": round((min(lon) + max(lon)) / 2, 2), "zoom": 6}
-    straight = drive.get("straight", {"express": [1.2, 80], "local": [1.35, 50], "express_km": 40})
-    network = drive.get("network", {"speed": [80, 55, 50, 45, 35, 25], "link": 45})
+    straight = (drive or {}).get("straight", {"express": [1.2, 80], "local": [1.35, 50], "express_km": 40})
+    network = (drive or {}).get("network", {"speed": [80, 55, 50, 45, 35, 25], "link": 45})
     return {
         "as_of": f"{dates[0]}～{dates[-1]}" if dates else "",
         "spots": spots,
         "cats": [[c["id"], c["glyph"], c["name"]] for c in cfg["categories"]],
         "trip": {"start": t.start, "end": t.end, "home": home, "holidays": cfg.get("holidays", {}),
-                 "notes": cfg.get("notes", {}), "preset": preset},
+                 "notes": cfg.get("notes", {}), "preset": preset, "todo": todo_bookings(items)},
         "road": {"express": straight["express"], "local": straight["local"], "express_km": straight["express_km"], "net": network},
-        "max_h": drive["max_hours"],
+        "max_h": drive["max_hours"] if drive else None,
         "roads": {"asof": roads["asof"], "snap": roads["snap"]} if roads else None,
         "page": {
             "short": cfg["short_title"], "storage": cfg["storage_prefix"], "view": view,
             "region_order": cfg.get("region_order", []), "season": cfg["season"]["label"], "tiers": cfg["season"]["tiers"],
             "ratings": cfg.get("ratings", []), "credits": cfg.get("basemap", {}).get("credits", []),
-            "texts": {**DEFAULT_TEXTS, **({} if roads else {"drive_note": STRAIGHT_NOTE}), **cfg.get("texts", {})},
+            "texts": {**DEFAULT_TEXTS, **({"drive_note": NO_DRIVE_NOTE} if not drive else {} if roads else {"drive_note": STRAIGHT_NOTE}),
+                      **cfg.get("texts", {})},
         },
     }

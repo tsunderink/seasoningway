@@ -24,6 +24,8 @@ from pathlib import Path
 from ..common import Problem, real_date
 from .data import MapTrip
 
+NO_DRIVE = "map/config.json 沒有 drive：這趟旅程不開車，不用算開車路線"
+
 OSRM = "https://router.project-osrm.org/route/v1/driving/{}?overview=false&steps=true"
 DEFAULT_VISIT = 60
 
@@ -50,7 +52,9 @@ class Drive:
     """地圖設定 drive 的時間參數。"""
 
     def __init__(self, cfg: dict):
-        d = cfg["drive"]
+        d = cfg.get("drive")
+        if d is None:
+            raise Problem(NO_DRIVE)
         self.max_h = d["max_hours"]
         self.start, self.pickup = hours(d.get("day_start"), 9.0), hours(d.get("pickup_time"), hours(d.get("day_start"), 9.0))
         self.arrive_by = hours(d.get("arrive_by"), 24.0)
