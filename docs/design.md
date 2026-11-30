@@ -95,7 +95,7 @@ project 模式：
 | `published <旅程> <版本>` | 發布後記錄來源與快取的雜湊，首次加 `--slug` |
 | `migrate` | 將資料升級到這版引擎的格式（第 7 節） |
 | `guide <主題>` | 印出規劃流程說明（`guides/`）；不需要資料 repo |
-| `init` | 依環境建立資料 repo（[資料存放](#資料存放)）。`--project` 建在 project 資料夾，`--repo <網址>` 建在使用者的 GitHub repository，`--here` 建在目前目錄；`--preview` 只檢查並印出 project 指示與加入步驟。在引擎原始碼內（含子目錄）拒絕在目前目錄建立；目錄下有引擎的 clone 時提醒刪除。已有 `seasoningway.toml` 時只補缺的檔案，告知已安裝、改執行 `status`，不問是否覆蓋 |
+| `init` | 依環境建立資料 repo（[資料存放](#資料存放)）。`--project` 建在 project 資料夾，`--repo <網址>` 建在使用者的 GitHub repository，`--here` 建在目前目錄；`--preview` 只檢查並印出 project 指示與加入步驟。在引擎原始碼內（含子目錄）拒絕在目前目錄建立；目錄下有引擎的 clone 時提醒刪除。已有 `seasoningway.toml` 時補上缺的檔案並更新轉接檔，告知已安裝、改執行 `status`，不問是否覆蓋 |
 | `upgrade` | 換引擎版本後重寫轉接檔、更新 `engine`、執行 `migrate`；不保存 |
 | `hook git <事件>` | 供 git hooks 呼叫。`pre-commit`：拒絕 `out/` 的產物，對索引快照執行 `check`；`pre-push`：掃描待推送 commit 新增的行與訊息中的個資 |
 
@@ -148,7 +148,7 @@ project 模式：
 
 | 狀態 | 處理 |
 |---|---|
-| `engine` 為 0.4.x：沒有 `sw.py`，留有呼叫全域 `seasoningway` 的 Claude、Codex hooks | 照 [README「給 AI agent」](../README.md#給-ai-agent)下載 `sw.py`，再執行 `python3 sw.py status` 即升級。`status` 判斷工作區是否乾淨時略過內容等於範本的未追蹤 `sw.py` 與 `.venv/` 下的未追蹤檔；遠端已追蹤 `sw.py` 時，`git fetch` 後先移開這個未追蹤的 `sw.py` 再快轉（Git 不覆蓋未追蹤的同名檔），快轉失敗就寫回。`upgrade` 刪除舊 hooks。全域安裝為 0.7.0 以後時，舊 hooks 以結束碼 2 失敗、Claude 的編輯被擋下，升級後解除 |
+| `engine` 為 0.4.x：沒有 `sw.py`，留有呼叫全域 `seasoningway` 的 Claude、Codex hooks | 照 [README「給 AI agent」](../README.md#給-ai-agent)執行即升級（`sw.py init` 在已安裝的目錄改指向 `status`）。`status` 判斷工作區是否乾淨時略過內容等於範本的未追蹤 `sw.py` 與 `.venv/` 下的未追蹤檔；遠端已追蹤 `sw.py` 時，`git fetch` 後先移開這個未追蹤的 `sw.py` 再快轉（Git 不覆蓋未追蹤的同名檔），快轉失敗就寫回。`upgrade` 刪除舊 hooks。全域安裝為 0.7.0 以後時，舊 hooks 以結束碼 2 失敗、Claude 的編輯被擋下，升級後解除 |
 | `sw.py` 為 0.5.0–0.6.0 的版本，且環境的代理阻擋 GitHub 頁面 | 該版查不到最新正式版，不會自動升級。執行一次 `SEASONINGWAY_INSTALL=https://github.com/tsunderink/seasoningway/releases/download/v<版本>/seasoningway.zip python3 sw.py status`，`<版本>` 填 0.7.0 以後的版本；升級後 `sw.py` 換成新版 |
 
 ## 8. 不採用

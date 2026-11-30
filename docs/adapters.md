@@ -42,6 +42,8 @@
 
 資料 repo 根目錄的啟動器，只用標準庫：把引擎裝進 `.venv/`，再將參數、stdin 與結束碼原樣交給 `.venv` 裡的 `seasoningway`。內容不含版本號，任何版本的資料 repo 都可換用最新的 `sw.py`；Release 也附上它，供 [README「給 AI agent」](../README.md#給-ai-agent)下載。
 
+已有 `seasoningway.toml` 時，只有參數 `init`（README 的安裝步驟）不交給引擎：印出已經安裝、改執行 `status`（引擎可能是還不會這樣回答的舊版，`status` 會順便升級）。
+
 同一目錄有 `data.git`、沒有 `seasoningway.toml`（project 資料夾裡的複本）時不安裝引擎：把 `data.git` 加進全域 `safe.directory`，`~/seasoningway-data/` 不存在就 clone，clone 是空的（在第一次保存前 clone 的）就先抓取並切到 `main`（抓不到就停止），再以 clone 為目前目錄執行 clone 裡的 `sw.py`，參數與結束碼原樣傳遞。`~/seasoningway-data/` 已有別的檔案或別的 `origin` 時停止，不動它。
 
 安裝來源，依序判斷：

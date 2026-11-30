@@ -632,7 +632,7 @@ def cmd_init(args, root: Path, today) -> int:
     create_repo(root)
     if installed:
         # 不問要不要覆蓋：init 不覆蓋資料；換安裝位置由選項卡的流程處理
-        print(f"這裡已經安裝了 Seasoningway（引擎 {__version__}），不需要重新安裝；只補上缺少的檔案，旅程資料沒有變動。"
+        print(f"這裡已經安裝了 Seasoningway（引擎 {__version__}），不需要重新安裝；只補上缺少的檔案、更新轉接檔，旅程資料沒有變動。"
               f"告訴使用者已經裝好，接著執行 {RUN} status，照 AGENTS.md 工作。")
     else:
         print(f"資料 repo 已備妥（引擎 {__version__}）。之後用 {RUN} <指令> 執行引擎，"
