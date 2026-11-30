@@ -224,6 +224,9 @@ def from_project(args: list[str]) -> int:
         result = git("clone", "--quiet", str(SHARED), str(clone))
         if result.returncode:
             fail(f"clone 失敗：{result.stderr.strip()}")
+    if git("-C", str(clone), "rev-parse", "--verify", "--quiet", "HEAD").returncode:
+        # 先前 clone 時資料還沒有第一次保存（clone 是空的）：補拉 main，有了就能接著用
+        git("-C", str(clone), "pull", "--quiet", "--ff-only", "origin", "main")
     launcher = clone / "sw.py"
     if not launcher.is_file():
         fail(f"project 資料夾裡的旅程資料還沒有第一次保存（建立時沒有完成）：回到建立資料的對話執行 python3 sw.py save")

@@ -42,7 +42,7 @@
 
 資料 repo 根目錄的啟動器，只用標準庫：把引擎裝進 `.venv/`，再將參數、stdin 與結束碼原樣交給 `.venv` 裡的 `seasoningway`。內容不含版本號，任何版本的資料 repo 都可換用最新的 `sw.py`；Release 也附上它，供[建立資料 repo](../README.md#建立資料-repo)下載。
 
-同一目錄有 `data.git`、沒有 `seasoningway.toml`（project 資料夾裡的複本）時不安裝引擎：把 `data.git` 加進全域 `safe.directory`，`~/seasoningway-data/` 不存在就 clone，再以 clone 為目前目錄執行 clone 裡的 `sw.py`，參數與結束碼原樣傳遞。`~/seasoningway-data/` 已有別的檔案或別的 `origin` 時停止，不動它。
+同一目錄有 `data.git`、沒有 `seasoningway.toml`（project 資料夾裡的複本）時不安裝引擎：把 `data.git` 加進全域 `safe.directory`，`~/seasoningway-data/` 不存在就 clone，clone 是空的（在第一次保存前 clone 的）就先補拉 `main`，再以 clone 為目前目錄執行 clone 裡的 `sw.py`，參數與結束碼原樣傳遞。`~/seasoningway-data/` 已有別的檔案或別的 `origin` 時停止，不動它。
 
 安裝來源，依序判斷：
 

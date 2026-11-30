@@ -295,3 +295,21 @@ class FolderLauncherTest(ProjectFolderBase):
         result = self.folder_sw("status")
         self.assertEqual(result.returncode, 1)
         self.assertIn("不是這個 project 資料的 clone", result.stderr)
+
+    def test_empty_clone_from_before_the_first_save_catches_up(self):
+        self.create_project()
+        for path in sorted(self.clone.rglob("*"), reverse=True):
+            path.rmdir() if path.is_dir() and not path.is_symlink() else path.unlink()
+        self.ok(self.git("init", "--quiet", "--initial-branch=main", cwd=self.clone))  # 像 clone 到還沒保存的 data.git
+        self.ok(self.git("remote", "add", "origin", self.bare.as_posix(), cwd=self.clone))
+        sw = load_launcher(self.folder / "seasoningway/sw.py")
+        real = subprocess.run
+
+        def run(args, **kwargs):
+            if args[0] == sys.executable:
+                return subprocess.CompletedProcess(args, 0)
+            return real(args, **kwargs)
+
+        with mock.patch.object(sw.subprocess, "run", side_effect=run):
+            self.assertEqual(sw.main(["status"]), 0)
+        self.assertTrue((self.clone / "seasoningway.toml").is_file())
