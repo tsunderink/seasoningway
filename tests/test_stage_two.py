@@ -10,7 +10,8 @@ from pathlib import Path
 from unittest import mock
 from urllib.error import HTTPError
 
-from seasoningway import cli, config, records
+from seasoningway import cli, config, fetch, records
+from seasoningway.common import Problem
 from seasoningway.tripmap import basemap_tiles, place_ids, plan_drive, roads
 
 TODAY = date(2098, 11, 17)
@@ -186,6 +187,7 @@ class StageTwoTest(unittest.TestCase):
             return 0
 
         args = ("fetch", SLUG, "basemap", "--rail", str(rail), "--work", str(work), "--date", "20981116")
+        self.enterContext(mock.patch.object(fetch, "prepare_basemap_tools"))
         with mock.patch.object(basemap_tiles, "main", produce):
             self.assertIn("缺少 tiles.json 或 places.json", self.run_cli(*args, expect=1))
             self.assertEqual(before.read_text(encoding="utf-8"), "old tiles")
@@ -214,10 +216,51 @@ class StageTwoTest(unittest.TestCase):
             (output / "places.json").write_text("[]", encoding="utf-8")
             return 0
 
-        with mock.patch.object(basemap_tiles, "main", produce):
+        with mock.patch.object(basemap_tiles, "main", produce), mock.patch.object(fetch, "prepare_basemap_tools") as prepare:
             self.run_cli("fetch", SLUG, "basemap", "--work", str(work))
         self.assertTrue((self.cache / "base/tiles.json").is_file())
+        prepare.assert_called_once_with(work.resolve())
+        with mock.patch.object(basemap_tiles, "main", produce), mock.patch.object(fetch, "prepare_basemap_tools") as prepare:
+            self.run_cli("fetch", SLUG, "basemap")  # 不給 --work：用使用者家目錄下的快取，不放進資料 repo
+        prepare.assert_called_once_with(fetch.BASEMAP_WORK.expanduser().resolve())
 
+    def test_fetch_basemap_installs_missing_tools(self):
+        """缺的底圖工具自動安裝：Python 套件裝進執行引擎的環境，Node 套件裝進工作目錄；已有、能用的不重裝。"""
+        work = self.root.parent / "work"
+        node_modules = work / "node_modules"
+        npm = ["/bin/npm", "install", "--no-audit", "--no-fund", "--prefix", str(work)]
+        chromium = ["node", str(node_modules / "playwright/cli.js"), "install", "chromium"]
+
+        def prepare(status, missing=()):
+            """status 是檢查 Playwright 的結束碼：0 能開瀏覽器、1 找不到套件、2 開不了瀏覽器。回傳檢查以外的指令。"""
+            calls = []
+
+            def run(cmd, **kwargs):
+                calls.append(cmd)
+                return mock.Mock(returncode=status if cmd[:2] == ["node", "-e"] else 0)
+
+            with mock.patch("importlib.util.find_spec", side_effect=lambda name: None if name in missing else object()), \
+                    mock.patch("shutil.which", return_value="/bin/npm"), mock.patch("subprocess.run", side_effect=run), \
+                    contextlib.redirect_stdout(io.StringIO()):
+                fetch.prepare_basemap_tools(work)
+            self.assertIn("chromium.launch()", next(c for c in calls if c[:2] == ["node", "-e"])[2])
+            return [c for c in calls if c[:2] != ["node", "-e"]]
+
+        calls = prepare(1, missing={"pmtiles"})  # 第一次：什麼都沒有
+        self.assertEqual(calls[0][1:], ["-m", "pip", "install", "--quiet", "pmtiles"])
+        self.assertEqual(calls[1:], [npm + ["maplibre-gl@5", "@protomaps/basemaps@5", "playwright"], chromium])
+        (node_modules / "maplibre-gl").mkdir(parents=True)
+        (node_modules / "@protomaps/basemaps").mkdir(parents=True)
+        self.assertEqual(prepare(0), [])  # 都有了、開得了瀏覽器：不安裝
+        self.assertEqual(prepare(2), [npm + ["playwright"], chromium])  # 全域的 Playwright 開不了瀏覽器：工作目錄裝一份再下載
+        (node_modules / "playwright").mkdir()
+        self.assertEqual(prepare(2), [chromium])  # 上次下載瀏覽器失敗：只補下載
+        self.assertEqual(prepare(1), [npm + ["playwright"], chromium])  # 工作目錄的 Playwright 不完整：重裝
+
+        with mock.patch("importlib.util.find_spec", return_value=object()), \
+                mock.patch("subprocess.run", side_effect=FileNotFoundError("node")):
+            with self.assertRaisesRegex(Problem, "需要 Node.js"):
+                fetch.prepare_basemap_tools(work)
 
 if __name__ == "__main__":
     unittest.main()

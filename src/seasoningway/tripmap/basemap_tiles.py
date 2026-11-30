@@ -5,10 +5,10 @@
 地名：預設取當地寫法（OSM 的 name），地圖設定的 basemap.name_langs 可以指定優先的語言；
 有 map/regions.json（行政區界，GeoJSON，properties 有 zh＝名稱、focus＝是不是重點地區）時只畫界線範圍內的地名。
 
-準備（只有重畫底圖時才需要）：
+準備（只有重畫底圖時才需要；用 python3 sw.py fetch <旅程> basemap 時由 fetch.prepare_basemap_tools 自動裝）：
   工作資料夾裡 npm i maplibre-gl@5 @protomaps/basemaps@5
   pip install pmtiles shapely mapbox-vector-tile requests pillow numpy
-執行：
+直接執行：
   python3 -m seasoningway.tripmap.basemap_tiles trips/<旅程> <工作資料夾> [--rail <N02-24_RailroadSection.geojson>] [--date <Protomaps 建置日期 YYYYMMDD>]
 輸出 cache/base/tiles/{light,dark}/{z}/{ax}-{ay}.webp（每張是 4×4 個圖磚拼成的大圖）、cache/base/tiles.json（範圍、有哪些大圖、資料日期）
 和 cache/base/places.json（地名：圖磚裡不畫字，地圖頁照分級另外畫），render.py 會讀這兩個 json。
@@ -319,7 +319,9 @@ def serve(work, node_modules, pmtiles_url):
         if path.exists(): return path.read_bytes()
         data = fetch()
         if data is None: return None
-        path.parent.mkdir(parents=True, exist_ok=True); tmp = path.with_suffix(".tmp"); tmp.write_bytes(data); tmp.replace(path)
+        # 同一個檔可能有兩個請求同時抓（例如兩種配色都要的圖示）：暫存檔各用各的名字，不然一個改完名，另一個就找不到
+        path.parent.mkdir(parents=True, exist_ok=True); tmp = path.with_name(f"{path.name}.{threading.get_ident()}.tmp")
+        tmp.write_bytes(data); tmp.replace(path)
         return data
 
     def remote(url):
