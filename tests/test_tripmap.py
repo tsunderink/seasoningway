@@ -203,8 +203,17 @@ class MapTest(unittest.TestCase):
         self.assertEqual(base["places"], [])
         self.assertLess(base["wide"]["south"], base["fine"]["south"])
         self.assertNotIn("tile.openstreetmap.org", page)
-        self.assertIn("路網 <a href=\"https://www.openstreetmap.org/copyright\">© OpenStreetMap 貢獻者</a>", page)  # 路網的出處
         self.assertFalse((out / "base").exists())
+        self.assertFalse(base["roads"])
+        self.check_blank_credit(out, "這個地區還沒有底圖", "出處")
+        # 有路網時路網來自 OSM，出處要看得到
+        roads.write_bin({1: (35.0, 135.0), 2: (35.0, 135.01)}, [(1, 2, 5, False, False, 1.0, [])], self.trip / "cache/roads.txt")
+        self.write("cache/roads.json", {"asof": "2099-01-01", "snap": {}})
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(cli.main(["render", self.slug], root=self.root, today=self.today), 0)
+        self.check_blank_credit(out, "這個地區還沒有底圖・路網 © OpenStreetMap 貢獻者（ODbL）", "© OpenStreetMap")
+
+    def check_blank_credit(self, out: Path, credit: str, info: str) -> None:
         result = browse(out / "index.html")
         if "skip" in result:
             if os.environ.get("SEASONINGWAY_BROWSER_TEST") == "require":
@@ -214,6 +223,8 @@ class MapTest(unittest.TestCase):
         for size, r in result.items():
             with self.subTest(size):
                 self.assertEqual(r["errors"], [])
+                self.assertEqual(" ".join(r["credit"].split()), credit)
+                self.assertTrue(r["info"].startswith(info), r["info"])
 
     def test_check_reports_malformed_basemap_cache(self):
         self.write_map_inputs()

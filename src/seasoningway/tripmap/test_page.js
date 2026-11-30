@@ -136,7 +136,8 @@ async function transferPlan(browser, url) {
     if (await page.evaluate(() => typeof window.L === 'undefined')) throw new Error('Leaflet 載不到');
     await page.waitForFunction(() => !DATA.roads || NET !== null);
     const text = sel => page.evaluate(s => (document.querySelector(s) || {}).textContent || '', sel);
-    const r = { legend: await text('#legend'), title: await page.title(), views: {} };
+    const r = { legend: await text('#legend'), title: await page.title(), credit: await text('#base-credit'),
+      info: await text('.mapinfo button'), views: {} };
     r.roadNodes = await page.evaluate(() => NET?.lat.length ?? 0);
     for (const id of ['view-list', 'view-hotels', 'view-days']) {
       await page.click('#' + id);

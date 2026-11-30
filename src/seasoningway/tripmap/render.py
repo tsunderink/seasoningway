@@ -87,7 +87,7 @@ def load_page(t: MapTrip, data: dict) -> MapPage:
         best = max((centroid(p[0]) for p in f["geometry"]["coordinates"]), key=lambda c: c[2])
         labels.append({"zh": f["properties"]["zh"], "lon": round(best[0], 3), "lat": round(best[1], 3), "focus": f["properties"].get("focus", False)})
     if blank:
-        base = {"blank": True, **blank_bounds(data["spots"]), "places": []}
+        base = {"blank": True, "roads": has_road_data, **blank_bounds(data["spots"]), "places": []}
         return finish(t, data, geo, labels, base, roads_path, has_road_data, where)
     # 底圖：base/tiles.json（basemap_tiles.py 產生）＝外圍、細緻兩層圖磚每個縮放的範圍，和有哪些 4×4 拼成的大圖（全是海的沒存）
     tiles = json.loads((t.cache / "base" / "tiles.json").read_text(encoding="utf-8"))
