@@ -44,7 +44,7 @@ AGENTS.md 等轉接檔     由 init、upgrade 產生（adapters.md）
 | 沒有 project 資料夾，目前目錄是有 `origin` 的 Git repo | 照舊在目前目錄建立（repo 模式） |
 | 都沒有 | 不建立，印出安裝選項卡的步驟，只有「用自己的 GitHub repo」（推薦）與「不安裝」；`--here` 才在目前目錄建立只存在本機的資料 |
 
-`--project` 的 `data.git` 先建在暫存名稱再改名，兩個對話同時建立時晚的一方停下。`--repo <網址>` 把 repo clone 到 `~/<repo 名稱>/`（只接受空目錄，可以有 `.venv/`），預設分支是 `main` 或 repo 是空的時 `git.mode = "main"`，否則 `branch`；保存並推送第一個 commit。讀不到 repo 或建立失敗時清掉 clone 的內容，請 agent 回到安裝選項卡；網址含帳號或 token 時拒絕。repo 已有 `seasoningway.toml` 時不重建。在 project 裡時，`--repo <網址> --preview` 先檢查讀得到 repo，再印出 repo 版的 project 指示（`templates/project-instructions-repo.md`）；project 資料夾已有 `data.git` 時先說明舊資料留在那裡。
+`--project` 的 `data.git` 先建在暫存名稱再改名，兩個對話同時建立時晚的一方停下。`--repo <網址>` 把 repo clone 到 `~/<repo 名稱>/`（只接受空目錄，可以有 `.venv/`），預設分支是 `main` 或 repo 是空的時 `git.mode = "main"`，否則 `branch`；保存並推送第一個 commit。讀不到 repo 或建立失敗時清掉 clone 的內容，請 agent 回到安裝選項卡；網址含帳號或 token 時拒絕。repo 已有 `seasoningway.toml` 時不重建。在 project 裡時，`--repo <網址> --preview` 先檢查讀得到 repo，再印出 repo 版的 project 指示（`templates/project-instructions-repo.md`）；project 資料夾已有 `data.git` 時先說明舊資料留在那裡。`--preview` 先做建立時的全部檢查，確認加入後的建立才不會失敗；`--repo --preview` 只在 project 裡可用。在 project 裡 `init --repo` 建立後也印出 project 指示，供還沒加入時補上。
 
 目前目錄已有 `seasoningway.toml` 時不判斷環境，照舊重寫轉接檔。
 
@@ -52,7 +52,7 @@ project 模式：
 
 - project 資料夾是 Claude Code project 每個對話的容器都掛載的同一份目錄（rclone FUSE，後寫者勝、寫入有數秒延遲、沒有 symlink 與執行權限）。`seasoningway/data.git` 是 bare repo，當作 `origin`；`seasoningway/sw.py` 是啟動器的複本，`init` 與 `upgrade` 更新它。
 - 工作用的 clone 在容器的 `~/seasoningway-data/`，`git.mode = "main"`。工作區留在容器的磁碟：git 在 FUSE 上直接當工作區會受延遲與後寫者勝影響。
-- 資料夾的擁有者與容器使用者不同，Git 要求 `data.git` 列在全域 `safe.directory`（`-c` 無效）。`sw.py`、`save`、`status` 用到它之前，只把這一個路徑加進去。
+- 資料夾的擁有者與容器使用者不同，Git 要求 `data.git` 列在全域 `safe.directory`（`-c` 無效）。`sw.py`、`save`、`status` 用到它之前，只把這一個路徑加進去；`init --project` 建立 `data.git` 用的暫存路徑暫時加入，建好或失敗後移除。
 - 在 project 裡的 `init` 建 bare repo 時設 `core.logAllRefUpdates = true`（分支移動留紀錄，可救回）與 `gc.auto = 0`（避免兩個對話同時改寫 `packed-refs`），接著保存並推送第一個 commit，印出 project 指示（`templates/project-instructions.md`）。clone 的位置只接受空目錄（可以有 `.venv/`）；第一次推送前失敗時刪除 `data.git`、資料夾的 `sw.py` 與 clone 的內容，可以直接重新執行。
 - 兩個對話同時 push 時，資料夾後寫者勝，`main` 可能指向對方的 commit 而少了自己的；物件以雜湊命名，不會損壞。因此每個 clone 第一次 push 時取隨機名稱，記在本機設定 `seasoningway.session`，之後每次 push 以 `--atomic` 同時更新 `main` 與只有自己會寫的 `sessions/<名稱>`，兩者一起成功或一起失敗。`save` 與 `status` 抓取遠端後，把還沒進 `main` 的 `sessions/*` 逐一合併，衝突照 `save` 的規則停在衝突處。`status` 在本地合併完才判斷自動升級；合併出的 commit 沒有由升級的保存推出去時，工作區乾淨就執行 `save` 驗證並推送。`status` 以 `--force-with-lease` 刪除已進 `main`、最後 commit 超過 7 天的 `sessions/*`，抓取後又有新 push 的留著。被蓋掉的 commit 在下一次 `status` 或 `save` 前不在 `main` 上，但不會遺失。
 - `origin` 指向 project 資料夾、資料夾卻不存在（在 project 外開的對話）時，`status`、`save` 拒絕並說明。
@@ -84,7 +84,7 @@ project 模式：
 
 | 指令 | 行為 |
 |---|---|
-| `status` | 開場用。工作區乾淨時快轉同步（`git.mode` 為 `main`、`branch`；project 模式另併回 `sessions/*`），否則只提醒；啟用 git hooks；視情況自動升級（第 7 節）；沒有 Git 作者時提醒。接著列出進行中的旅程、下一步與 `check` 的結果 |
+| `status` | 開場用。工作區乾淨時快轉同步（`git.mode` 為 `main`、`branch`；project 模式另併回 `sessions/*`），否則只提醒；`save` 會拒絕的同步目標（例如 `branch` 模式沒有 upstream、upstream 是本機分支）也只提醒，不同步、不自動升級；啟用 git hooks；視情況自動升級（第 7 節）；沒有 Git 作者時提醒。接著列出進行中的旅程、下一步與 `check` 的結果 |
 | `check` | 只驗證：設定、轉接檔（[adapters.md](adapters.md#比對)）、schema、領域規則、引用、連結、過期、卡片文字、個資、衝突標記、發布狀態。問題（✗）使結束碼為 1，提醒（⚠️）不影響 |
 | `render [旅程]` | 驗證（同 `check`），通過才產生 `out/<旅程>/`；未指定旅程時另產生 `out/index.md`。未通過則逐項列出問題，保留既有產物 |
 | `save [-m 說明]` | 驗證、commit、同步，見下 |
@@ -95,7 +95,7 @@ project 模式：
 | `published <旅程> <版本>` | 發布後記錄來源與快取的雜湊，首次加 `--slug` |
 | `migrate` | 將資料升級到這版引擎的格式（第 7 節） |
 | `guide <主題>` | 印出規劃流程說明（`guides/`）；不需要資料 repo |
-| `init` | 依環境建立資料 repo（[資料存放](#資料存放)）。`--project` 建在 project 資料夾，`--here` 建在目前目錄。在引擎原始碼內（含子目錄）拒絕在目前目錄建立；目錄下有引擎的 clone 時提醒刪除 |
+| `init` | 依環境建立資料 repo（[資料存放](#資料存放)）。`--project` 建在 project 資料夾，`--repo <網址>` 建在使用者自己的 repo，`--here` 建在目前目錄；`--preview` 只檢查並印出 project 指示與加入步驟。在引擎原始碼內（含子目錄）拒絕在目前目錄建立；目錄下有引擎的 clone 時提醒刪除 |
 | `upgrade` | 換引擎版本後重寫轉接檔、更新 `engine`、執行 `migrate`；不保存 |
 | `hook git <事件>` | 供 git hooks 呼叫。`pre-commit`：拒絕 `out/` 的產物，對索引快照執行 `check`；`pre-push`：掃描待推送 commit 新增的行與訊息中的個資 |
 
@@ -171,4 +171,4 @@ project 模式：
 | 把 git 存進 artifact（bundle、isomorphic-git） | 每個 session 都要讓整份歷史以 base64 經過 agent 的 context，仍無法恢復 git hooks 關卡 |
 | 備份、匯出、GitHub 第二遠端 | 使用者決定不要 |
 | push 後重讀遠端確認 commit 還在 | 每個容器的資料夾有自己的快取，寫完重讀多半讀到自己剛寫的版本，檢查永遠通過；等多久才夠沒有保證。改用 `sessions/*` |
-| 把 project 外做的工作事後併入 | 沒有可靠的識別方式；`init` 在沒有資料夾也沒有 `origin` 時拒絕建立，在 project 外討論的內容整理成文字貼進 project 的對話 |
+| 把 project 外做的工作事後併入 | 沒有可靠的識別方式；`init` 在沒有資料夾也沒有 `origin` 時不建立、只印出安裝選項卡的步驟，在 project 外討論的內容整理成文字貼進 project 的對話 |
