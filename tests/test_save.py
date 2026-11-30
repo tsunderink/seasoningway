@@ -150,6 +150,51 @@ class SaveTest(unittest.TestCase):
         self.assertEqual(self.git(self.origin, "rev-parse", "review"), self.git(self.root, "rev-parse", "HEAD"))
         self.ok("save", "--check")
 
+    def refused(self, expected=None):
+        """save 找不到同步目標時在 git add 之前停下：沒有 commit、沒有暫存，待保存的檔案留在工作區。"""
+        head = self.git(self.root, "rev-parse", "HEAD")
+        branch = self.git(self.root, "branch", "--show-current")
+        self.write("profile/local.md", "# 待保存\n")
+        output = self.failure("save")
+        self.assertEqual(self.git(self.root, "rev-parse", "HEAD"), head)
+        self.assertEqual(self.git(self.root, "branch", "--show-current"), branch)
+        self.assertEqual(self.git(self.root, "diff", "--cached", "--name-only"), "")
+        self.assertEqual(self.git(self.root, "status", "--porcelain", "--untracked-files=all"), "?? profile/local.md")
+        check = self.failure("save", "--check")
+        self.assertIn("✗ 有未保存的改動或新檔案", check.splitlines())
+        if expected:
+            self.assertIn(f"錯誤：{expected}", output.splitlines())
+            self.assertIn(f"✗ {expected}", check.splitlines())
+        return output, check
+
+    def test_branch_without_upstream_is_refused(self):
+        initial = self.remote("branch")
+        self.git(self.root, "switch", "-c", "working")
+        self.refused("working 還沒有 upstream：請先設定這個分支的 upstream")
+        self.assertEqual(self.git(self.origin, "for-each-ref", "--format=%(refname) %(objectname)"),
+                         f"refs/heads/main {initial}")
+
+    def test_branch_on_detached_head_is_refused(self):
+        initial = self.remote("branch")
+        self.git(self.root, "switch", "--detach")
+        self.refused("git.mode = branch：目前是 detached HEAD，請先切到要保存的分支")
+        self.assertEqual(self.git(self.origin, "rev-parse", "main"), initial)
+
+    def test_main_off_main_is_refused(self):
+        initial = self.remote("main")
+        self.git(self.root, "switch", "-c", "side")
+        self.refused("git.mode = main：請先切到 main")
+        self.assertEqual(self.git(self.origin, "for-each-ref", "--format=%(refname) %(objectname)"),
+                         f"refs/heads/main {initial}")
+
+    def test_main_without_origin_is_refused(self):
+        self.edit_config('# mode = "main"', 'mode = "main"')
+        self.git(self.root, "commit", "-am", "設定保存方式")
+        output, check = self.refused()  # 訊息是 git 的原文，不固定字句，只確認 save 與 save --check 報同一行
+        reason = output.splitlines()[0]
+        self.assertTrue(reason.startswith("錯誤："), output)
+        self.assertIn("✗ " + reason.removeprefix("錯誤："), check.splitlines())
+
     def test_main_keeps_unpushed_merge(self):
         self.remote("main")
         self.clone_peer()
