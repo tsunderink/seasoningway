@@ -12,7 +12,7 @@
    ```
    python3 -c "import urllib.request as u; u.urlretrieve('https://github.com/tsunderink/seasoningway/releases/latest/download/sw.py', 'sw.py')"
    ```
-2. 沒有 `seasoningway.toml` 時執行 `python3 sw.py init`，照它的訊息做。在 Claude Code project 裡，它直接把旅程資料建在 project 資料夾，告知使用者即可。
+2. 沒有 `seasoningway.toml` 時執行 `python3 sw.py init`，照它的訊息做。它先請使用者選擇安裝位置（Claude Code project 裡預設是 project 資料夾，也可以用自己的 GitHub repo），選之前不建立任何東西。
 3. 執行 `python3 sw.py status`（在 project 裡建立後改用 `init` 印出的 project 指示），再照資料 repo 根目錄的 `AGENTS.md` 執行。
 
 ## 指令
