@@ -113,7 +113,7 @@ def validate_trip(trip: Trip) -> list[str]:
 
 def section_lines(path: Path, heading: str) -> list[str]:
     lines, inside = [], False
-    for line in path.read_text(encoding="utf-8").splitlines():
+    for line in re.sub(r"<!--.*?-->", "", path.read_text(encoding="utf-8"), flags=re.S).splitlines():  # 註解跨行時整段不算
         if line.startswith("## "):
             inside = line[3:].strip() == heading
         elif inside and line.strip() and not line.strip().startswith("<!--"):

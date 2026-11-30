@@ -18,6 +18,7 @@ from pathlib import Path
 
 from seasoningway import __version__, budget, checks, cli, common, config, gitops, migration, pii, project, records, status, trips, views
 from seasoningway.guides import guide
+from seasoningway.render import view_links
 
 from fixture_project import seed_project
 
@@ -420,6 +421,7 @@ class RepoTest(unittest.TestCase):
         self.assertEqual(checks.card_rules(ok, ("長輩",)), set())
         linked = {"detail": "先逛池子。再喝茶。比較見[筆記](research/" + "a" * 150 + ".md)。"}  # 只算看得到的連結文字
         self.assertEqual(checks.card_rules(linked, ()), set())
+        self.assertEqual(checks.card_rules({"summary": "字" * 58 + "[官網](https://example.com/a_(b))"}, ()), set())  # 網址裡成對的括號不算進字數
         for place in ({"summary": "Claude Monet 晚年住的故居。"}, {"summary": "Yahoo!巨蛋旁的商場。"}, {"detail": "本殿（建於江戶時代。（現存）木造）的寺院。"},
                       {"sources": [{"url": "https://example.com", "title": "2099-01-15 臨時休館公告"}]},
                       {"summary": "假日常已訂滿的人氣餐廳。"}, {"detail": "旺季要提早訂好位。週末常已預約滿。"}):
@@ -439,7 +441,7 @@ class RepoTest(unittest.TestCase):
             "roles": [{"detail": "長輩在茶屋等"}],
             "titles": [{"sources": [{"url": "https://example.com", "title": "官網（查詢於 2098-11-10）"}]},
                        {"visit": {"sources": [{"url": "https://example.com", "title": "官網 查詢於 2098-11-10"}]}}],
-            "booked": [{"detail": "已訂兩晚和室。"}, {"facts": [{"label": "預約", "value": "已預約 18:30"}]}],
+            "booked": [{"detail": "已訂兩晚和室。"}, {"facts": [{"label": "預約", "value": "已預約 18:30"}]}, {"summary": "晚餐訂好了。"}],
         }
         self.assertEqual(set(cases), set(checks.CARD_RULES))
         for rule, places in cases.items():
@@ -797,6 +799,43 @@ class RepoTest(unittest.TestCase):
         self.assertNotIn("my note.md：沒有任何檔案連到它", "\n".join(warnings))
         self.assertIn("long.md：9,5", "\n".join(warnings))
         self.assertIn("超過 9,000 字的預算", "\n".join(warnings))  # research 子資料夾的筆記也用研究筆記的上限
+
+    def test_link_forms_code_spans_and_bad_targets(self):
+        self.set_config('# mode = "main"', 'mode = "main"')
+        cite = "（[官網](https://example.com/a)，查詢於 2026-11-17）"
+        for rel in ("titled.md", "my note.md", "paren_(a).md", "after.md", "a_b.md"):
+            (self.trip.path / "research" / rel).write_text(f"- 事實{cite}\n", encoding="utf-8")
+        readme = self.trip.path / "README.md"
+        readme.write_text(readme.read_text(encoding="utf-8").replace("## 已決定\n", (
+            "## 已決定\n\n- 2026-11-17：見 [A](research/titled.md \"標題\")、[B](<research/my note.md>)、[C](research/paren_(a).md)\n"
+            "- 2026-11-17：[官網](https://example.com)research/after.md、research/a\\_b.md\n"
+            "- 2026-11-17：`沒關的反引號\n\n- 2026-11-17：[壞](research/gone.md)、[標題壞](research/gone2.md 'x')、[零](research/%00.md)"
+            "、[長](research/" + "a" * 300 + ".md)、``[程式](research/code.md)``\n"
+            "- 2026-11-17：提到 research/missing.md、`research/missing2.md`\n")), encoding="utf-8")
+        problems, warnings = checks.run_check(self.root, TODAY)
+        joined = "\n".join(warnings)
+        for name in ("titled.md", "my note.md", "paren_(a).md", "after.md", "a_b.md"):  # 帶標題、角括號、成對括號的連結；緊接連結、跳脫底線的提及
+            self.assertNotIn(f"{name}：沒有任何檔案連到它", joined)
+        lines = readme.read_text(encoding="utf-8").splitlines()
+        line = next(n for n, l in enumerate(lines, 1) if "research/gone.md" in l)
+        self.assertEqual(len(problems), 4, problems)  # 反引號沒關不會吞掉下一段的連結；行內程式碼裡的不算
+        self.assertIn(f"README.md:{line}：連結 research/gone.md 指向不存在的檔案", problems[0])  # 行號照原檔
+        self.assertIn("research/gone2.md 指向不存在的檔案", problems[1])
+        self.assertIn("research/%00.md 指向不存在的檔案", problems[2])  # 以前 resolve() 會中斷檢查
+        self.assertIn("不是可用的路徑", problems[3])
+        self.assertIn("README.md：提到的 research/missing.md 不存在", joined)
+        self.assertIn("README.md：提到的 research/missing2.md 不存在", joined)
+        self.assertNotIn("research/code.md", joined)
+        self.assertNotIn("gone.md 不存在", joined)  # 加了連結的由連結檢查報
+        self.assertEqual(view_links('[A](a.md "t")、[B](<my note.md>)、[C](https://x/a_(b))', "s"),
+                         '[A](../../trips/s/a.md "t")、[B](<../../trips/s/my note.md>)、[C](https://x/a_(b))')
+
+    def test_multiline_comments_are_not_section_content(self):
+        readme = self.trip.path / "README.md"
+        readme.write_text(readme.read_text(encoding="utf-8").replace(
+            "## 下一步\n", "## 下一步\n\n<!-- 範例：\n- 某人去訂票\n- 查資料\n-->\n- Claude 查營業時間 <!-- 備註 -->\n"), encoding="utf-8")
+        self.assertEqual(trips.section_lines(readme, "下一步"), ["- Claude 查營業時間"])
+        self.assertNotIn("「下一步」要先寫誰做", "\n".join(checks.run_check(self.root, TODAY)[1]))
 
     def test_leftover_conflict_markers_are_problems(self):
         readme = self.trip.path / "README.md"

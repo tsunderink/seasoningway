@@ -46,17 +46,21 @@ def check_research(root: Path) -> list[str]:
 # repo 只有規劃助理在讀。能用程式判斷的整理規則寫在這裡，不只寫在 AGENTS.md（AGENTS.md 只寫原則，指到這裡）。
 # ✗ 擋下：壞的相對連結、合併衝突留下的標記。
 # ⚠️ 提醒（開場的 status 會列出，碰到那個檔案的回合順手修）：同一段重複引用同一來源、沒人連到或提到的研究筆記、
+#   Markdown 裡提到不存在的研究筆記、
 #   「已決定」裡的「見下」、README 各段項數、字數預算、「待決定」連到的筆記有過期引用、
 #   旅程資料夾裡同層沒有 README、或 README 沒提到的程式（.py、.mjs）、「已決定」開頭沒寫日期、「下一步」開頭沒寫誰做、
 #   不是助理（ASSISTANTS）做的「下一步」要訂東西卻沒連到 bookings.json、待訂的項目過了 book_on、artifact 的檔案改了還沒重新發布（published.json）、出發前 60 天內還沒有入境規定的筆記。
 
-LINK_RE = re.compile(r"\]\(([^)\s]+)\)")
+# Markdown 連結的 ](目標)：目標可用角括號包住（可含空白），或不含空白、括號最多一層且成對；後面可接 "標題"
+LINK_RE = re.compile(r"""\]\([ \t]*(?:<(?P<angle>[^<>\n]+)>|(?P<bare>(?:[^()\s]|\([^()\s]*\))+))"""
+                     r"""(?:[ \t]+(?:"[^"\n]*"|'[^'\n]*'|\([^()\n]*\)))?[ \t]*\)""")
 PATH_TOKEN_RE = re.compile(r"[A-Za-z0-9_./%-]+")  # 一串路徑字元；提及從裡面挑（research_refs）
 # 網址：到空白、非 ASCII 字元或右括號（Markdown 連結的結尾）為止。前面的條件讓一長串英數字只從開頭試一次
 URL_RE = re.compile(r"(?<![A-Za-z0-9+.-])[a-z][a-z0-9+.-]*://[!-(*-~]+", re.I)
 CONFLICT_RE = re.compile(rb"^(?:<{7}|>{7})(?: |$)", re.M)
 BINARY_SUFFIXES = (".jpg", ".jpeg", ".png", ".webp", ".gif", ".pdf")
-CODE_RE = re.compile(r"`[^`]*`")
+CODE_RE = re.compile(r"(?<!`)(`+)(?!`)(?:(?!\n[ \t]*\n).)*?(?<!`)\1(?!`)", re.S)  # 行內程式碼：前後的 ` 一樣多，不跨空行（段落）
+ESCAPE_RE = re.compile(r"\\([!-/:-@\[-`{-~])")  # Markdown 的跳脫，例如 \_
 COMMENT_RE = re.compile(r"<!--.*?-->", re.S)
 REPEAT_CITES = 3
 CHAR_BUDGET = (  # （路徑樣式, 字數上限）：超過就提醒精簡，第一個符合的算數（PurePath.full_match，** 可以是零層）
@@ -70,9 +74,14 @@ SECTION_LIMITS = (("已決定", 30), ("待決定", 15), ("下一步", 15))
 DECIDED_RE = re.compile(r"\d{4}-\d{2}-\d{2}")  # 「已決定」每項的開頭
 
 
+def link_targets(text: str) -> list[str]:
+    return [m["angle"] or m["bare"] for m in LINK_RE.finditer(text)]
+
+
 def prose(text: str) -> str:
-    """去掉 HTML 註解和行內程式碼，裡面的範例連結不算。"""
-    return CODE_RE.sub("", COMMENT_RE.sub("", text))
+    """去掉 HTML 註解和行內程式碼，裡面的範例連結不算。跨行的只留下換行，後面的行號不變。"""
+    keep_lines = lambda m: "\n" * m[0].count("\n")
+    return CODE_RE.sub(keep_lines, COMMENT_RE.sub(keep_lines, text))
 
 
 def research_refs(text: str, slug: str) -> list[str]:
@@ -95,11 +104,11 @@ def json_strings(value) -> list[str]:
 
 
 def mention_text(path: Path, text: str) -> str:
-    """找提及用的文字。Markdown 去掉連結的目標：連結相對於所在的檔案，linked_notes 另外算。
+    """找提及用的文字。Markdown 去掉連結的目標（換成空白，緊接的提及才分得開）並解開跳脫：連結相對於所在的檔案，linked_notes 另外算。
     JSON 取解析後的字串值：原始文字裡 \\n 這類跳脫會黏在路徑前面，鍵也不算
     （發布紀錄的 inputs 以旅程的每個檔案為鍵）；解析不了就用原始文字。"""
     if path.suffix != ".json":
-        return LINK_RE.sub("", text)
+        return ESCAPE_RE.sub(r"\1", LINK_RE.sub(" ", text))
     try:
         return "\n".join(json_strings(json.loads(text)))
     except (ValueError, RecursionError):
@@ -124,12 +133,19 @@ def link_problems(root: Path, path: Path, text: str | None = None) -> list[str]:
         return []
     if text is None:
         text = path.read_text(encoding="utf-8")
-    return [
-        f"{rel}:{n}：連結 {target} 指向不存在的檔案"
-        for n, line in enumerate(prose(text).splitlines(), 1)
-        for target in LINK_RE.findall(line)
-        if not re.match(r"[a-z][a-z0-9+.-]*:|#|//", target, re.I) and not (path.parent / link_path(target)).exists()
-    ]
+    problems = []
+    for n, line in enumerate(prose(text).splitlines(), 1):
+        for target in link_targets(line):
+            if re.match(r"[a-z][a-z0-9+.-]*:|#|//", target, re.I):
+                continue
+            try:
+                found = (path.parent / link_path(target)).exists()
+            except (OSError, ValueError):  # 含 %00、檔名太長
+                problems.append(f"{rel}:{n}：連結 {target} 不是可用的路徑")
+                continue
+            if not found:
+                problems.append(f"{rel}:{n}：連結 {target} 指向不存在的檔案")
+    return problems
 
 
 def link_path(target: str) -> str:
@@ -162,12 +178,39 @@ def linked_notes(root: Path, texts: dict[Path, str]) -> set[Path]:
     for path, text in texts.items():
         targets = set()
         if path.suffix == ".md":
-            targets |= {(path.parent / link_path(t)).resolve() for t in LINK_RE.findall(prose(text)) if not re.match(r"[a-z]+:|#", t)}
+            targets |= {t for t in (safe_resolve(path.parent / link_path(t)) for t in link_targets(prose(text))
+                                    if not re.match(r"[a-z]+:|#", t)) if t}
         parts = path.relative_to(root).parts
         if parts[:1] == (TRIPS,) and len(parts) > 2:
-            targets |= {(root.joinpath(*parts[:2]) / r).resolve() for r in research_refs(mention_text(path, text), parts[1])}
+            targets |= {t for t in (safe_resolve(root.joinpath(*parts[:2]) / r) for r in research_refs(mention_text(path, text), parts[1])) if t}
         linked |= targets - {path.resolve()}
     return linked
+
+
+def safe_resolve(path: Path) -> Path | None:
+    """壞的路徑（含 %00、檔名太長）回傳 None：連結檢查另外報。"""
+    try:
+        return path.resolve()
+    except (OSError, ValueError):
+        return None
+
+
+def missing_mentions(root: Path, texts: dict[Path, str]) -> list[str]:
+    """旅程裡的 Markdown 沒加連結提到的研究筆記不存在。JSON 指向筆記的欄位由 x-ref 檢查（records.ref_problems）。"""
+    warnings = []
+    for path, text in texts.items():
+        parts = path.relative_to(root).parts
+        if path.suffix != ".md" or parts[:1] != (TRIPS,) or len(parts) <= 2:
+            continue
+        trip = root.joinpath(*parts[:2])
+        for ref in dict.fromkeys(research_refs(mention_text(path, text), parts[1])):
+            try:
+                found = (trip / ref).is_file()
+            except (OSError, ValueError):
+                found = False
+            if not found:
+                warnings.append(f"{path.relative_to(root).as_posix()}：提到的 {ref} 不存在；改成現有的筆記，或刪掉這段提及")
+    return warnings
 
 
 def note_warnings(rel: str, text: str, linked: set[Path], path: Path) -> list[str]:
@@ -234,6 +277,7 @@ def hygiene_warnings(root: Path, files: list[Path], today: date, cfg: Config) ->
     linked = linked_notes(root, texts)
     warnings = [w for path, text in texts.items() if path.suffix == ".md"
                 for w in note_warnings(path.relative_to(root).as_posix(), text, linked, path)]
+    warnings += missing_mentions(root, texts)
     warnings += script_warnings(root)
     for trip in load_trips(root):
         warnings += readme_warnings(trip, cfg)
@@ -273,9 +317,9 @@ def stale_for_decisions(root: Path, trip: Trip, today: date) -> list[str]:
     """「待決定」連到的研究筆記有超過 STALE_DAYS 天的引用：做決定前要重查。其他筆記不提醒，免得雜訊蓋過重點。"""
     targets = []
     for line in section_lines(trip.path / "README.md", "待決定"):
-        for target in LINK_RE.findall(prose(line)):
+        for target in link_targets(prose(line)):
             path = trip.path / link_path(target)
-            if "/research/" in path.as_posix() and path.suffix == ".md" and path.is_file() and path not in targets:
+            if "/research/" in path.as_posix() and path.suffix == ".md" and safe_resolve(path) and path.is_file() and path not in targets:
                 targets.append(path)
     warnings = []
     for path in targets:
@@ -341,8 +385,8 @@ CARD_FACT = {"label": 5, "value": 40, "name": 12, "item_value": 16, "note": 40} 
 CARD_ASIDE = re.compile(r"[（(][^（）()]*[）)]|「[^「」]*」")  # 括號、引號裡的句號和分號不算
 # 助理名稱只在它當主詞做規劃的事時才算（「Claude 估計」），人名裡的同一個字（Claude Monet）不算
 CARD_PROCESS = re.compile(r"使用者|(?:" + "|".join(ASSISTANTS) + r")\s*(?:估|評估|推算|抓|查|找|認為|判斷|建議|排)|查詢於|搜尋摘要|二手轉述|沒有找到|[\w-]+\.(?:json|md)\b")
-CARD_LINK = re.compile(r"\[([^\]]*)\]\([^)\s]+\)")  # 卡片上只看得到連結文字：字數和用語都照連結文字算
-CARD_BOOKED = re.compile(r"已訂(?!滿)|已預訂(?!滿)|已預約(?!滿)|已經?訂好|已付")  # 「常已訂滿」說的是地點、「要提早訂好」是建議，不是這趟
+CARD_LINK = re.compile(r"\[([^\]]*)\]\((?:[^()\s]|\([^()\s]*\))+\)")  # 卡片上只看得到連結文字：字數和用語都照連結文字算
+CARD_BOOKED = re.compile(r"已訂(?!滿)|已預訂(?!滿)|已預約(?!滿)|已經?訂好|(?:訂|預訂|預約)好了|訂到了|已付")  # 「常已訂滿」說的是地點、「要提早訂好」是建議，不是這趟
 CARD_RULES = {  # 規則 → 提醒的說法；一趟旅程一條規則彙整成一行
     "prose": "的判斷、介紹或停留依據要改寫（各欄只寫規定的句數、不用分號串句、不超過上限）",
     "notes": "的「要注意」超過 {0} 條或有一條超過 {1} 字".format(*CARD_NOTES),
