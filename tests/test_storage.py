@@ -62,8 +62,13 @@ class ProjectFolderBase(DataRepoTest):
 class ProjectFolderTest(ProjectFolderBase):
     def test_init_shows_the_installer_and_creates_nothing_until_chosen(self):
         output = self.ok(self.cli("init"))  # 沒有 project：只有 GitHub repo 與不安裝
-        self.assertIn("用自己的 GitHub repo」（推薦）", output)
-        self.assertIn("不含（推薦）", output)
+        self.assertIn("問題：「要不要安裝 Seasoningway？」", output)  # 先問要不要安裝，再問位置
+        self.assertIn("「安裝」，說明「接著選擇安裝位置。」：發第二張卡", output)
+        self.assertIn("問題：「要把 Seasoningway 安裝至哪裡？」", output)
+        self.assertIn("「自己的 GitHub repo」，說明", output)
+        self.assertIn("第一個選項是推薦的", output)
+        self.assertIn("「取消安裝」", output)
+        self.assertIn("產品名寫 Seasoningway", output)  # 給使用者看的字眼
         self.assertIn("init --repo <網址>。", output)
         self.assertIn("「不安裝」", output)
         self.assertIn("不要提議改用其他方式規劃", output)  # 不安裝＝不規劃
@@ -81,14 +86,13 @@ class ProjectFolderTest(ProjectFolderBase):
 
         self.folder.mkdir()
         output = self.ok(self.cli("init"))  # project 裡：預設安裝在 project 資料夾
-        self.assertIn("「安裝在 project 資料夾」（推薦）", output)
+        self.assertIn("「Project」，說明「旅程相關資料將會存在 Project 的內建資料夾呢。」", output)
         self.assertIn("init --project --preview", output)
         self.assertIn("init --repo <網址> --preview", output)
-        self.assertIn("顯示同一張卡、不另發新卡", output)
+        self.assertIn("顯示同一張卡、附帶訊息照抄，不另發新卡", output)
         self.assertIn("把使用者的選擇轉回這個 thread", output)
-        self.assertIn("不含（推薦）", output)
         self.assertNotIn("不加", output)
-        self.assertIn("回到第一步", output)
+        self.assertIn("重新發第二張卡", output)
         self.assertFalse((self.folder / "seasoningway").exists())
         self.assertFalse((self.root / "seasoningway.toml").exists())
 
@@ -100,15 +104,22 @@ class ProjectFolderTest(ProjectFolderBase):
     def test_init_preview_prints_the_paste_steps_and_creates_nothing(self):
         self.folder.mkdir()
         output = self.ok(self.cli("init", "--project", "--preview"))
-        self.assertIn("「加入並安裝」與「取消安裝」", output)
-        self.assertIn("和下面的原文放在同一則訊息", output)  # 主對話不另外用自己的話發問
-        self.assertIn("不必再讀一次", output)  # 寫入工具回傳的新設定就算確認
-        self.assertIn("「幫我把下面這段加進 project 指示：」", output)  # 寫入被擋時的備案
+        self.assertIn("問題：「在 Project 裡安裝 Seasoningway，需要在 Project instructions 裡新增一段指令", output)  # 第三張卡
+        self.assertIn("附帶訊息：「要把 Seasoningway 裝在 Project，得在 Project instructions 裡加一段指示", output)
+        self.assertIn("「同意」，說明「把該段指令加進 Project instructions，完成安裝。」", output)
+        self.assertIn("「不同意，重新選擇安裝位置」", output)
+        self.assertIn("先把下面的原文傳給主對話", output)  # 卡片比原文先到時主對話沒有原文
+        self.assertIn("也不提議不安裝時改用其他方式規劃", output)
+        self.assertIn("等修改工具回傳結果後才回覆", output)  # 主對話沒拿到結果就回報完成
+        self.assertIn("只說「完成」而沒有貼出那一行時", output)
+        self.assertIn("不要叫他去 Project settings", output)  # 手機版沒有這個欄位
+        self.assertIn("補上後沿用已建立的資料", output)
+        self.assertIn("「幫我把下面這段加進 Project instructions：」", output)  # 寫入被擋時的備案
         self.assertIn(f"python3 {self.folder.as_posix()}/seasoningway/sw.py status`", output)  # 確認用的文字
         self.assertIn("主對話請你先繼續也一樣等", output)
-        self.assertIn("不要提議改用其他方式規劃", output)
+        self.assertIn("重新發第二張卡", output)
         self.assertIn("舊資料留在哪裡", output)
-        self.assertIn("由 seasoningway 管理", output)  # project 指示原文
+        self.assertIn("由 Seasoningway 管理", output)  # project 指示原文
         self.assertNotIn("我的偏好", output)  # 主對話代加含轉達規則的指示會被擋
         self.assertFalse((self.folder / "seasoningway").exists())
         self.assertFalse(self.clone.exists())
@@ -121,7 +132,7 @@ class ProjectFolderTest(ProjectFolderBase):
         self.assertFalse((self.home / "my-trips").exists())
         result = self.cli("init", "--repo", str(self.root.parent / "missing.git"), "--preview")
         self.assertEqual(result.returncode, 1)
-        self.assertIn("回到第一步", result.stderr)
+        self.assertIn("重新發第二張卡", result.stderr)
         self.assertEqual(self.cli("init", "--preview").returncode, 1)
         result = self.cli("init", "--repo=--upload-pack=touch x", "--preview")
         self.assertEqual(result.returncode, 1)
@@ -153,7 +164,7 @@ class ProjectFolderTest(ProjectFolderBase):
     def test_init_repo_that_cannot_be_read_goes_back_to_the_installer(self):
         dest, result = self.repo_init(self.root.parent / "missing.git")
         self.assertEqual(result.returncode, 1)
-        self.assertIn("回到第一步", result.stderr)
+        self.assertIn("重新發第二張卡", result.stderr)
         self.assertEqual(sorted(p.name for p in dest.iterdir()), [".venv"])
         result = self.cli("init", "--repo", "https://user:secret@example.com/trips.git")
         self.assertEqual(result.returncode, 1)
@@ -239,7 +250,7 @@ class ProjectFolderTest(ProjectFolderBase):
         umask = os.umask(0o022)  # 固定 umask：環境是 077 時也驗得出 data.git 誤建成 0700
         self.addCleanup(os.umask, umask)
         output = self.create_project()
-        self.assertIn("第 2、3 步", output)
+        self.assertIn("第 5 步", output)
         self.assertIn("安裝完成", output)
         self.assertIn("可略過，不影響安裝", output)
         self.assertIn(f"python3 {self.folder.as_posix()}/seasoningway/sw.py status", output)
@@ -272,7 +283,7 @@ class ProjectFolderTest(ProjectFolderBase):
         output = self.ok(self.cli("init", "--project", "--preview"))  # 換回 project 資料夾：沿用舊資料
         self.assertIn("剛裝好就直接用", output)
         self.assertIn("沿用那份資料", output)
-        self.assertIn(f"確認有了才執行 python3 {self.folder.as_posix()}/seasoningway/sw.py status，安裝完成", output)
+        self.assertIn(f"確認了才執行 python3 {self.folder.as_posix()}/seasoningway/sw.py status，安裝完成", output)
 
     def test_concurrent_saves_keep_both_commits(self):
         self.create_project()

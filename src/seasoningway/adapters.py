@@ -386,7 +386,7 @@ def create_shared_repo(bare: Path, token: str) -> None:
         distrust(staging)
 
 
-BACK = "回到第一步，重新發安裝選項卡"
+BACK = "重新發第二張卡（「要把 Seasoningway 安裝至哪裡？」）"
 
 
 SCP_RE = re.compile(r"(?:(?P<user>[^@/:]+)@)?[^@/:]+:(?!//)")  # git@github.com:<帳號>/<repo>.git
@@ -535,7 +535,7 @@ def head_branch(head: str, heads: str) -> str | None:
 def repo_done(url: str, where: str) -> int:
     if storage.shared_folder().is_dir():
         print("安裝完成，告知使用者。下面的 project 指示應已加進 Project settings；還沒加的話，"
-              f"照 {RUN} init --repo <網址> --preview 印出的第 2、3 步加入並確認，確認之前不開始規劃。\n")
+              f"照 {RUN} init --repo <網址> --preview 印出的第 5 步請使用者補上並確認，確認之前不開始規劃。\n")
         print(storage.repo_instructions(url, where))
         print(OFFER + storage.RELAY_PREFERENCE + "\n")
     else:
@@ -560,7 +560,7 @@ def check_project() -> None:
 
 
 OFFER = ("安裝完成後問一次（可略過，不影響安裝）：使用者想要主對話完整轉達 thread 的內容時，"
-         "給他下面這則可以直接複製、自己傳到主對話的訊息：\n")
+         "給他下面這則可以直接複製、自己傳到主對話的訊息。" + storage.STYLE + "\n")
 
 
 def init_project(today) -> int:
@@ -584,9 +584,9 @@ def init_project(today) -> int:
         undo_project(bare, clone, token, launcher_existed)
         raise
     print(f"已在 project 資料夾建立旅程資料（引擎 {__version__}），工作用的 clone 在 ~/{storage.CLONE}/。\n"
-          "安裝完成，告知使用者：旅程資料已建立在這個 project 的資料夾，這個 project 之後的每個對話都能接續。"
+          "安裝完成，告知使用者：旅程資料已建立在這個 Project 的資料夾，這個 Project 之後的每個對話都能接續。"
           "下面的 project 指示應已加進 Project settings；還沒加的話，"
-          f"照 {RUN} init --project --preview 印出的第 2、3 步加入並確認，確認之前不開始規劃。\n")
+          f"照 {RUN} init --project --preview 印出的第 5 步請使用者補上並確認，確認之前不開始規劃。\n")
     print(storage.project_instructions())
     print("\n" + OFFER + storage.RELAY_PREFERENCE)
     print(f"\n接著在 ~/{storage.CLONE}/ 執行 {RUN} guide plan-trip 設定偏好。")

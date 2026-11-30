@@ -40,9 +40,9 @@ AGENTS.md 等轉接檔     由 init、upgrade 產生（adapters.md）
 | `init` 時的環境 | 結果 |
 |---|---|
 | 有 project 資料夾 `/mnt/project-files/`，裡面已有 `seasoningway/data.git` | 不建立，指向資料夾裡的 `sw.py status`；project 指示改用自己的 repo 時（換過位置），那份是舊資料、不用。換回 project 資料夾時，`--project --preview` 沿用這份資料：印出 project 指示與加入步驟，確認後執行資料夾的 `sw.py status`，不重建 |
-| 有 project 資料夾，沒有 `data.git` | 不建立，印出安裝選項卡的步驟（使用者決定：像安裝程式）：「安裝在 project 資料夾」（推薦，`--project`）、「用自己的 GitHub repo」（`--repo`）、「不安裝」。選了位置後先執行 `--preview`：只檢查並印出 project 指示與加入步驟（原文和「加入並安裝」「取消安裝」選項卡同一則訊息、主對話以寫入結果確認、被擋時的複製訊息），確認加入後才執行建立資料的指令。目前目錄是有 `origin` 的 Git repo 或指定 `--root` 時停下，由 agent 選 `--project`（預設）或 `--here` |
+| 有 project 資料夾，沒有 `data.git` | 不建立，印出選項卡的步驟（使用者決定：像安裝程式）。每張卡的附帶訊息、問題、選項與說明由引擎給定，agent 照抄；第一張問要不要安裝（「安裝」「不安裝」），第二張問安裝位置（「Project」推薦，`--project`；「自己的 GitHub repo」，`--repo`；「取消安裝」）。選了位置後執行 `--preview`：只檢查並印出 project 指示與步驟——原文先交給主對話，再發第三張卡問是否同意新增 project 指示（「同意」「不同意，重新選擇安裝位置」）。實測主對話沒有使用者對 project 指示本身的同意時不寫入或被擋，所以第三張卡直接問這件事。主對話等寫入工具回傳後貼回含確認行的那一行才算確認（實測曾在寫入前就回報完成），被擋時在主對話給複製訊息（手機版沒有 Project settings 的欄位）；確認後才執行建立資料的指令。給使用者看的字眼（使用者決定）：Project 大寫、產品名 Seasoningway、中文用全形標點。目前目錄是有 `origin` 的 Git repo 或指定 `--root` 時停下，由 agent 選 `--project`（預設）或 `--here` |
 | 沒有 project 資料夾，目前目錄是有 `origin` 的 Git repo | 照舊在目前目錄建立（repo 模式） |
-| 都沒有 | 不建立，印出安裝選項卡的步驟，只有「用自己的 GitHub repo」（推薦）與「不安裝」；`--here` 才在目前目錄建立只存在本機的資料 |
+| 都沒有 | 不建立，印出前兩張選項卡的步驟，安裝位置只有「自己的 GitHub repo」（推薦）與「取消安裝」；`--here` 才在目前目錄建立只存在本機的資料 |
 
 `--project` 的 `data.git` 先建在暫存名稱再改名，兩個對話同時建立時晚的一方停下。`--repo <網址>` 只接受 https、http、ssh、file 網址、scp 寫法與本機路徑（相對路徑照目前目錄解讀），帳號欄只接受 ssh 的 `git`；把 repo clone 到 `~/<repo 名稱>/`（和 project 的 clone 同名時加 `-repo`；只接受空目錄，可以有 `.venv/`；已是同一個網址的資料 repo 時沿用），預設分支（遠端沒回傳時以 HEAD 的 commit 對照分支推出）是 `main` 或 repo 是空的時 `git.mode = "main"`，否則 `branch`；保存並推送第一個 commit。讀不到 repo 或建立失敗時清掉 clone 的內容，請 agent 回到安裝選項卡；網址含帳號或 token 時拒絕。repo 已有 `seasoningway.toml` 時不重建。在 project 裡時，`--repo <網址> --preview` 先檢查讀得到 repo，再印出 repo 版的 project 指示（`templates/project-instructions-repo.md`）；project 資料夾已有 `data.git` 時先說明舊資料留在那裡。`--preview` 先做建立前的檢查（`--project` 與建立時相同；`--repo` 檢查網址、clone 位置、Git 作者並確認讀得到 repo，預設分支到建立時才檢查），減少確認加入後建立失敗；`--repo --preview` 只在 project 裡可用。在 project 裡 `init --repo` 建立後也印出 project 指示，供還沒加入時補上。
 
