@@ -103,7 +103,7 @@ project 模式：
 2. 檢查 Git 作者；未設定即停止，請使用者決定名字和 email，agent 不代填。此時尚未暫存檔案，也尚未接續進行中的 rebase、merge，不會停在半途。
 3. 加入已追蹤檔案的改動，以及資料路徑（`common.DATA_DIRS`、`DATA_FILES`）內的新檔；`init`、`upgrade` 新增且內容與範本相同的轉接檔和 Git 設定檔也接受（[adapters.md](adapters.md#比對)）。其他新檔列出後停止，由 agent 移走或加入 `.gitignore`。
 4. commit 訊息由程式產生（旅程、檔案種類），`-m` 附加一句說明。
-5. 依 `git.mode` 同步。`main`：`pull --rebase` 後 push，本地有未 push 的 merge 時改用 `--no-rebase`；project 模式在 pull 後合併還沒進 `main` 的 `sessions/*`，push 時一併更新自己的 `sessions/<名稱>`；`branch`：push 到目前分支的 upstream；`local`：只 commit。
+5. 依 `git.mode` 同步。`main`：`pull --rebase` 後 push，本地有未 push 的 merge 時改用 `--no-rebase`；project 模式在 pull 後合併還沒進 `main` 的 `sessions/*`，以 `--atomic` 同時推送 `main` 與自己的 `sessions/<名稱>`；`branch`：push 到目前分支的 upstream（沒有 upstream、upstream 是本機分支時拒絕）；`local`：只 commit。
 6. 衝突時停在衝突處，列出衝突檔案，結束碼非 0。agent 整合後再執行 `save` 即接續完成；程式不自動擇一。
 7. 網路錯誤退避重試 4 次。不 force push。
 

@@ -12,7 +12,7 @@
 | `map/regions.json` | 每趟自行準備，沒有產生程式（日本的可由 dataofjapan/land 轉換） |
 | 開車 | 只算自駕（取還車點之間）；大眾運輸未實作 |
 | `roads.py` | 冬季封路月份固定為北半球的 12–3 月（`WINTER`） |
-| `plan_drive.py` | 使用 OSRM 公開伺服器；公休只辨識中文「週X」與日文「X曜」 |
+| `plan_drive.py` | 使用 OSRM 公開伺服器；公休只辨識中文「週X」「星期X」「禮拜X」與日文「X曜」（含第幾個、月份範圍與季節），假日順延不判斷 |
 | `place_ids.py` | Google Maps demo key 額度有限，只查排進行程的點 |
 | `template.html` | 介面文字為繁體中文；類別圖示內建一組，設定的類別沒有對應圖示時畫圓點 |
 | 照片 | 搜尋與下載腳本未納入 repo |
