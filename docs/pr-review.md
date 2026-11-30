@@ -30,7 +30,8 @@
 - 沒有 `important` 即通過。
 - `important` 一次修完，再跑一輪，直到某輪沒有 `important`。
 - 對 `important` 有異議：把證據寫進 PR 說明，下一輪重新判定；仍是 `important` 就請使用者決定，並把決定寫進 PR 說明。使用者判定不成立的不計。
-- `nit`、`pre_existing` 在這個 PR 一律不修，只記在 PR 說明；累積幾個後開一個清理 PR，照本程序審查。修小問題會觸發新一輪，新一輪又會挑出新的小問題，所以不在原 PR 修。
+- `nit`、`pre_existing` 在這個 PR 不修，記在 PR 說明。修小問題會觸發新一輪，新一輪又會挑出新的小問題，所以不在原 PR 修。例外：違反 AGENTS.md「硬性限制」，或缺了「改動流程」要求同一個 PR 做的事（測試、文件、roadmap），不論 skill 標成什麼都算 `important`。
+- 不修的項目在合併時加進 [#49 待清理的 nit 與 pre_existing](https://github.com/tsunderink/seasoningway/issues/49)，附 PR 與位置。每次發版後，或清單累積到約十項時，開一個清理 PR 修掉，照本程序審查；合併後在清單勾掉處理過的項目。
 
 ## 2. 安全審查
 
