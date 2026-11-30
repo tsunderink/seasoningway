@@ -94,7 +94,7 @@ class MapTest(unittest.TestCase):
             {"id": "garden", "item": "還沒訂的", "status": "待訂", "place": "station"},
             {"id": "pass", "item": "周遊券", "status": "待訂", "date": "2099-01-01", "book_on": "2098-12-01",
              "when": "2098-12-01 前，開賣日 2098-11-15", "platform": "[售票網](https://example.com/pass)"},
-            {"id": "dinner", "item": "晚餐預約", "status": "看需要", "date": "2099-01-02"},
+            {"id": "dinner", "item": "晚餐預約", "status": "看需要", "date": "2099-01-02", "book_on": "2098-12-20", "when": "2098-12-20 前，假日常客滿"},
             {"id": "skip", "item": "不用了", "status": "不需要"},
             {"id": "flight", "item": "機票", "status": "已訂"}]})
 
@@ -142,7 +142,7 @@ class MapTest(unittest.TestCase):
                                             {"i": "還沒訂的", "k": "待訂"},
                                             {"i": "周遊券", "k": "待訂", "d": "2099-01-01", "b": "2098-12-01", "w": "2098-12-01 前，開賣日 2098-11-15",
                                              "p": "售票網", "pu": "https://example.com/pass"},
-                                            {"i": "晚餐預約", "k": "看需要", "d": "2099-01-02"}]})
+                                            {"i": "晚餐預約", "k": "看需要", "d": "2099-01-02", "b": "2098-12-20", "w": "2098-12-20 前，假日常客滿"}]})
         self.assertEqual(data["page"]["view"], {"lat": 35.0, "lon": 135.0, "zoom": 6})
         self.assertEqual(data["page"]["texts"]["region_word"], "地區")
         self.assertEqual(data["cats"], [["sight", "景", "景點"], ["base", "住", "住宿"]])
@@ -453,13 +453,13 @@ class MapTest(unittest.TestCase):
         cards = result["desktop"]["cards"]
         before = " ".join(cards["2098-11-01"]["text"].split())
         self.assertIn("出發倒數61天1/1（四）出發・33 天 32 晚", before)
-        order = ["還有 2 件要訂", "盡早", "還沒訂的", "12/1（一）前", "周遊券", "開賣日 11/15・售票網 ↗", "看需要", "晚餐預約"]
+        order = ["還有 2 件要訂", "盡早", "還沒訂的", "12/1（一）前", "周遊券", "開賣日 11/15・售票網 ↗", "看需要", "晚餐預約", "12/20 前，假日常客滿"]
         at = [before.find(t) for t in order]
         self.assertNotIn(-1, at, before)
         self.assertEqual(at, sorted(at), before)  # 沒寫 book_on 的最前面，看需要排最後；和左欄重複的日期拿掉
         for word in ("不用了", "機票", "2098"):
             self.assertNotIn(word, before)
-        self.assertEqual(cards["2098-11-01"]["late"], [])
+        self.assertEqual(cards["2098-11-01"]["late"], [])  # 看需要的過了 book_on 也不警示
         self.assertIn("明天出發", cards["2098-12-31"]["text"])
         self.assertEqual(cards["2098-12-31"]["late"], ["已過 12/1（一）"])
         during = " ".join(cards["2099-01-02"]["text"].split())

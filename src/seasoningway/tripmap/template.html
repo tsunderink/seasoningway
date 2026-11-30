@@ -1421,8 +1421,8 @@ function todoCard(today) {
   const row = b => {
     const late = b.k === "待訂" && b.b && b.b < today;
     const by = b.k !== "待訂" ? "看需要" : b.b ? (late ? "已過 " + mdOf(b.b) : mdOf(b.b) + "前") : "盡早";
-    // 建議預訂時間裡和左欄重複的日期拿掉，其他日期寫成 11/20
-    const when = b.w ? b.w.replace(new RegExp("^" + (b.b || "_") + "\\s*前?[，、；]?\\s*"), "").replace(/\b(\d{4})-(\d\d)-(\d\d)\b/g, (m, y, mo, d) => Number(mo) + "/" + Number(d)) : "";
+    // 待訂的建議預訂時間裡和左欄重複的日期拿掉（看需要的左欄不寫日期，照留），其他日期寫成 11/20
+    const when = b.w ? b.w.replace(new RegExp("^" + (b.k === "待訂" && b.b || "_") + "\\s*前?[，、；]?\\s*"), "").replace(/\b(\d{4})-(\d\d)-(\d\d)\b/g, (m, y, mo, d) => Number(mo) + "/" + Number(d)) : "";
     const why = [when,
       b.p ? (b.pu ? '<a href="' + esc(b.pu) + '" target="_blank" rel="noopener">' + esc(b.p) + " ↗</a>" : esc(b.p)) : ""];
     const w = [why[0] ? esc(why[0]) : "", why[1]].filter(Boolean).join("・");
