@@ -74,6 +74,35 @@ class ProjectFolderTest(ProjectFolderBase):
         self.assertEqual(result.returncode, 1)
         self.assertIn("已有旅程資料", result.stderr)
 
+    def test_init_in_a_project_with_an_origin_repo_asks_which_and_here_stays_local(self):
+        self.folder.mkdir()
+        self.ok(self.git("init", "--initial-branch=main"))
+        self.ok(self.git("remote", "add", "origin", str(self.root.parent / "elsewhere.git")))
+        result = self.cli("init")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("init --project", result.stderr)
+        self.assertIn("init --here", result.stderr)
+        self.assertFalse((self.folder / "seasoningway").exists())
+        self.ok(self.cli("init", "--here"))
+        self.assertTrue((self.root / "seasoningway.toml").is_file())
+        self.assertFalse((self.folder / "seasoningway").exists())
+
+    def test_init_project_stops_when_another_conversation_created_data_first(self):
+        self.folder.mkdir()
+        fake_engine(self.clone)
+        real = Path.rename
+
+        def rename(path, target):  # 改名前另一個對話已建好 data.git
+            Path(target).mkdir(parents=True)
+            (Path(target) / "HEAD").write_text("ref: refs/heads/main\n", encoding="utf-8")
+            return real(path, target)
+
+        from seasoningway import cli
+        with mock.patch.object(Path, "rename", rename):
+            self.assertEqual(cli.main(["init", "--project"]), 1)
+        self.assertEqual([p.name for p in (self.folder / "seasoningway").iterdir() if p.name.startswith(".")], [])
+        self.assertEqual(sorted(p.name for p in self.clone.iterdir()), [".venv"])
+
     def test_init_in_a_repo_with_origin_outside_a_project_keeps_the_github_route(self):
         self.ok(self.git("init", "--initial-branch=main"))
         self.ok(self.git("remote", "add", "origin", str(self.root.parent / "remote.git")))

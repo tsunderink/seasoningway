@@ -18,7 +18,7 @@
 - 使用者的規則寫在 `profile/`。同名路徑已有不含標記的自訂檔案時，`init`、`upgrade` 拒絕覆寫，須先備份並移出。
 - `upgrade` 刪除轉接檔路徑內含標記而新版不再產生的檔案與留下的空目錄（含 `adapters.RETIRED_FILES`），並列出刪除的檔案與保留的檔案。
 - `core.hooksPath` 不是 `.githooks` 時，`init`、`upgrade`、`status`、`save` 與 `sw.py` 才設定它；`.git` 唯讀（沙箱）時重複寫入會失敗。
-- project 模式另有不在資料 repo 裡的兩個檔案（[design.md「資料存放」](design.md#資料存放)）：project 資料夾的 `seasoningway/sw.py`（與資料 repo 的 `sw.py` 相同，`init --project`、`upgrade` 寫入），以及 `init --project` 印出、由使用者貼進 project 設定的 project 指示（`templates/project-instructions.md`）。轉接檔的文字只寫兩種模式共通的規則，不提 project。
+- project 模式另有不在資料 repo 裡的兩個檔案（[design.md「資料存放」](design.md#資料存放)）：project 資料夾的 `seasoningway/sw.py`（與資料 repo 的 `sw.py` 相同，在 project 裡的 `init` 與 `upgrade` 寫入），以及在 project 裡的 `init` 印出、由使用者貼進 project 設定的 project 指示（`templates/project-instructions.md`）。轉接檔的文字只寫兩種模式共通的規則，不提 project。
 
 ## 比對
 
@@ -58,4 +58,4 @@
 
 ## 測試
 
-`tests/test_adapters.py`（`init`、`upgrade`、比對、git hooks）、`tests/test_storage.py`（project 模式：`init` 的環境判斷、`init --project`、`sessions/*`、資料夾的 `sw.py`；`SEASONINGWAY_PROJECT_FILES` 把資料夾換成暫存目錄，`tests/fixture_project.py` 預設讓它指向不存在的路徑）、`tests/test_launcher.py`（`sw.py`；`tests/fixture_project.py` 的 `fake_engine` 讓它不建立 venv、不連網）。
+`tests/test_adapters.py`（`init`、`upgrade`、比對、git hooks）、`tests/test_storage.py`（project 模式：`init` 的環境判斷、在 project 裡建立、`sessions/*`、資料夾的 `sw.py`；`SEASONINGWAY_PROJECT_FILES` 把資料夾換成暫存目錄，`tests/fixture_project.py` 預設讓它指向不存在的路徑）、`tests/test_launcher.py`（`sw.py`；`tests/fixture_project.py` 的 `fake_engine` 讓它不建立 venv、不連網）。

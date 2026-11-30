@@ -364,10 +364,17 @@ def init_project(today) -> int:
     storage.data_dir().mkdir(exist_ok=True)
     trust(bare)
     try:
-        checked_git(storage.data_dir(), "init", "--bare", "--initial-branch=main", bare.name)
+        # 先在暫存名稱建好再改名：兩個對話同時建立時，晚一步的改名失敗，不會各自推送不相干的歷史
+        staging = storage.data_dir() / f".{bare.name}-{os.getpid()}"
+        checked_git(storage.data_dir(), "init", "--bare", "--initial-branch=main", staging.name)
         # 保留分支的移動紀錄供救回；不自動 gc，避免兩個對話同時改寫共用的 packed-refs
-        checked_git(bare, "config", "core.logAllRefUpdates", "true")
-        checked_git(bare, "config", "gc.auto", "0")
+        checked_git(staging, "config", "core.logAllRefUpdates", "true")
+        checked_git(staging, "config", "gc.auto", "0")
+        try:
+            staging.rename(bare)
+        except OSError:
+            shutil.rmtree(staging, ignore_errors=True)
+            raise Problem(storage.init_route(False)) from None
         clone.mkdir(parents=True, exist_ok=True)
         checked_git(clone, "init", "--initial-branch=main")
         checked_git(clone, "remote", "add", "origin", bare.as_posix())
@@ -400,9 +407,13 @@ def cmd_init(args, root: Path, today) -> int:
                           "workspace 本身就是引擎 repo 時，改用自己的私人 repo 開 session。規劃旅程不需要 clone 引擎。")
     # 已有 seasoningway.toml 的資料 repo 早已選好存放方式，照常重寫轉接檔
     if not args.here and not (root / CONFIG).exists():
-        if storage.shared_folder().is_dir() and not storage.data_git().exists():
-            return init_project(today)  # 使用者決定：在 project 裡直接建立，事後告知
-        if stop := storage.init_route(has_origin(root)):
+        origin = has_origin(root)
+        # 使用者決定：在 project 裡直接建立，事後告知。目前目錄是有 origin 的 repo 或指定了 --root 時
+        # 不確定要哪一種，停下來讓 agent 選 --project 或 --here
+        if storage.shared_folder().is_dir() and not storage.data_git().exists() and not origin \
+                and getattr(args, "root", None) is None:
+            return init_project(today)
+        if stop := storage.init_route(origin):
             raise Problem(stop)
     clones = sorted(child.name for child in root.iterdir() if child.is_dir() and engine_checkout(child)) \
         if root.is_dir() else []

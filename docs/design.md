@@ -40,7 +40,7 @@ AGENTS.md 等轉接檔     由 init、upgrade 產生（adapters.md）
 | `init` 時的環境 | 結果 |
 |---|---|
 | 有 project 資料夾 `/mnt/project-files/`，裡面已有 `seasoningway/data.git` | 不建立，指向資料夾裡的 `sw.py status` |
-| 有 project 資料夾，沒有 `data.git` | 直接建立 project 模式，事後告知使用者（使用者決定：不先問）。`--project` 也指定這條路 |
+| 有 project 資料夾，沒有 `data.git` | 直接建立 project 模式，事後告知使用者（使用者決定：不先問）。目前目錄是有 `origin` 的 Git repo 或指定 `--root` 時停下，由 agent 選 `--project`（預設）或 `--here`。`data.git` 先建在暫存名稱再改名，兩個對話同時建立時晚的一方停下 |
 | 沒有 project 資料夾，目前目錄是有 `origin` 的 Git repo | 照舊在目前目錄建立（repo 模式） |
 | 都沒有 | 拒絕，不寫入任何資料；`--here` 才在目前目錄建立只存在本機的資料 |
 
