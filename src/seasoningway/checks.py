@@ -44,13 +44,15 @@ def check_research(root: Path) -> list[str]:
 # ---------------------------------------------------------------- 整理債（hygiene）
 # repo 只有規劃助理在讀。能用程式判斷的整理規則寫在這裡，不只寫在 AGENTS.md（AGENTS.md 只寫原則，指到這裡）。
 # ✗ 擋下：壞的相對連結、合併衝突留下的標記。
-# ⚠️ 提醒（開場的 status 會列出，碰到那個檔案的回合順手修）：同一段重複引用同一來源、沒人連到的研究筆記、
+# ⚠️ 提醒（開場的 status 會列出，碰到那個檔案的回合順手修）：同一段重複引用同一來源、沒人連到或提到的研究筆記、
 #   「已決定」裡的「見下」、README 各段項數、字數預算、「待決定」連到的筆記有過期引用、
 #   旅程資料夾裡同層沒有 README、或 README 沒提到的程式（.py、.mjs）、「已決定」開頭沒寫日期、「下一步」開頭沒寫誰做、
 #   不是助理（ASSISTANTS）做的「下一步」要訂東西卻沒連到 bookings.json、待訂的項目過了 book_on、artifact 的檔案改了還沒重新發布（published.json）、出發前 60 天內還沒有入境規定的筆記。
 
 LINK_RE = re.compile(r"\]\(([^)\s]+)\)")
-RESEARCH_REF_RE = re.compile(r"research/[A-Za-z0-9_./-]+\.md")
+PATH_TOKEN_RE = re.compile(r"[A-Za-z0-9_./%-]+")  # 一串路徑字元；提及從裡面挑（research_refs）
+# 網址：到空白、非 ASCII 字元或右括號（Markdown 連結的結尾）為止。前面的條件讓一長串英數字只從開頭試一次
+URL_RE = re.compile(r"(?<![A-Za-z0-9+.-])[a-z][a-z0-9+.-]*://[!-(*-~]+", re.I)
 CONFLICT_RE = re.compile(rb"^(?:<{7}|>{7})(?: |$)", re.M)
 BINARY_SUFFIXES = (".jpg", ".jpeg", ".png", ".webp", ".gif", ".pdf")
 CODE_RE = re.compile(r"`[^`]*`")
@@ -70,6 +72,37 @@ DECIDED_RE = re.compile(r"\d{4}-\d{2}-\d{2}")  # 「已決定」每項的開頭
 def prose(text: str) -> str:
     """去掉 HTML 註解和行內程式碼，裡面的範例連結不算。"""
     return CODE_RE.sub("", COMMENT_RE.sub("", text))
+
+
+def research_refs(text: str, slug: str) -> list[str]:
+    """文字裡沒加連結、提到這一趟（slug）研究筆記的路徑，回傳相對於旅程資料夾的寫法：research/….md、./research/….md，
+    或從 repo 根目錄寫起的 trips/<slug>/research/….md（check 的提醒和指引用這種寫法）。
+    整串路徑要剛好是這幾種：別趟旅程的路徑、網址、x.md.bak、含 .. 的不算。註解和行內程式碼裡的照算，漏提醒比誤報「沒用就刪」好。"""
+    refs = []
+    for token in PATH_TOKEN_RE.findall(URL_RE.sub(" ", text)):
+        ref = unquote(token.rstrip("_.").lstrip("_")).removeprefix("./").removeprefix(f"{TRIPS}/{slug}/")
+        if ref.startswith("research/") and ref.endswith(".md") and ".." not in ref.split("/") and "\0" not in ref:
+            refs.append(ref)
+    return refs
+
+
+def json_strings(value) -> list[str]:
+    if isinstance(value, str):
+        return [value]
+    children = value.values() if isinstance(value, dict) else value if isinstance(value, list) else []
+    return [s for child in children for s in json_strings(child)]
+
+
+def mention_text(path: Path, text: str) -> str:
+    """找提及用的文字。Markdown 去掉連結的目標：連結相對於所在的檔案，linked_notes 另外算。
+    JSON 取解析後的字串值：原始文字裡 \\n 這類跳脫會黏在路徑前面，鍵也不算
+    （發布紀錄的 inputs 以旅程的每個檔案為鍵）；解析不了就用原始文字。"""
+    if path.suffix != ".json":
+        return LINK_RE.sub("", text)
+    try:
+        return "\n".join(json_strings(json.loads(text)))
+    except (ValueError, RecursionError):
+        return text
 
 
 def is_utf8(path: Path) -> bool:
@@ -130,8 +163,8 @@ def linked_notes(root: Path, texts: dict[Path, str]) -> set[Path]:
         if path.suffix == ".md":
             targets |= {(path.parent / link_path(t)).resolve() for t in LINK_RE.findall(prose(text)) if not re.match(r"[a-z]+:|#", t)}
         parts = path.relative_to(root).parts
-        if parts[:1] == [TRIPS] and len(parts) > 2:
-            targets |= {(root.joinpath(*parts[:2]) / r).resolve() for r in RESEARCH_REF_RE.findall(text)}
+        if parts[:1] == (TRIPS,) and len(parts) > 2:
+            targets |= {(root.joinpath(*parts[:2]) / r).resolve() for r in research_refs(mention_text(path, text), parts[1])}
         linked |= targets - {path.resolve()}
     return linked
 
