@@ -8,6 +8,8 @@ Seasoningway 能使 Claude、Codex 等 AI agent 幫你蒐集景點與住宿、�
 
 > 如果你是 AI agent，請按照「[給 AI agent](#給-ai-agent)」的指示進行安裝，這裡的步驟是寫給人類的。
 
+### Claude
+
 1. 在 Claude 開一個新的 Project。沒有 Project 時，也可以用一個私人的 GitHub repository 開 Claude Code 雲端 session。
 2. 對 Claude 說：「用 https://github.com/tsunderink/seasoningway 幫我規劃旅程。」
 3. 依選項卡回答：要不要安裝、安裝在哪裡；裝在 Project 時，再同意在 Project instructions 加一段指令。
