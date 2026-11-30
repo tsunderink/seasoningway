@@ -140,6 +140,36 @@ async function headerCards(browser, url) {
   return out;
 }
 
+// 外觀：系統是深色時選淺色，重新整理後照舊、比 claude.ai 檢視器的 data-theme 優先；選回跟隨系統就清掉設定
+async function appearance(browser, url) {
+  const ctx = await browser.newContext({ viewport: SIZES.phone, colorScheme: 'dark' });
+  try {
+    await routeLeaflet(ctx);
+    const page = await ctx.newPage();
+    await page.goto(url, { waitUntil: 'domcontentloaded' });
+    const state = () => page.evaluate(() => ({ dark: isDark(), attr: document.documentElement.getAttribute('data-sw-theme'),
+      saved: localStorage.getItem('seasoningway-theme'), bg: getComputedStyle(document.body).backgroundColor,
+      open: !document.getElementById('appear-pop').hidden }));
+    const btn = page.getByRole('button', { name: '外觀' });
+    const box = await btn.boundingBox();
+    const r = { system: await state(), button: box && box.x >= 0 && box.x + box.width <= SIZES.phone.width };
+    await btn.click();
+    await page.getByRole('radio', { name: '淺色' }).click();
+    r.light = await state();
+    await page.keyboard.press('Escape');
+    r.closed = await state();
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'dark'));
+    r.reloaded = await state();
+    await btn.click();
+    await page.getByRole('radio', { name: '跟隨系統' }).click();
+    r.auto = await state();
+    return r;
+  } finally {
+    await ctx.close();
+  }
+}
+
 (async () => {
   const browser = await launch();
   const url = pathToFileURL(process.argv[2]).href;
@@ -204,6 +234,7 @@ async function headerCards(browser, url) {
   out.desktop.saved = await savedPlans(browser, url);
   out.desktop.transfer = await transferPlan(browser, url);
   out.desktop.cards = await headerCards(browser, url);
+  out.phone.appearance = await appearance(browser, url);
   await browser.close();
   console.log(JSON.stringify(out));
 })().catch(e => { console.log(JSON.stringify({ error: String(e) })); process.exit(1); });
