@@ -408,7 +408,10 @@ def init_repo(url: str, today) -> int:
         found = re.search(r"^ref: refs/heads/(\S+)\s+HEAD$", head.stdout, re.M)
         if not found:
             heads = run_git(dest, "ls-remote", "--heads", "origin")
-            if heads.returncode or heads.stdout.strip():
+            if heads.returncode:
+                reason = (heads.stderr.strip().splitlines() or ["git ls-remote 失敗"])[-1]
+                raise Problem(f"讀不到 {url} 的分支（{reason}）：稍後再執行一次，或{BACK}")
+            if heads.stdout.strip():
                 raise Problem(f"讀不到 {url} 的預設分支：請使用者在 GitHub 設定預設分支後再執行一次，或{BACK}")
         if found:
             branch = found[1]
