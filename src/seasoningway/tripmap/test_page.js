@@ -1,5 +1,5 @@
 // 地圖頁的瀏覽器煙霧測試，由 test_tripmap.py 呼叫：node test_page.js <index.html>
-// 桌面與手機檢查初始行程、三個分頁和地圖收合，桌面再檢查已存行程與資料庫同步的優先順序。
+// 桌面與手機檢查初始行程、三個分頁、一張展開的卡片和地圖收合，桌面再檢查已存行程與資料庫同步的優先順序。
 // 判斷對不對由 test_tripmap.py 做。Leaflet 用和頁面 CDN 相同的版本，由本機套件提供。
 const { pathToFileURL } = require('node:url');
 let chromium;
@@ -141,6 +141,12 @@ async function transferPlan(browser, url) {
     for (const id of ['view-list', 'view-hotels', 'view-days']) {
       await page.click('#' + id);
       r.views[id] = await text('#list');
+      if (id === 'view-list') r.card = await page.evaluate(() => {  // 展開一張卡片，看卡片各段的文字
+        const card = document.getElementById('card-temple');
+        card.open = true;
+        fillMini(card);
+        return card.querySelector('.detail').innerText;
+      });
     }
     r.plan = await planCards(page);
     r.maptoggle = await page.isVisible('#maptoggle');  // 只有窄螢幕有「收起地圖」

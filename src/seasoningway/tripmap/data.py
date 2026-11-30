@@ -86,8 +86,21 @@ def visit_text(v: dict) -> str:
 
 
 def links(sources: list[dict]) -> list[dict]:
-    """頁面上的來源連結 {t, u}：只放網址（研究筆記的相對路徑在 artifact 上打不開）；沒有標題的用網域。"""
-    return [{"t": s.get("title") or urlparse(s["url"]).netloc, "u": s["url"]} for s in sources if s["url"].startswith("http")]
+    """頁面上的來源連結 {t, u, d}：只放網址（研究筆記的相對路徑在 artifact 上打不開）；沒有標題的用網域；d＝這個來源單獨重查的日期。"""
+    return [{"t": s.get("title") or urlparse(s["url"]).netloc, "u": s["url"], **({"d": s["as_of"]} if "as_of" in s else {})}
+            for s in sources if s["url"].startswith("http")]
+
+
+def page_fact(f: dict) -> dict:
+    """實用資訊的一個項目 → 頁面欄位：l＝名稱、v＝單一值或 i＝選項 [名稱, 值, 條件]、n＝共用的條件。出處（source）不進頁面。"""
+    out = {"l": f["label"]}
+    if "items" in f:
+        out["i"] = [[i["name"], i["value"], *([i["note"]] if "note" in i else [])] for i in f["items"]]
+    else:
+        out["v"] = f["value"]
+    if "note" in f:
+        out["n"] = f["note"]
+    return out
 
 
 def page_spot(p: dict, cfg: dict, place_ids: dict, photos: dict) -> dict:
@@ -101,12 +114,12 @@ def page_spot(p: dict, cfg: dict, place_ids: dict, photos: dict) -> dict:
     if "detail" in p:
         s["detail"] = p["detail"]
     season = p.get("season", {})
-    for key, out in (("tier", "tier"), ("why", "tier_why"), ("note", "season_note")):
+    for key, out in (("tier", "tier"), ("why", "tier_why"), ("notes", "season_notes")):
         if key in season:
             s[out] = season[key]
-    facts = [[f["label"], f["value"]] for f in p.get("facts", [])]
+    facts = [page_fact(f) for f in p.get("facts", [])]
     contact = p.get("contact", {})
-    facts += [[label, contact[key]] for key, label in (("address", "地址"), ("phone", "電話")) if key in contact]
+    facts += [{"l": label, "v": contact[key]} for key, label in (("address", "地址"), ("phone", "電話")) if key in contact]
     if facts:
         s["facts"] = facts
     order = {r["site"]: i for i, r in enumerate(cfg.get("ratings", []))}
@@ -114,11 +127,12 @@ def page_spot(p: dict, cfg: dict, place_ids: dict, photos: dict) -> dict:
     if ratings:
         s["ratings"] = ratings
     s["sources"] = links(p.get("sources", []))
+    s["as_of"] = p["as_of"]
     if "website" in p:
         s["website"] = p["website"]
     if "visit" in p:
         v = p["visit"]
-        s["visit"] = {"min": v["min"], "max": v["max"], "note": v["note"], "sources": links(v["sources"])}
+        s["visit"] = {"min": v["min"], "max": v["max"], "by": v["by"], "note": v["note"], "sources": links(v["sources"])}
     if "lodging" in p:
         s["lodging"] = p["lodging"]["area"]
     if "rental" in p:

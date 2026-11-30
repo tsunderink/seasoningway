@@ -56,10 +56,20 @@ class Drive:
         self.arrive_by = hours(d.get("arrive_by"), 24.0)
 
 
+def fact_text(fact: dict) -> str:
+    """實用資訊的一個項目寫成一段文字（比對公休用）：單一值，或每個選項的名稱、值、條件。
+
+    >>> fact_text({"label": "休息", "items": [{"name": "冬季", "value": "週三", "note": "假日照常"}], "note": "看積雪"})
+    '冬季 週三 假日照常；看積雪'
+    """
+    parts = [fact["value"]] if "value" in fact else [" ".join(i[k] for k in ("name", "value", "note") if k in i) for i in fact["items"]]
+    return "；".join(parts + ([fact["note"]] if "note" in fact else []))
+
+
 def spots_of(t: MapTrip) -> dict:
-    """id → {lat, lon, visit, facts, rental}（plan_drive 用到的欄位）"""
+    """id → {lat, lon, visit, facts, rental}（plan_drive 用到的欄位）；facts 是 [項目名稱, 文字]"""
     return {p["id"]: {"id": p["id"], "lat": p["location"]["lat"], "lon": p["location"]["lon"], "visit": p.get("visit"),
-                      "facts": [[f["label"], f["value"]] for f in p.get("facts", [])], "rental": p.get("rental")}
+                      "facts": [[f["label"], fact_text(f)] for f in p.get("facts", [])], "rental": p.get("rental")}
             for p in t.places}
 
 
@@ -95,17 +105,17 @@ def closed(spot: dict, day: str) -> bool:
     """那天（YYYY-MM-DD）是不是公休。改規則後跑 python3 -m unittest discover -s core（tripmap 的測試會跑這裡的 doctest）。
 
     >>> f = lambda label, text: {"facts": [[label, text]]}
-    >>> closed(f("休息（官網）", "週三、週四；看生長情況臨時休息"), "2099-01-08")  # 週四
+    >>> closed(f("休息", "週三、週四；看生長情況臨時休息"), "2099-01-08")  # 週四
     True
-    >>> closed(f("休息（官網）", "週一（週一是假日就改休週二）"), "2099-01-06")  # 括號裡的週二不算
+    >>> closed(f("休息", "週一（週一是假日就改休週二）"), "2099-01-06")  # 括號裡的週二不算
     False
-    >>> closed(f("營業（じゃらん）", "9:00–16:30 火曜定休"), "2099-01-13")  # 週二
+    >>> closed(f("營業", "9:00–16:30 火曜定休"), "2099-01-13")  # 週二
     True
-    >>> closed(f("營業（じゃらん）", "毎週金曜日は20:00まで"), "2099-01-09")  # 週五；營業欄的「毎週」不是公休
+    >>> closed(f("營業", "毎週金曜日は20:00まで"), "2099-01-09")  # 週五；營業欄的「毎週」不是公休
     False
-    >>> closed(f("休息（じゃらん）", "12月–3月 第4水曜日休館"), "2099-01-07")  # 第 1 個週三；「第幾個週幾」不判斷，也不當成每週
+    >>> closed(f("休息", "12月–3月 第4水曜日休館"), "2099-01-07")  # 第 1 個週三；「第幾個週幾」不判斷，也不當成每週
     False
-    >>> closed(f("休館（官網）", "2098-12-03、2099-01-15"), "2099-01-15")
+    >>> closed(f("休館", "2098-12-03、2099-01-15"), "2099-01-15")
     True
     """
     d = datetime.date.fromisoformat(day)

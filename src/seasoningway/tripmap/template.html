@@ -21,7 +21,8 @@
   /* --sea、--road、--nat、--rail 和底圖圖磚（basemap_tiles.html）的顏色一致 */
   --road: #f4c57a; --road-case: #d29a4e; --nat: #fdf3cf; --nat-case: #d9c48c; --rail: #8d96a3; --border-line: #a9a291; --city: #737b86; --halo: rgba(250,249,245,.92);
   --t5: #c62828; --t4: #ef6c00; --t3: #f6c344; --t2: #7f8ea6; --t1: #b9c1cb;
-  --t5-ink: #ffffff; --t4-ink: #ffffff; --t3-ink: #3a2c00; --t2-ink: #ffffff; --t1-ink: #2f3742;
+  /* 標籤上的字和底色的對比都在 4.5:1 以上（橘、灰藍兩級用深色字） */
+  --t5-ink: #ffffff; --t4-ink: #2a1500; --t3-ink: #3a2c00; --t2-ink: #0f141a; --t1-ink: #2f3742;
   --seg-track: rgba(24,33,44,.07); --seg-on: #ffffff;
   --warn: #9a5b00;
   --font-display: "Noto Serif TC", "Songti TC", "PMingLiU", serif;
@@ -149,27 +150,54 @@ main { padding: 0 12px 40px; display: grid; grid-template-columns: minmax(0, 1fr
 .chip.opt { border-style: dashed; }
 .chip.cat { color: var(--ink); }
 .chip.cat .ic { width: 12px; height: 12px; margin-right: 4px; vertical-align: -2px; }
-.facts { margin: 0; display: grid; grid-template-columns: max-content 1fr; gap: 2px 10px; font-size: 12px; color: var(--muted); }
-.facts dt { font-weight: 700; }
-.facts dd { margin: 0; }
-.ratings { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 8px; }
-.rbox { border: 1px solid var(--rule); border-radius: 8px; padding: 6px 10px; font-size: 13px; }
-.rbox .k { color: var(--muted); font-size: 12px; display: block; }
-.rbox .v { font-weight: 700; font-size: 15px; font-variant-numeric: tabular-nums; }
-.rbox .def { color: var(--muted); font-size: 12px; margin-top: 2px; }
+/* 展開的卡片，由上到下：判斷 → 介紹 → 要注意 → 實用資訊 → 動作 → 評分 → 來源（docs/tripmap-ui.md「卡片」）。
+   字級四種：16 判斷、15 內文和值、13 項目名稱和備註、12 標籤。只有判斷用推薦度的顏色 */
+.detail .verdict { border-left: 4px solid var(--rule); padding: 1px 0 1px 12px; margin-bottom: 10px; }
+.detail .verdict .top { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 8px; }
+.detail .verdict .who { font-size: 13px; color: var(--muted); }
+.detail .verdict p { font-size: 16px; font-weight: 700; line-height: 1.5; margin-top: 5px; text-wrap: pretty; }
+.detail .what { margin-bottom: 12px; text-wrap: pretty; }
+.detail .sec { border-top: 1px solid var(--rule); padding: 11px 0; }
+.detail .sec > h3 { font-size: 13px; font-weight: 700; color: var(--muted); margin: 0 0 4px; }
+.watch { margin: 0; padding-left: 1.15em; }
+.watch li { margin: 2px 0; }
+/* 實用資訊：左欄項目名稱（最寬 5.5 個字，再長就折行），右欄是值；值不拉到整張卡寬，金額才不會離名稱太遠 */
+.kv { margin: 0; display: grid; grid-template-columns: fit-content(5.5em) minmax(0, 1fr); gap: 7px 10px; line-height: 1.5; }
+.kv dt { color: var(--muted); font-size: 13px; padding-top: 2px; min-width: 58px; }
+.kv dd { margin: 0; font-variant-numeric: tabular-nums; max-width: 22em; overflow-wrap: anywhere; }
+.kv dd small, .kv .cond { color: var(--muted); font-size: 13px; }
+.kv .cond { display: block; line-height: 1.5; }
+/* 一個項目有好幾個選項：一行一個，名稱在左、金額或時間靠右，條件在下一行 */
+.opts { list-style: none; margin: 0; padding: 0; display: grid; gap: 3px; }
+.opts li { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 10px; align-items: baseline; }
+.opts li b { font-weight: 500; text-align: right; }
+.opts li small { grid-column: 1 / -1; line-height: 1.45; }
+.acts { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: 8px; }
+.acts.n2 { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.acts.n1 { grid-template-columns: minmax(0, 1fr); }
+.acts a { display: grid; place-items: center; text-decoration: none; font-weight: 500; border: 1px solid var(--rule); border-radius: 8px; padding: 8px 14px; min-height: 44px; background: var(--surface); white-space: nowrap; }
+.acts a:active { background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.detail .approx { font-size: 13px; color: var(--muted); margin-top: 6px; }
+/* 評分：一個分數一列，左邊網站名稱（連到評分頁）和這個分數代表誰的意見，右邊分數 */
+.rate { display: grid; gap: 8px; max-width: 27em; }
+.rate .r { display: flex; flex-wrap: wrap; column-gap: 14px; align-items: baseline; }
+.rate .site { padding: 5px 0 1px; color: var(--ink); }
+.rate a.site { text-decoration: underline; text-decoration-color: var(--muted); text-decoration-thickness: 1px; text-underline-offset: 3px; }
+.rate .score { margin-left: auto; text-align: right; }
+.rate .score b { font-variant-numeric: tabular-nums; }
+.rate small { color: var(--muted); font-size: 13px; }
+.rate .score small { margin-left: 6px; }
+.rate .r > small { flex-basis: 100%; line-height: 1.5; }
+.detail .srcs { border-top: 1px solid var(--rule); padding-top: 8px; font-size: 13px; line-height: 2; color: var(--muted); }
+.srcs a { color: var(--muted); padding: 6px 0; text-underline-offset: 3px; }
+.srcs .asof, .srcs .redo { white-space: nowrap; }
 .stars { letter-spacing: 1px; }
 .stars .off { opacity: .22; }
-.why { color: var(--muted); }
 .card p, .mini p { margin: 0; }
-.season-note { border-left: 3px solid var(--rule); padding-left: 10px; }
-.src { font-size: 12px; color: var(--muted); }
-.maplinks { font-size: 13px; color: var(--muted); display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
-.maplinks a { font-weight: 600; text-decoration: none; padding: 6px 0; }
 /* 「Google 地圖 ↗」放在每天大標題第一行的右邊，和日期同一行，不另外佔一行 */
 .dn { display: flex; align-items: baseline; gap: 8px; }
 .gdir { margin-left: auto; font-size: 12px; font-weight: 600; color: var(--accent); text-decoration: none; white-space: nowrap; padding: 2px 0; }
 .gdir:hover { text-decoration: underline; }
-.src a { color: var(--muted); }
 .day { display: grid; gap: 10px; scroll-margin-top: calc(var(--lt, 96px) + 8px); }
 .day + .day { margin-top: 14px; }
 .day-head { background: var(--surface); border: 1px solid var(--rule); border-left: 6px solid var(--accent); border-radius: 12px; padding: 10px 14px; cursor: pointer; display: grid; gap: 2px; scroll-margin-top: calc(var(--lt, 96px) + 8px); transition: background-color .3s ease; }
@@ -890,67 +918,88 @@ function photoHTML(s) {
   return '<figure><img src="' + esc(p.file) + '" alt="' + esc(s.name) + '的照片" loading="lazy" width="900" height="506">' +
     '<figcaption>圖片：' + esc(p.artist || "不詳") + '，<a href="' + esc(p.license_url || p.page) + '">' + esc(p.license) + '</a>，<a href="' + esc(p.page) + '">Wikimedia Commons</a></figcaption></figure>';
 }
-// 評分：依地圖設定 ratings 列的網站，一個網站一框；地點沒有這個網站的分數時，設定寫了 missing 才顯示那一框
+// 評分：依地圖設定 ratings 列的網站，一個分數一列；地點沒有這個網站的分數時，設定寫了 missing 才顯示那一列
 const norm = t => String(t || "").replace(/[\s（）()・「」]/g, "");
 const ratingsOf = (s, site) => (s.ratings || []).filter(r => r.site === site);
-// 分數：滿分 3 以下的整數畫成圓點，數字依滿分顯示到小數一位，文字（約略值、範圍）照原文
+// 分數：滿分 3 以下的整數畫成圓點，數字顯示到小數一位，文字（約略值、範圍）照原文
+const dotScore = r => typeof r.score === "number" && Number.isInteger(r.score) && r.scale <= 3;
 function scoreHTML(r) {
   if (r.score == null) return "";
-  if (typeof r.score === "number" && Number.isInteger(r.score) && r.scale <= 3) return '<span class="v">' + dots(r.score, r.scale) + "</span>";
-  return '<span class="v">' + esc(typeof r.score === "number" ? r.score.toFixed(1) : r.score) + "</span> / " + r.scale;
+  return "<b>" + (dotScore(r) ? dots(r.score, r.scale) : esc(typeof r.score === "number" ? r.score.toFixed(1) : r.score)) + "</b>";
 }
 function ratingHTML(s) {
   if (s.id === HOME) return "";
-  let out = '<div class="ratings">';
-  if (s.tier) out += '<div class="rbox"><span class="k">' + esc(SEASON) + '推薦度（Claude 評估）</span>' + tierBadge(s.tier) + '<div class="def">' + TIER[s.tier] + "＝" + TIER_DEF[s.tier] + "</div>" + (s.tier_why ? '<div class="why">' + esc(s.tier_why) + "</div>" : "") + "</div>";
+  const small = lines => lines.filter(Boolean).map(x => "<small>" + esc(x) + "</small>").join("");
+  let rows = "";
   PAGE.ratings.forEach(site => {
     const rs = ratingsOf(s, site.site);
-    if (!rs.length && !site.missing) return;
-    out += '<div class="rbox"><span class="k">' + esc(site.name) + (site.about ? "（" + esc(site.about) + "）" : "") + "</span>";
-    if (!rs.length) out += '<span class="why">' + esc(site.missing) + "</span>";
+    if (!rs.length) {
+      if (site.missing) rows += '<div class="r"><span class="site">' + esc(site.name) + '</span><span class="score"><small>' + esc(site.missing) + "</small></span>" + small([site.about]) + "</div>";
+      return;
+    }
     const named = rs.filter(r => r.name).length;
-    rs.forEach(r => {
-      const reviews = r.reviews != null ? "（" + esc(typeof r.reviews === "number" ? r.reviews.toLocaleString() : r.reviews) + " 則）" : "";
-      const head = (r.kind && r.score != null ? esc(r.kind) + " " : "") + scoreHTML(r) + reviews + (r.label ? " " + esc(r.label) : "");
-      const why = [r.name && (named > 1 || ![s.name, s.local].some(x => norm(x) === norm(r.name))) ? esc(site.name) + "頁面：" + esc(r.name) : "",
-        r.note ? (r.score == null && r.kind ? esc(r.kind) + "：" : "") + esc(r.note) : ""].filter(Boolean);
-      out += "<div>" + (head ? head : "") + why.map(w => '<div class="why">' + w + "</div>").join("") + "</div>";
+    rs.forEach((r, i) => {
+      const other = r.name && (named > 1 || ![s.name, s.local].some(x => norm(x) === norm(r.name)));
+      const name = r.url ? '<a class="site" href="' + esc(r.url) + '">' + esc(site.name) + "</a>" : '<span class="site">' + esc(site.name) + "</span>";
+      const under = [i ? "" : site.about, other ? "頁面：" + r.name : "", r.note ? (r.score == null && r.kind ? r.kind + "：" : "") + r.note : ""];
+      const meta = [r.score != null && !dotScore(r) ? "滿分 " + r.scale : "",
+        r.reviews != null ? (typeof r.reviews === "number" ? r.reviews.toLocaleString() : r.reviews) + " 則" : "", r.label].filter(Boolean).map(esc).join("・");
+      rows += '<div class="r">' + name + '<span class="score">' + (r.kind && r.score != null ? esc(r.kind) + " " : "") + scoreHTML(r) + (meta ? "<small>" + meta + "</small>" : "") + "</span>" + small(under) + "</div>";
     });
-    out += "</div>";
   });
-  return out + "</div>";
+  return rows ? '<section class="sec"><div class="rate">' + rows + "</div></section>" : "";
 }
-// 資料來源：官網放第一個，接著評分網站的頁面、其他來源、停留時間的來源；同一個網址只列一次
+// 來源：地點的來源和停留時間的來源，同一個網址只列一次；官網在按鈕、評分頁在評分那一列已經連出去，這裡不重複。
+// 單獨重查過的來源在名稱後標日期，最後是整筆的查詢日期
 function srcHTML(s) {
-  const items = (s.website ? [{ t: "官網", u: s.website }] : []);
-  const add = x => { if (x.u && !items.some(y => y.u === x.u)) items.push(x); };
-  PAGE.ratings.forEach(site => ratingsOf(s, site.site).forEach(r => add({ t: site.name + (r.name ? "：" + r.name : ""), u: r.url })));
+  const linked = [s.website].concat((s.ratings || []).map(r => r.url)), items = [];
+  const add = x => { if (x.u && !linked.includes(x.u) && !items.some(y => y.u === x.u)) items.push(x); };
   s.sources.forEach(add);
   if (s.visit) s.visit.sources.forEach(add);
-  if (!items.length) return "";
-  return '<p class="src">資料來源：' + items.map(x => '<a href="' + esc(x.u) + '">' + esc(x.t) + "</a>").join("、") + "</p>";
+  const list = items.map(x => '<a href="' + esc(x.u) + '">' + esc(x.t) + "</a>" + (x.d && x.d !== s.as_of ? '<span class="redo"> ' + esc(x.d) + " 重查</span>" : "")).join("、");
+  return '<p class="srcs">' + (list ? "來源：" + list + "　" : "") + '<span class="asof">查詢於 ' + esc(s.as_of) + "</span></p>";
+}
+// 實用資訊：固定項目照固定順序在前（null＝停留時間的位置），其他項目照地點檔的順序接在後面
+const FACT_ORDER = ["營業", "休息", "費用", null, "停車", "預約"], STAY_ORDER = ["入住／退房", "入住", "退房", "餐食", "停車", null];
+const VISIT_BY = { source: "來源建議", estimate: "Claude 估計", user: "你定的" };
+function factHTML(f) {
+  const cond = f.n ? '<span class="cond">' + esc(f.n) + "</span>" : "";
+  const value = f.i ? cond + '<ul class="opts">' + f.i.map(o => "<li><span>" + esc(o[0]) + "</span><b>" + esc(o[1]) + "</b>" + (o[2] ? "<small>" + esc(o[2]) + "</small>" : "") + "</li>").join("") + "</ul>" : esc(f.v) + cond;
+  return "<dt>" + esc(f.l) + "</dt><dd>" + value + "</dd>";
 }
 function factsHTML(s) {
-  const rows = (s.visit ? [["預計停留（Claude 估計）", visitText(s.visit) + "：" + s.visit.note]] : []).concat((s.facts || []).filter(r => r[1]));
-  if (!rows.length) return "";
-  return '<dl class="facts">' + rows.map(r => "<dt>" + esc(r[0]) + "</dt><dd>" + esc(r[1]) + "</dd>").join("") + "</dl>";
+  const facts = s.facts || [], order = s.lodging ? STAY_ORDER : FACT_ORDER, v = s.visit;
+  const visit = v ? "<dt>停留</dt><dd>" + esc(visitText(v)) + " <small>" + VISIT_BY[v.by] + '</small><span class="cond">' + esc(v.note) + "</span></dd>" : "";
+  const rows = order.map(k => k === null ? visit : facts.filter(f => f.l === k).map(factHTML).join("")).join("") + facts.filter(f => !order.includes(f.l)).map(factHTML).join("");
+  return rows ? '<section class="sec"><dl class="kv">' + rows + "</dl></section>" : "";
 }
 function chipsHTML(s, tag, extra) {
   return '<div class="chips"><span class="chip">' + esc(s.region) + "</span>" + s.cats.map(k => '<span class="chip cat">' + icon(k) + esc(CAT[k][2]) + "</span>").join("") + (tag ? '<span class="chip opt">' + tag + "</span>" : "") + (extra || "") + "</div>";
 }
-// 在地圖 App 打開這個點。Google 地圖：有 Place ID（gpid）就指定那個地點，否則用 gq（原文名稱＋地區）搜尋，Google 才顯示景點名；
+// 在地圖 App 打開這個點，加上官網。Google 地圖：有 Place ID（gpid）就指定那個地點，否則用 gq（原文名稱＋地區）搜尋，Google 才顯示景點名；
 // 沒有 gq 的（泛指一類的店、列車）用座標。Apple 地圖：在座標放圖釘並標名稱。外部連結，不嵌入
-function mapLinksHTML(s) {
-  if (s.lat == null || s.lon == null) return "";
-  const ll = s.lat + "," + s.lon, q = encodeURIComponent(s.local || s.name);
-  const g = "https://www.google.com/maps/search/?api=1&query=" + (s.gq ? encodeURIComponent(s.gq) + (s.gpid ? "&query_place_id=" + s.gpid : "") : ll);
-  const approx = !s.approx ? "" : s.gq ? "（Apple 地圖是大概位置）" : "（大概位置）";
-  return '<p class="maplinks">在地圖 App 看' + approx + '：<a href="' + g + '">Google 地圖</a>' +
-    '<a href="https://maps.apple.com/?ll=' + ll + "&q=" + q + '">Apple 地圖</a></p>';
+function actsHTML(s) {
+  const links = [];
+  if (s.lat != null && s.lon != null) {
+    const ll = s.lat + "," + s.lon, q = encodeURIComponent(s.local || s.name);
+    links.push('<a href="https://www.google.com/maps/search/?api=1&query=' + (s.gq ? encodeURIComponent(s.gq) + (s.gpid ? "&query_place_id=" + s.gpid : "") : ll) + '">Google 地圖</a>',
+      '<a href="https://maps.apple.com/?ll=' + ll + "&q=" + q + '">Apple 地圖</a>');
+  }
+  if (s.website) links.push('<a href="' + esc(s.website) + '">官網</a>');
+  if (!links.length) return "";
+  const approx = !s.approx || s.lat == null || s.lon == null ? "" : s.gq ? "Apple 地圖是大概位置" : "地圖上是大概位置";
+  return '<section class="sec"><div class="acts n' + links.length + '">' + links.join("") + "</div>" + (approx ? '<p class="approx">' + approx + "</p>" : "") + "</section>";
 }
-function detailHTML(s, bg) {
-  return "<p><b>" + esc(s.summary) + "</b></p>" + (s.detail ? "<p>" + esc(s.detail) + "</p>" : "") +
-    (s.season_note ? '<p class="season-note" style="border-left-color:' + bg + '"><b>' + esc(SEASON) + '：</b>' + esc(s.season_note) + "</p>" : "") + factsHTML(s) + mapLinksHTML(s) + ratingHTML(s) + srcHTML(s);
+// 判斷：推薦度、這一級的意思、一句理由。整張卡只有這裡用推薦度的顏色
+function verdictHTML(s) {
+  if (!s.tier || s.id === HOME) return "";
+  return '<div class="verdict" style="border-left-color:' + tierBg(s.tier) + '">' + '<div class="top">' + tierBadge(s.tier) + '<span class="who">＝' + esc(TIER_DEF[s.tier]) + "（" + esc(SEASON) + "，Claude 評估）</span></div>" +
+    (s.tier_why ? "<p>" + esc(s.tier_why) + "</p>" : "") + "</div>";
+}
+function detailHTML(s) {
+  const what = s.summary + (s.detail ? (/[。！？!?.]$/.test(s.summary) ? "" : "。") + s.detail : "");
+  const notes = s.season_notes ? '<section class="sec"><h3>' + esc(SEASON) + '要注意</h3><ul class="watch">' + s.season_notes.map(n => "<li>" + esc(n) + "</li>").join("") + "</ul></section>" : "";
+  return '<div class="detail">' + verdictHTML(s) + '<p class="what">' + esc(what) + "</p>" + notes + factsHTML(s) + actsHTML(s) + ratingHTML(s) + srcHTML(s) + "</div>";
 }
 function starBtn(id) {
   const on = starSet.has(id), t = on ? "取消星號" : "加星號（想去）";
@@ -998,7 +1047,7 @@ function fillMini(c) {
   const body = c.querySelector(".mbody"); if (!body || body.childElementCount) return;
   const s = byId[c.dataset.id], kind = c.dataset.kind, where = statusOf[s.id];
   const tag = kind === "stay" ? "住宿" : kind === "plan" ? "第 " + (Number(c.dataset.day) + 1) + " 天" : where ? where.t : s.lodging ? "還沒設成住宿" : "還沒排進行程";
-  body.innerHTML = photoHTML(s) + '<div class="body">' + chipsHTML(s, esc(tag), jumpHTML(kind === "list" ? "days" : listOf(s), !!where)) + detailHTML(s, tierBg(s.tier)) + "</div>";
+  body.innerHTML = photoHTML(s) + '<div class="body">' + chipsHTML(s, esc(tag), jumpHTML(kind === "list" ? "days" : listOf(s), !!where)) + detailHTML(s) + "</div>";
 }
 // 到另一頁看同一個點的按鈕；景點清單裡還沒排的點沒有（行程裡找不到）
 function jumpHTML(to, planned) {

@@ -25,7 +25,9 @@
 4. 符合標準的，每個點寫一份 `trips/<旅程>/places/<id>.json`（subagent 寫在回報裡）：
    - 檔名就是 `id`，不能和現有的重複。
    - `name` 用繁體中文，`local_name` 寫原文；只有假名、沒有通用中文寫法的，`name` 那部分直接用原文。其他語言照 `AGENTS.md`「語言與命名」。
-   - `summary` 用一句話講它是什麼；`season.note` 寫旅行月份會遇到的狀況。
+   - `summary` 用一句話講它是什麼；`season.notes` 條列旅行月份會遇到的狀況，一條一件事。
+   - `facts` 的 `label` 只寫項目名稱，出處寫 `source`；票種、時段這類有好幾個選項的寫 `items`，一個選項一筆、不省略。
+   - 查證過程、來源不一致時採哪個，寫進 `agent_notes`，不寫進會顯示的欄位。
    - `season.tier` 照設定的分級打，`season.why` 寫旅行月份去值不值得，和整年的口碑分開看。
    - 評分寫進 `ratings`，一個分數一項，`site` 用設定裡的代號。只讀到範圍或約略值時，`score` 寫文字。
    - 地址、電話只放 `contact`，其他欄位不寫電話。

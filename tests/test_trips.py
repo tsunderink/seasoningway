@@ -16,7 +16,7 @@ from datetime import date, timedelta
 from decimal import Decimal
 from pathlib import Path
 
-from seasoningway import __version__, budget, checks, cli, common, config, gitops, pii, project, records, status, trips, views
+from seasoningway import __version__, budget, checks, cli, common, config, gitops, migration, pii, project, records, status, trips, views
 
 from fixture_project import seed_project
 
@@ -307,7 +307,7 @@ class RepoTest(unittest.TestCase):
         }})
         with contextlib.redirect_stdout(io.StringIO()) as out:
             self.assertEqual(cli.main(["migrate"], root=self.root, today=TODAY), 0)
-        self.assertEqual(config.load_config(self.root).format, 5)
+        self.assertEqual(config.load_config(self.root).format, config.FORMAT)
         self.assertIn("itinerary.json：併入 3 個預排地點", out.getvalue())
         self.assertIn("map/config.json：移除 preset", out.getvalue())
         itinerary = json.loads((self.trip.path / "itinerary.json").read_text(encoding="utf-8"))
@@ -327,9 +327,58 @@ class RepoTest(unittest.TestCase):
         before = [path.read_bytes() for path in paths]
         with contextlib.redirect_stdout(io.StringIO()) as out:
             self.assertEqual(cli.main(["migrate"], root=self.root, today=TODAY), 0)
-        self.assertEqual(config.load_config(self.root).format, 5)
+        self.assertEqual(config.load_config(self.root).format, config.FORMAT)
         self.assertNotIn("preset", out.getvalue())
         self.assertEqual([path.read_bytes() for path in paths], before)
+
+    def test_migrate_v6_moves_place_card_fields(self):
+        self.set_config(f"format = {config.FORMAT}", "format = 5")
+        source = {"url": "https://example.com/garden", "title": "範例園官網（查詢於 2098-11-12）"}
+        self.write_record("places/garden.json", {
+            "id": "garden", "name": "範例園", "region": "範例縣", "location": {"lat": 30.0, "lon": 140.0}, "categories": ["sight"],
+            "summary": "池泉式庭園", "season": {"tier": 3, "why": "雪吊已經架好", "note": "池面可能結冰。步道（北側。）封閉\n茶屋冬季休息"},
+            "facts": [{"label": "營業時間（官網）", "value": "9:00–16:30"}, {"label": "門票（官網）（2098 年度）", "value": "¥600"},
+                      {"label": "公休", "value": "週二"}, {"label": "休息", "value": "年底"}],
+            "sources": [source, {"url": "https://example.com/other", "title": "（查詢於 2098-13-40）"}],
+            "visit": {"min": 60, "max": 90, "note": "沒有找到公開的建議時間，Claude 依園區大小估", "sources": [], "as_of": "2098-11-10"},
+            "as_of": "2098-11-10"})
+        self.write_record("places/tower.json", {
+            "id": "tower", "name": "範例塔", "region": "範例縣", "location": {"lat": 30.0, "lon": 140.0}, "categories": ["sight"],
+            "summary": "展望塔", "season": {"tier": 4, "why": "冬天空氣清澈"}, "sources": [{"url": "https://example.com/tower"}],
+            "visit": {"min": 30, "max": 45, "note": "官網建議", "sources": [source], "as_of": "2098-11-10"}, "as_of": "2098-11-10"})
+        untouched = self.trip.path / "places/old-town.json"
+        shutil.copy(FIXTURES / "demo/trips/2099-01-example-city/places/old-town.json", untouched)
+        before = untouched.read_bytes()
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(cli.main(["migrate"], root=self.root, today=TODAY), 0)
+        self.assertEqual(config.load_config(self.root).format, 6)
+        self.assertIn("trips/2099-01-example-city/places：2 個地點檔改成新欄位（項目名稱的出處移到 source 2 項、同義的項目改用固定名稱 2 項、"
+                      "season.note 改成條列的 season.notes 1 筆、停留時間標明依據 2 筆、來源標題裡的查詢日期移到 as_of 2 項）", out.getvalue())
+        garden = json.loads((self.trip.path / "places/garden.json").read_text(encoding="utf-8"))
+        self.assertEqual(garden["season"], {"tier": 3, "why": "雪吊已經架好", "notes": ["池面可能結冰", "步道（北側。）封閉", "茶屋冬季休息"]})
+        self.assertEqual(garden["facts"], [
+            {"label": "營業", "value": "9:00–16:30", "source": "官網"}, {"label": "費用", "value": "¥600", "source": "官網、2098 年度"},
+            {"label": "公休", "value": "週二"},  # 已經有「休息」，不併成兩列同名
+            {"label": "休息", "value": "年底"}])
+        self.assertEqual(garden["sources"], [{"url": "https://example.com/garden", "title": "範例園官網", "as_of": "2098-11-12"},
+                                             {"url": "https://example.com/other", "title": "（查詢於 2098-13-40）"}])  # 不是真的日期就不動
+        self.assertEqual(list(garden["visit"]), ["min", "max", "by", "note", "sources", "as_of"])
+        self.assertEqual(garden["visit"]["by"], "estimate")
+        tower = json.loads((self.trip.path / "places/tower.json").read_text(encoding="utf-8"))
+        self.assertEqual((tower["visit"]["by"], tower["visit"]["sources"][0]["as_of"]), ("source", "2098-11-12"))
+        self.assertEqual(untouched.read_bytes(), before)  # 已經是新欄位的檔案一個位元組都不動
+        self.assertEqual(checks.run_check(self.root, TODAY)[0], [])
+
+    def test_migrate_v6_helpers(self):
+        self.assertEqual(migration.split_label("營業（官網）"), ("營業", "官網"))
+        self.assertEqual(migration.split_label("費用 (A)（B）"), ("費用", "A、B"))
+        self.assertEqual(migration.split_label("纜車（山頂線）時刻"), ("纜車（山頂線）時刻", ""))  # 中間的括號是名稱的一部分
+        self.assertEqual(migration.split_label("（官網）"), ("（官網）", ""))  # 拆掉就沒有名稱的不拆，留給 check 報
+        self.assertEqual(migration.split_sentences("甲。「乙。丙」丁。\n\n戊"), ["甲", "「乙。丙」丁", "戊"])
+        place = {"visit": {"min": 10, "max": 20, "note": "使用者定的時間：只拍照", "sources": []}, "season": {"note": " \n"}}
+        self.assertEqual(migration.card_fields_v6(place), {"source": 0, "synonym": 0, "notes": 1, "by": 1, "date": 0})
+        self.assertEqual(place, {"visit": {"min": 10, "max": 20, "by": "user", "note": "使用者定的時間：只拍照", "sources": []}, "season": {}})
+        self.assertEqual(migration.card_fields_v6(place), dict.fromkeys(("source", "synonym", "notes", "by", "date"), 0))  # 再跑一次不再改
 
     def test_migrate_refuses_versions_it_cannot_upgrade(self):
         self.set_config(f"format = {config.FORMAT}", f"format = {config.FORMAT + 1}")
@@ -722,6 +771,7 @@ class RepoTest(unittest.TestCase):
                                       root=self.root, today=TODAY), 0)
             self.assertEqual(cli.main(["published", self.trip.slug, "v3"], root=self.root, today=TODAY), 0)
         self.assertEqual(json.loads(state.read_text(encoding="utf-8"))["version"], "v3")
+        self.maxDiff = None
         self.assertEqual(checks.run_check(self.root, TODAY)[0], [])
 
     @unittest.skipUnless(supports_directory_symlinks(), "目前的 Windows 環境無法建立目錄符號連結")
@@ -732,6 +782,7 @@ class RepoTest(unittest.TestCase):
         with contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(cli.main(["published", self.trip.slug, "v2", "--slug", "s"],
                                       root=link, today=TODAY), 0)
+        self.maxDiff = None
         self.assertEqual(checks.run_check(self.root, TODAY)[0], [])
 
     def test_unpublished_source_and_cache_changes_warn(self):
@@ -761,6 +812,7 @@ class RepoTest(unittest.TestCase):
         tool = self.trip.path / "map"
         tool.mkdir()
         (tool / "build.py").write_text("raise RuntimeError('must not run')\n", encoding="utf-8")
+        self.maxDiff = None
         self.assertEqual(checks.run_check(self.root, TODAY)[0], [])
         with contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(cli.main(["render"], root=self.root, today=TODAY), 0)
