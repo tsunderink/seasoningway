@@ -44,7 +44,7 @@ def check_paths(root: Path) -> set[str]:
         raise Problem(f"{OUT}/ 有已追蹤的產物：請先從 Git 索引移除並保留本地檔案")
     paths = new_paths(root)
     outside = {path for path in paths if not data_path(path)} - bootstrap_paths(root, paths)
-    adapters = {path for path in outside if adapter_path(path)}
+    adapters = outside & set(adapter_files(__version__))  # 這版不產生的路徑 upgrade 不會還原，照一般新檔提示
     if adapters:
         raise Problem(f"新增的轉接檔和這版引擎產生的不同，執行 {RUN} upgrade 還原；個人規則寫在 profile/：\n"
                       + "\n".join(sorted(adapters)))

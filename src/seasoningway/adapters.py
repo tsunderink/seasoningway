@@ -376,10 +376,10 @@ def upgrade_repo(root: Path) -> None:
 
 
 def not_utf8_trip_files(root: Path) -> list[str]:
-    """旅程裡 migrate 會讀的 Markdown 與 JSON 中，不是 UTF-8 的（相對路徑）。"""
+    """migrate 會讀的檔案（旅程裡的 Markdown 與 JSON、.gitignore、.gitattributes）中，不是 UTF-8 的（相對路徑）。"""
     bad = []
-    for path in sorted((root / TRIPS).rglob("*")):
-        if path.suffix in (".md", ".json") and path.is_file():
+    for path in [root / ".gitignore", root / ".gitattributes", *sorted((root / TRIPS).rglob("*"))]:
+        if (path.suffix in (".md", ".json") or path.parent == root) and path.is_file():
             try:
                 path.read_bytes().decode("utf-8")
             except UnicodeDecodeError:

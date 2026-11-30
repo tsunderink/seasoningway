@@ -333,6 +333,14 @@ class AdapterTest(DataRepoTest):
                                                "個人規則寫在 profile/：\nAGENTS.md\n"), result.stderr)
         self.assertNotEqual(self.git("rev-parse", "--verify", "HEAD").returncode, 0)  # 沒有 commit
         agents.write_bytes(original)
+        mine = self.root / ".claude/skills/mine/SKILL.md"  # 這版不產生的路徑：upgrade 不會還原，照一般新檔提示
+        mine.parent.mkdir(parents=True)
+        mine.write_text("自訂\n", encoding="utf-8")
+        result = self.cli("save")
+        self.assertTrue(result.stderr.endswith("資料路徑外有新檔，請移到資料路徑內或加到 .gitignore：\n.claude/skills/mine/SKILL.md\n"),
+                        result.stderr)
+        mine.unlink()
+        mine.parent.rmdir()
         self.ok(self.cli("save"))
         self.assertEqual(self.ok(self.git("status", "--porcelain")), "")
 
@@ -423,6 +431,13 @@ class AdapterTest(DataRepoTest):
                                         "trips/2099-01-example-city/research/old.md\n")
         self.assertFalse((self.root / ".githooks/pre-push").exists())
         self.assertIn(f"format = {FORMAT - 1}", config.read_text(encoding="utf-8"))
+        (self.root / "trips/2099-01-example-city/research/old.md").write_text("舊筆記\n", encoding="utf-8")
+        ignore = self.root / ".gitignore"
+        ignore.write_bytes("# 筆記\n".encode("big5") + ignore.read_bytes())  # 規則齊全，但升級第 4 版的 migrate 要讀它
+        result = self.cli("upgrade")
+        self.assertEqual(result.returncode, 1)
+        self.assertTrue(result.stderr.endswith("再升級：\n.gitignore\n"), result.stderr)
+        self.assertFalse((self.root / ".githooks/pre-push").exists())
 
         config.write_bytes(text.replace("# mode", "# 模式").encode("big5", errors="replace"))
         for command in ("check", "status", "upgrade"):  # 以前是沒有檔名的解碼錯誤
