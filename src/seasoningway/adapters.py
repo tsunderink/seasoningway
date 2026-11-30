@@ -106,14 +106,14 @@ def adapter_files(engine: str) -> dict[str, str]:
 class State(Enum):
     """一個路徑相對於這版引擎產生的內容。"""
     SAME = "same"  # 逐位元組相同
-    GENERATED = "generated"  # 含產生標記但內容不同：舊版產生的，或被改過
+    MARKED = "marked"  # 含產生標記但內容不同：舊版產生的，或被改過
     CUSTOM = "custom"  # 不含產生標記
     MISSING = "missing"
     IRREGULAR = "irregular"  # 連結，或不是一般檔案
 
 
 def adapter_state(path: Path, expected: str | None = None) -> State:
-    """init、upgrade、check、save、status 對轉接檔與初始化用的 Git 設定檔都由這裡判定。
+    """check、init、upgrade 判斷轉接檔，save 收新檔，status 認下載的 sw.py，都用這裡的結果。
 
     只比對位元組，不解碼也不轉換換行：不是 UTF-8 的檔案照樣判定，CRLF 版本算內容不同。
     expected 是這版引擎為該路徑產生的內容；這版不產生的路徑不傳。
@@ -127,7 +127,7 @@ def adapter_state(path: Path, expected: str | None = None) -> State:
     data = path.read_bytes()
     if expected is not None and data == expected.encode("utf-8"):
         return State.SAME
-    return State.GENERATED if GENERATED.encode("utf-8") in data else State.CUSTOM
+    return State.MARKED if GENERATED.encode("utf-8") in data else State.CUSTOM
 
 
 def adapter_problems(root: Path, engine: str) -> list[str]:
@@ -138,13 +138,13 @@ def adapter_problems(root: Path, engine: str) -> list[str]:
     if engine != __version__:
         return []
     states = {name: adapter_state(root / name, text) for name, text in adapter_files(__version__).items()}
-    if not any(state in (State.SAME, State.GENERATED) for state in states.values()):
+    if not any(state in (State.SAME, State.MARKED) for state in states.values()):
         return []
     restore = f"執行 {RUN} upgrade 還原；個人規則寫在 profile/"
     messages = {
         State.IRREGULAR: f"：不是一般檔案，刪掉後{restore}",
         State.MISSING: f" 不見了，{restore}",
-        State.GENERATED: f" 被改過，{restore}",
+        State.MARKED: f" 被改過，{restore}",
         State.CUSTOM: f"：已有自訂檔案，請先備份並把個人規則移到 profile/，再執行 {RUN} upgrade",
     }
     return [name + messages[state] for name, state in states.items() if state is not State.SAME]
@@ -176,7 +176,10 @@ def gitignore_update(root: Path) -> str | None:
     path = safe_destination(root, ".gitignore")
     if not path.is_file():
         return project_files()[".gitignore"]
-    previous = path.read_text(encoding="utf-8")
+    try:
+        previous = path.read_text(encoding="utf-8")
+    except UnicodeError:
+        raise Problem(".gitignore：不是 UTF-8，無法補上忽略規則，請先轉成 UTF-8") from None
     lines = previous.splitlines()
     missing = [line for line in project_files()[".gitignore"].splitlines() if line not in lines]
     return previous.rstrip("\n") + "\n" + "".join(f"{line}\n" for line in missing) if missing else None
@@ -220,7 +223,7 @@ def obsolete_adapters(root: Path, updates: dict[str, str]) -> tuple[list[str], l
     obsolete, custom = [], []
     for path in sorted(candidates - current):
         state = State.IRREGULAR if path.resolve() != path else adapter_state(path)
-        if state is State.GENERATED:
+        if state is State.MARKED:
             obsolete.append(path.relative_to(root).as_posix())
         elif state is not State.MISSING:
             custom.append(path.relative_to(root).as_posix())

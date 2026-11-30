@@ -108,7 +108,10 @@ def auto_upgrade(root: Path, today: date) -> str | None:
     cfg = load_config(root, validate=False)  # 剛快轉同步過，可能已由別處升級
     if not upgrade_due(cfg):
         return engine_warning(cfg)
-    upgrade_repo(root)
+    try:
+        upgrade_repo(root)
+    except Problem as error:
+        raise Problem(f"自動升級到引擎 {__version__} 沒有完成：{error}") from error
     try:
         cmd_save(argparse.Namespace(check=False, message=f"升級引擎到 {__version__}"), root, today)
     except Problem as error:

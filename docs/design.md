@@ -116,7 +116,7 @@ AGENTS.md 等轉接檔     由 init、upgrade 產生（adapters.md）
 - 資料格式以 `format` 記錄。改紀錄 schema 或旅程 README 的欄位時：遞增 `config.FORMAT`，在 `project.MIGRATIONS` 新增自前一版升級的步驟，以虛構資料測試。`migrate` 支援自第 `project.OLDEST` 版起升級。
 - 資料 repo 的 `seasoningway.toml` 記 `engine = "X.Y.Z"`。`upgrade` 同步更新它、CI 的 `uses:` 版本與轉接檔。
 - 安裝的引擎與 `engine` 的 major.minor 不同時：`status` 提醒，`save` 拒絕保存，避免以錯誤格式寫入。
-- 自動升級：安裝的引擎是已發布版本（非可編輯安裝）且比 `engine` 新時，`status` 在快轉同步後執行 `upgrade` 與 `save`。工作區不乾淨、設定有格式以外的問題或沒有 Git 作者時不升級，只提醒。`sw.py` 在 `status` 時安裝最新正式版（[adapters.md](adapters.md#swpy)），因此以 `python3 sw.py status` 開場即可跟上新版。
+- 自動升級：安裝的引擎是已發布版本（非可編輯安裝）且比 `engine` 新時，`status` 在快轉同步後執行 `upgrade` 與 `save`。工作區不乾淨、設定有格式以外的問題或沒有 Git 作者時不升級，只提醒。`upgrade` 停下（例如轉接檔路徑上有自訂檔案）時提醒升級沒有完成，照常列出旅程。`sw.py` 在 `status` 時安裝最新正式版（[adapters.md](adapters.md#swpy)），因此以 `python3 sw.py status` 開場即可跟上新版。
 
 舊資料 repo：
 

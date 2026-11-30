@@ -323,7 +323,8 @@ class SaveTest(unittest.TestCase):
         head = self.git(self.root, "rev-parse", "HEAD")
         with mock.patch("seasoningway.status.editable_install", return_value=False):
             _, output = self.invoke("status")
-        self.assertIn("AGENTS.md：已有自訂檔案，請先備份並把個人規則移到 profile/", output)
+        self.assertIn(f"自動升級到引擎 {__version__} 沒有完成：AGENTS.md：已有自訂檔案，請先備份並把個人規則移到 profile/",
+                      output)
         self.assertNotIn("codec", output)
         self.assertIn(SLUG, output)  # 照常列出旅程
         self.assertEqual((self.root / "AGENTS.md").read_bytes(), custom)

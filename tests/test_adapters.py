@@ -275,9 +275,9 @@ class AdapterTest(DataRepoTest):
         self.assertIs(adapter_state(path, text), State.MISSING)
         for content, state in (
             (data, State.SAME),
-            (data.replace(b"\n", b"\r\n"), State.GENERATED),
-            (b"\xef\xbb\xbf" + data, State.GENERATED),  # BOM
-            (data + b"\xff", State.GENERATED),  # 含標記但不是 UTF-8
+            (data.replace(b"\n", b"\r\n"), State.MARKED),
+            (b"\xef\xbb\xbf" + data, State.MARKED),  # BOM
+            (data + b"\xff", State.MARKED),  # 含標記但不是 UTF-8
             (NOT_UTF8, State.CUSTOM),
             (text.encode("utf-16"), State.CUSTOM),  # 標記不是 UTF-8 編碼就不算
             (b"", State.CUSTOM),
@@ -286,7 +286,7 @@ class AdapterTest(DataRepoTest):
                 path.write_bytes(content)
                 self.assertIs(adapter_state(path, text), state)
         path.write_bytes(data)
-        self.assertIs(adapter_state(path), State.GENERATED)  # 這版不產生的路徑沒有可比對的內容
+        self.assertIs(adapter_state(path), State.MARKED)  # 這版不產生的路徑沒有可比對的內容
         link = self.root / "link.md"
         link.symlink_to(path)
         self.assertIs(adapter_state(link, text), State.IRREGULAR)  # 連到內容相同的檔案也不算
@@ -403,10 +403,15 @@ class AdapterTest(DataRepoTest):
         self.assertTrue((self.root / ".codex/hooks.json").is_dir())
         self.assertTrue((self.root / "AGENTS.md").is_file())
 
-    def test_upgrade_from_engine_0_7_0_restores_exact_adapters_and_saves(self):
-        """engine 釘在 0.7.0 的資料 repo：check 不比對，upgrade 後轉接檔與這版產生的逐位元組相同，save 收得進去。"""
+    def test_upgrade_from_older_engine_restores_exact_adapters_and_saves(self):
+        """engine 是 0.7.0 的資料 repo：check 不比對，upgrade 後轉接檔與這版產生的逐位元組相同，save 收得進去。
+
+        舊版的內容以這版範本產生，再改一個檔案代表範本後來改過；只有 check.yml 真的帶版本。
+        """
         self.initialize()
-        for name, text in adapter_files("0.7.0").items():
+        old = adapter_files("0.7.0")
+        old["AGENTS.md"] += "\n- 舊版範本才有的規則。\n"
+        for name, text in old.items():
             self.write(name, text)
         config = self.root / "seasoningway.toml"
         self.write("seasoningway.toml", config.read_text(encoding="utf-8").replace(
@@ -426,8 +431,21 @@ class AdapterTest(DataRepoTest):
         self.ok(self.cli("save"))
         self.assertIn("save --check 通過", self.ok(self.cli("save", "--check")))
         changed = self.ok(self.git("diff-tree", "--no-commit-id", "--name-only", "-r", "HEAD")).splitlines()
-        self.assertEqual(set(changed), {".github/workflows/check.yml", "seasoningway.toml"})
+        self.assertEqual(set(changed), {".github/workflows/check.yml", "AGENTS.md", "seasoningway.toml"})
         self.assertEqual(self.ok(self.git("status", "--porcelain")), "")
+
+    def test_non_utf8_gitignore_stops_init_and_upgrade_before_writing(self):
+        self.initialize()
+        self.ok(self.cli("save"))
+        ignore = self.root / ".gitignore"
+        ignore.write_bytes("/筆記/\n".encode("big5"))
+        (self.root / ".githooks/pre-push").unlink()  # 沒被擋下的話會補回來
+        for command in ("upgrade", "init"):
+            with self.subTest(command=command):
+                result = self.cli(command)
+                self.assertEqual(result.returncode, 1)
+                self.assertEqual(result.stderr, "錯誤：.gitignore：不是 UTF-8，無法補上忽略規則，請先轉成 UTF-8\n")
+                self.assertFalse((self.root / ".githooks/pre-push").exists())
 
     def test_refuses_to_overwrite_custom_file_and_avoids_initializing_nested_repo(self):
         self.write("AGENTS.md", "# 自訂規則\n")
