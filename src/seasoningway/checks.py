@@ -45,13 +45,13 @@ def check_research(root: Path) -> list[str]:
 # repo 只有規劃助理在讀。能用程式判斷的整理規則寫在這裡，不只寫在 AGENTS.md（AGENTS.md 只寫原則，指到這裡）。
 # ✗ 擋下：壞的相對連結、合併衝突留下的標記。
 # ⚠️ 提醒（開場的 status 會列出，碰到那個檔案的回合順手修）：同一段重複引用同一來源、沒人連到或提到的研究筆記、
-#   「已決定」裡的「見下」、README 各段項數、字數預算、「待決定」連到或提到的筆記有過期引用、
+#   「已決定」裡的「見下」、README 各段項數、字數預算、「待決定」連到的筆記有過期引用、
 #   旅程資料夾裡同層沒有 README、或 README 沒提到的程式（.py、.mjs）、「已決定」開頭沒寫日期、「下一步」開頭沒寫誰做、
 #   不是助理（ASSISTANTS）做的「下一步」要訂東西卻沒連到 bookings.json、待訂的項目過了 book_on、artifact 的檔案改了還沒重新發布（published.json）、出發前 60 天內還沒有入境規定的筆記。
 
 LINK_RE = re.compile(r"\]\(([^)\s]+)\)")
-# 一串路徑字元；提及從裡面挑（research_refs）。接在 ?=&# 後面的是網址的參數或錨點，不取
-PATH_TOKEN_RE = re.compile(r"(?<![?=&#A-Za-z0-9_./%-])[A-Za-z0-9_./%-]+")
+PATH_TOKEN_RE = re.compile(r"[A-Za-z0-9_./%-]+")  # 一串路徑字元；提及從裡面挑（research_refs）
+URL_RE = re.compile(r"[a-z][a-z0-9+.-]*://[!-~]+", re.I)
 CONFLICT_RE = re.compile(rb"^(?:<{7}|>{7})(?: |$)", re.M)
 BINARY_SUFFIXES = (".jpg", ".jpeg", ".png", ".webp", ".gif", ".pdf")
 CODE_RE = re.compile(r"`[^`]*`")
@@ -76,9 +76,9 @@ def prose(text: str) -> str:
 def research_refs(text: str, slug: str) -> list[str]:
     """文字裡沒加連結、提到這一趟（slug）研究筆記的路徑，回傳相對於旅程資料夾的寫法：research/….md、./research/….md，
     或從 repo 根目錄寫起的 trips/<slug>/research/….md（check 的提醒和指引用這種寫法）。
-    整串路徑要剛好是這幾種：別趟旅程的路徑、網址、x.md.bak、含 .. 的不算。HTML 註解裡的不算；行內程式碼裡的算，路徑常用反引號括起來。"""
+    整串路徑要剛好是這幾種：別趟旅程的路徑、網址、x.md.bak、含 .. 的不算。註解和行內程式碼裡的照算，漏提醒比誤報「沒用就刪」好。"""
     refs = []
-    for token in PATH_TOKEN_RE.findall(COMMENT_RE.sub("", text)):
+    for token in PATH_TOKEN_RE.findall(URL_RE.sub(" ", text)):
         ref = unquote(token.rstrip("_.").lstrip("_")).removeprefix("./").removeprefix(f"{TRIPS}/{slug}/")
         if ref.startswith("research/") and ref.endswith(".md") and ".." not in ref.split("/") and "\0" not in ref:
             refs.append(ref)
@@ -93,13 +93,14 @@ def json_strings(value) -> list[str]:
 
 
 def mention_text(path: Path, text: str) -> str:
-    """找提及用的文字。JSON 取解析後的字串值：原始文字裡 \\n 這類跳脫會黏在路徑前面，鍵也不算
+    """找提及用的文字。Markdown 去掉連結的目標：連結相對於所在的檔案，linked_notes 另外算。
+    JSON 取解析後的字串值：原始文字裡 \\n 這類跳脫會黏在路徑前面，鍵也不算
     （發布紀錄的 inputs 以旅程的每個檔案為鍵）；解析不了就用原始文字。"""
     if path.suffix != ".json":
-        return text
+        return LINK_RE.sub("", text)
     try:
         return "\n".join(json_strings(json.loads(text)))
-    except ValueError:
+    except (ValueError, RecursionError):
         return text
 
 
@@ -267,14 +268,13 @@ def entry_missing(trip: Trip, today: date) -> list[str]:
 
 
 def stale_for_decisions(root: Path, trip: Trip, today: date) -> list[str]:
-    """「待決定」連到或提到的研究筆記有超過 STALE_DAYS 天的引用：做決定前要重查。其他筆記不提醒，免得雜訊蓋過重點。"""
+    """「待決定」連到的研究筆記有超過 STALE_DAYS 天的引用：做決定前要重查。其他筆記不提醒，免得雜訊蓋過重點。"""
     targets = []
-    readme = trip.path / "README.md"  # 先去掉整份的註解再分段：註解可以跨行，和孤兒筆記的判定一致
-    lines = section_lines(readme, "待決定", COMMENT_RE.sub("", readme.read_text(encoding="utf-8")))
-    paths = [trip.path / link_path(t) for line in lines for t in LINK_RE.findall(prose(line))]
-    for path in paths + [trip.path / r for r in research_refs("\n".join(lines), trip.slug)]:
-        if "/research/" in path.as_posix() and path.suffix == ".md" and path.is_file() and path not in targets:
-            targets.append(path)
+    for line in section_lines(trip.path / "README.md", "待決定"):
+        for target in LINK_RE.findall(prose(line)):
+            path = trip.path / link_path(target)
+            if "/research/" in path.as_posix() and path.suffix == ".md" and path.is_file() and path not in targets:
+                targets.append(path)
     warnings = []
     for path in targets:
         old = [d for d in ACCESSED_RE.findall(path.read_text(encoding="utf-8"))

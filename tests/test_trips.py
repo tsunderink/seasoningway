@@ -597,23 +597,28 @@ class RepoTest(unittest.TestCase):
         readme = self.trip.path / "README.md"
         readme.write_text(readme.read_text(encoding="utf-8").replace(  # README 裡沒加連結的提及
             "## 已決定\n", "## 已決定\n\n- 2026-11-17：晚餐照 research/food/ramen.md 的候選，票價見 `./research/tickets.md`\n"
-            "<!-- 舊：research/unused.md 不用了 -->\n"  # 反引號裡的算，HTML 註解裡的不算
             "- 2026-11-17：備份 research/unused.md.bak、research/../research/unused.md、trips/2099-02-other/research/unused.md、"
-            "https://example.com/view?file=research/unused.md#research/unused.md 都不算，research/%00.md 不會讓檢查中斷\n"),
+            "https://example.com/view?file=research/unused.md#research/unused.md、https://example.com/?q=a+research/unused.md"
+            " 都不算，research/%00.md 不會讓檢查中斷\n"),
             encoding="utf-8")
         (self.trip.path / "research" / "food" / "ramen.md").write_text(  # 子資料夾的筆記提到的路徑也相對於旅程資料夾
             f"- 事實{cite}\n- 車班見 _trips/{self.trip.slug}/research/transport.md_.\n", encoding="utf-8")  # 從 repo 根目錄寫起的也算
         (self.trip.path / "research" / "unused.md").write_text(f"- 事實{cite}\n- 本檔 research/unused.md\n", encoding="utf-8")  # 自己提到自己不算
+        nested = self.trip.path / "notes" / "research" / "unused.md"  # 子資料夾裡的連結相對於所在的檔案，指的是另一份
+        nested.parent.mkdir(parents=True)
+        nested.write_text(f"- 事實{cite}\n", encoding="utf-8")
+        (self.trip.path / "notes" / "README.md").write_text("- 見 [筆記](research/unused.md)\n", encoding="utf-8")
         problems, warnings = checks.run_check(self.root, TODAY)
         self.assertEqual(problems, [])
         joined = "\n".join(warnings)
         for name in ("lodging.md", "ramen.md", "transport.md", "tickets.md", "bus.md", "my note.md"):
             self.assertNotIn(f"{name}：沒有任何檔案連到它", joined)
-        self.assertIn("research/unused.md：沒有任何檔案連到它", joined)
+        self.assertIn(f"{self.trip.slug}/research/unused.md：沒有任何檔案連到它", joined)
+        self.assertNotIn("notes/research/unused.md：沒有任何檔案連到它", joined)
         with contextlib.redirect_stdout(io.StringIO()):  # 發布紀錄的 inputs 列出每個檔案，不算提及
             self.assertEqual(cli.main(["published", self.trip.slug, "v1", "--slug", "s"], root=self.root, today=TODAY), 0)
         self.assertIn("research/unused.md", (self.trip.path / "published.json").read_text(encoding="utf-8"))
-        self.assertIn("research/unused.md：沒有任何檔案連到它", "\n".join(checks.run_check(self.root, TODAY)[1]))
+        self.assertIn(f"{self.trip.slug}/research/unused.md：沒有任何檔案連到它", "\n".join(checks.run_check(self.root, TODAY)[1]))
 
     def test_encoded_links_and_nested_notes_budget(self):
         self.set_config('# mode = "main"', 'mode = "main"')
@@ -655,24 +660,6 @@ class RepoTest(unittest.TestCase):
         readme.write_text(text.replace("## 待決定\n", "## 待決定\n\n- 住哪間（[hotel](research/hotel.md)）\n"), encoding="utf-8")
         _, warnings = checks.run_check(self.root, TODAY)
         self.assertIn("hotel.md：「待決定」用到它，有 1 處引用超過 30 天（最舊 2026-09-01）", "\n".join(warnings))
-        readme.write_text(text.replace("## 待決定\n", "## 待決定\n\n- 住哪間（research/hotel.md）\n"), encoding="utf-8")  # 沒加連結的提及也算
-        _, warnings = checks.run_check(self.root, TODAY)
-        self.assertEqual("\n".join(warnings).count("hotel.md：「待決定」用到它，有 1 處引用超過 30 天"), 1)
-        self.assertNotIn("hotel.md：沒有任何檔案連到它", "\n".join(warnings))
-        readme.write_text(text.replace("## 待決定\n", f"## 待決定\n\n- 住哪間（見 trips/{self.trip.slug}/research/hotel.md）\n"), encoding="utf-8")
-        _, warnings = checks.run_check(self.root, TODAY)
-        self.assertIn("hotel.md：「待決定」用到它", "\n".join(warnings))  # 從 repo 根目錄寫起的路徑
-        self.assertNotIn("hotel.md：沒有任何檔案連到它", "\n".join(warnings))
-        readme.write_text(text.replace("## 待決定\n", "## 待決定\n\n- 住哪間 <!-- 先前的候選：\n  research/hotel.md -->\n"), encoding="utf-8")
-        _, warnings = checks.run_check(self.root, TODAY)
-        self.assertNotIn("hotel.md：「待決定」用到它", "\n".join(warnings))  # 跨行的註解裡的不算，兩種提醒的判定一致
-        self.assertIn("hotel.md：沒有任何檔案連到它", "\n".join(warnings))
-        for commented in ("<!-- 先前的候選：\n- research/hotel.md\n-->\n", "- 住哪間 <!-- 先前的候選：\n  [hotel](research/hotel.md) -->\n"):
-            with self.subTest(commented=commented):  # 註解從行首開始、註解裡是連結，也一樣
-                readme.write_text(text.replace("## 待決定\n", "## 待決定\n\n" + commented), encoding="utf-8")
-                _, warnings = checks.run_check(self.root, TODAY)
-                self.assertNotIn("hotel.md：「待決定」用到它", "\n".join(warnings))
-                self.assertIn("hotel.md：沒有任何檔案連到它", "\n".join(warnings))
 
     def test_entry_note_required_close_to_departure(self):
         readme = self.trip.path / "README.md"
