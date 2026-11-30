@@ -4,6 +4,7 @@ import json
 import os
 import re
 import shutil
+import sys
 import tomllib
 from enum import Enum
 from pathlib import Path
@@ -116,7 +117,7 @@ class State(Enum):
 
 
 def adapter_state(path: Path, expected: str | None = None) -> State:
-    """check、init、upgrade 判斷轉接檔，save 收新檔，status 認下載的 sw.py，都用這裡的結果。
+    """check、init、upgrade 判斷轉接檔，save 收新增的轉接檔與 Git 設定檔，status 認下載的 sw.py，都用這裡的結果。
 
     只比對位元組，不解碼也不轉換換行：不是 UTF-8 的檔案照樣判定，CRLF 版本算內容不同。
     expected 是這版引擎為該路徑產生的內容；這版不產生的路徑不傳。
@@ -343,6 +344,8 @@ def undo_project(bare: Path, clone: Path) -> None:
     if bare.is_dir() and run_git(bare, "for-each-ref", "--count=1").stdout.strip():
         return
     shutil.rmtree(bare, ignore_errors=True)
+    if bare.exists():  # 留下半個 data.git 會被當成已有資料
+        print(f"提醒：刪不掉沒建完的 {bare}，請刪除後再執行一次", file=sys.stderr)
     (storage.data_dir() / LAUNCHER).unlink(missing_ok=True)
     if clone.is_dir() and not clone.is_symlink():
         for child in clone.iterdir():
@@ -531,9 +534,13 @@ def init_project(today) -> int:
 
 
 def cmd_init(args, root: Path, today) -> int:
+    if getattr(args, "repo", None) is not None and not args.repo.strip():
+        raise Problem("--repo 要接 repo 網址，例如 https://github.com/<帳號>/<repo>.git")
     chosen = [flag for flag in ("project", "here", "repo") if getattr(args, flag, None)]
     if len(chosen) > 1:
         raise Problem("--project、--here、--repo 只能選一個")
+    if getattr(args, "repo", None) and getattr(args, "root", None) is not None:
+        raise Problem("--repo 把 repo clone 到家目錄，不能和 --root 一起用")
     if getattr(args, "preview", False):
         return init_preview(args)
     if args.project:
@@ -611,10 +618,12 @@ def upgrade_repo(root: Path) -> None:
 
 def not_utf8_trip_files(root: Path, fmt: int) -> list[str]:
     """從第 fmt 版升級時 migrate 會讀的檔案中，不是 UTF-8 的（相對路徑）：旅程裡的 Markdown 與 JSON，
-    升到第 4 版時還有 .gitignore、.gitattributes（migration.upgrade_v4）。"""
+    升到第 4 版時還有 .gitignore、.gitattributes 與旅程的 map/index.html（migration.upgrade_v4）。"""
     bad = []
-    for path in [*([root / ".gitignore", root / ".gitattributes"] if fmt < 4 else []), *sorted((root / TRIPS).rglob("*"))]:
-        if (path.suffix in (".md", ".json") or path.parent == root) and path.is_file():
+    old = fmt < 4
+    for path in [*([root / ".gitignore", root / ".gitattributes"] if old else []), *sorted((root / TRIPS).rglob("*"))]:
+        page = old and path.parent.name == "map" and path.name == "index.html" and path.parent.parent.parent == root / TRIPS
+        if (path.suffix in (".md", ".json") or path.parent == root or page) and path.is_file():
             try:
                 path.read_bytes().decode("utf-8")
             except UnicodeDecodeError:

@@ -90,7 +90,7 @@ def prose(text: str) -> str:
 def research_refs(text: str, slug: str) -> list[str]:
     """文字裡沒加連結、提到這一趟（slug）研究筆記的路徑，回傳相對於旅程資料夾的寫法：research/….md、./research/….md，
     或從 repo 根目錄寫起的 trips/<slug>/research/….md（check 的提醒和指引用這種寫法）。
-    整串路徑要剛好是這幾種：別趟旅程的路徑、網址、x.md.bak、含 .. 的不算。註解和行內程式碼裡的照算，漏提醒比誤報「沒用就刪」好。"""
+    整串路徑要剛好是這幾種：別趟旅程的路徑、網址、x.md.bak、含 .. 的不算。註解、行內程式碼和程式碼區塊裡的照算，漏提醒比誤報「沒用就刪」好。"""
     refs = []
     for token in PATH_TOKEN_RE.findall(URL_RE.sub(" ", text)):
         ref = unquote(token.rstrip("_.").lstrip("_")).removeprefix("./").removeprefix(f"{TRIPS}/{slug}/")

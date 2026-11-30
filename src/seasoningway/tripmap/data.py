@@ -13,6 +13,8 @@ DEFAULT_TEXTS = {
     "lodging_note": "放具體的旅館和酒店；想加哪一家，把名字告訴 Claude。",
     "region_word": "地區",
 }
+# 沒有路網（cache/roads.txt）時時數全是直線估算，頁尾不寫沿道路
+STRAIGHT_NOTE = DEFAULT_TEXTS["drive_note"].replace("開車路線與時數沿 OpenStreetMap 的主要道路粗估", "開車時數以直線距離粗估")
 
 
 def load_json(path: Path):
@@ -217,6 +219,6 @@ def page_data(t: MapTrip) -> dict:
             "short": cfg["short_title"], "storage": cfg["storage_prefix"], "view": view,
             "region_order": cfg.get("region_order", []), "season": cfg["season"]["label"], "tiers": cfg["season"]["tiers"],
             "ratings": cfg.get("ratings", []), "credits": cfg.get("basemap", {}).get("credits", []),
-            "texts": {**DEFAULT_TEXTS, **cfg.get("texts", {})},
+            "texts": {**DEFAULT_TEXTS, **({} if roads else {"drive_note": STRAIGHT_NOTE}), **cfg.get("texts", {})},
         },
     }

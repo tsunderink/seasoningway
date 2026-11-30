@@ -205,12 +205,15 @@ class MapTest(unittest.TestCase):
         self.assertNotIn("tile.openstreetmap.org", page)
         self.assertFalse((out / "base").exists())
         self.assertFalse(base["roads"])
+        self.assertIn("開車時數以直線距離粗估", page)  # 沒有路網：頁尾不寫沿道路
+        self.assertNotIn("沿 OpenStreetMap 的主要道路粗估", page)
         self.check_blank_credit(out, "這個地區還沒有底圖", "出處")
         # 有路網時路網來自 OSM，出處要看得到
         roads.write_bin({1: (35.0, 135.0), 2: (35.0, 135.01)}, [(1, 2, 5, False, False, 1.0, [])], self.trip / "cache/roads.txt")
         self.write("cache/roads.json", {"asof": "2099-01-01", "snap": {}})
         with contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(cli.main(["render", self.slug], root=self.root, today=self.today), 0)
+        self.assertIn("沿 OpenStreetMap 的主要道路粗估", (out / "index.html").read_text(encoding="utf-8"))
         self.check_blank_credit(out, "這個地區還沒有底圖・路網 © OpenStreetMap 貢獻者（ODbL）", "© OpenStreetMap")
 
     def check_blank_credit(self, out: Path, credit: str, info: str) -> None:

@@ -1,4 +1,6 @@
 """旅程資料存在 Claude Code project 資料夾（storage.py、init --project、sessions/* 併回、資料夾的 sw.py）。"""
+import contextlib
+import io
 import os
 import subprocess
 import sys
@@ -8,7 +10,7 @@ from pathlib import Path
 from unittest import mock
 
 from fixture_project import FOLDER_ENV, INSTALL_ENV, TEST_SOURCE, fake_engine
-from seasoningway import __version__
+from seasoningway import __version__, adapters, storage
 from seasoningway.adapters import LAUNCHER, adapter_files
 from seasoningway.status import prune_sessions
 from test_adapters import DataRepoTest
@@ -64,8 +66,16 @@ class ProjectFolderTest(ProjectFolderBase):
         self.assertIn("「不安裝」", output)
         self.assertIn("不要提議改用其他方式規劃", output)  # 不安裝＝不規劃
         self.assertIn("當作重新安裝", output)
-        self.assertNotIn("project 資料夾」", output)
+        self.assertNotIn("project 資料夾", output)  # 沒有 project 時不提 project 資料夾的舊資料
+        self.assertIn("舊資料留在哪裡（他自己的 GitHub repo）", output)
         self.assertFalse((self.root / "seasoningway.toml").exists())
+        for args, message in ((("init", "--repo", ""), "--repo 要接 repo 網址"),
+                              (("--root", str(self.root), "init", "--repo", "https://example.invalid/a/b.git"),
+                               "不能和 --root 一起用")):
+            result = self.cli(*args)
+            self.assertEqual(result.returncode, 1)
+            self.assertIn(message, result.stderr)
+        self.assertEqual(list(self.home.iterdir()), [])
 
         self.folder.mkdir()
         output = self.ok(self.cli("init"))  # project 裡：預設安裝在 project 資料夾
@@ -432,14 +442,65 @@ class FolderLauncherTest(ProjectFolderBase):
             path.rmdir() if path.is_dir() and not path.is_symlink() else path.unlink()
         self.ok(self.git("init", "--quiet", "--initial-branch=main", cwd=self.clone))  # 像 clone 到還沒保存的 data.git
         self.ok(self.git("remote", "add", "origin", self.bare.as_posix(), cwd=self.clone))
+        self.ok(self.git("symbolic-ref", "HEAD", "refs/heads/master", cwd=self.clone))  # 舊版 Git 的空 clone 停在 master
         sw = load_launcher(self.folder / "seasoningway/sw.py")
         real = subprocess.run
+        forwarded = []
 
         def run(args, **kwargs):
             if args[0] == sys.executable:
+                forwarded.append((args, kwargs.get("cwd")))
                 return subprocess.CompletedProcess(args, 0)
             return real(args, **kwargs)
 
         with mock.patch.object(sw.subprocess, "run", side_effect=run):
             self.assertEqual(sw.main(["status"]), 0)
         self.assertTrue((self.clone / "seasoningway.toml").is_file())
+        self.assertEqual(self.ok(self.git("branch", "--show-current", cwd=self.clone)).strip(), "main")
+        self.assertEqual(self.ok(self.git("rev-parse", "--abbrev-ref", "main@{upstream}", cwd=self.clone)).strip(),
+                         "origin/main")
+        self.assertEqual(forwarded, [([sys.executable, str(self.clone / LAUNCHER), "status"], self.clone)])
+
+    def test_empty_clone_reports_a_failed_catch_up(self):
+        self.create_project()
+        for path in sorted(self.clone.rglob("*"), reverse=True):
+            path.rmdir() if path.is_dir() and not path.is_symlink() else path.unlink()
+        self.ok(self.git("init", "--quiet", "--initial-branch=main", cwd=self.clone))
+        self.ok(self.git("remote", "add", "origin", self.bare.as_posix(), cwd=self.clone))
+        for ref in self.remote("for-each-ref", "--format=%(refname)").split():  # 像建立時沒有完成第一次保存
+            self.remote("update-ref", "-d", ref)
+        result = self.folder_sw("status")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("讀不到 project 資料夾裡旅程資料的 main（", result.stderr)
+        self.assertIn("還沒有第一次保存", result.stderr)
+
+
+class CleanupTest(ProjectFolderBase):
+    def test_undo_project_reports_a_data_git_it_cannot_delete(self):
+        self.bare.mkdir(parents=True)
+        (self.bare / "HEAD").write_text("ref: refs/heads/main\n", encoding="utf-8")  # 沒建完：沒有任何分支
+        stderr = io.StringIO()
+        with mock.patch.object(adapters.shutil, "rmtree"), contextlib.redirect_stderr(stderr):
+            adapters.undo_project(self.bare, self.clone)
+        self.assertIn(f"刪不掉沒建完的 {self.bare}", stderr.getvalue())
+        stderr = io.StringIO()
+        with contextlib.redirect_stderr(stderr):
+            adapters.undo_project(self.bare, self.clone)
+        self.assertEqual(stderr.getvalue(), "")
+        self.assertFalse(self.bare.exists())
+
+    def test_init_in_a_project_with_root_does_not_claim_a_git_repo(self):
+        self.folder.mkdir()
+        message = storage.init_route(False)
+        self.assertIn("目前目錄或 --root 指定的目錄", message)
+        self.assertNotIn("另有 Git repo", message)
+
+    def test_upgrade_check_covers_the_old_map_page(self):
+        page = self.root / "trips/2099-01-example-city/map/index.html"
+        page.parent.mkdir(parents=True)
+        page.write_bytes("地圖".encode("big5"))
+        other = self.root / "trips/2099-01-example-city/map/photos/index.html"  # migrate 不讀
+        other.parent.mkdir()
+        other.write_bytes("地圖".encode("big5"))
+        self.assertEqual(adapters.not_utf8_trip_files(self.root, 3), ["trips/2099-01-example-city/map/index.html"])
+        self.assertEqual(adapters.not_utf8_trip_files(self.root, 4), [])

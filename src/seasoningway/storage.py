@@ -66,9 +66,11 @@ def repo_instructions(url: str, clone: str) -> str:
 DECLINED = ("在 project 的 thread 裡，告訴主對話：使用者選擇不安裝，請它不要提議改用其他方式規劃旅程。"
             "你自己也不提議。")
 # 換安裝位置（使用者決定：當作重新安裝）。引擎不搬移也不刪除舊資料，舊位置要讓使用者知道
-REINSTALL = ("使用者要換安裝位置（安裝中途或安裝完成後都算）：當作重新安裝，回到第一步重新發安裝選項卡，"
+def reinstall(in_project: bool = True) -> str:
+    old = "project 資料夾的 seasoningway/data.git，或他自己的 GitHub repo" if in_project else "他自己的 GitHub repo"
+    return ("使用者要換安裝位置（安裝中途或安裝完成後都算）：當作重新安裝，回到第一步重新發安裝選項卡，"
              "新位置照它的步驟重新確認 project 指示。已經建立過資料的話，告訴使用者舊資料留在哪裡"
-             "（project 資料夾的 seasoningway/data.git，或他自己的 GitHub repo），引擎不會搬移或刪除；"
+             f"（{old}），引擎不會搬移或刪除；"
              "換回已有舊資料的位置時沿用那份資料。")
 
 
@@ -84,7 +86,7 @@ def installer() -> str:
                    "使用者沒有 repo，或指令失敗（沒有權限、網址錯誤等），說明原因後回到第一步，重新發這張選項卡")
     options.append("「不安裝」：不建立任何東西。告訴使用者沒安裝就不能規劃，之後隨時再貼一次 seasoningway 的網址就能重新安裝，"
                    f"然後停止規劃。{DECLINED}")
-    lines = "\n".join(f"{n}. {text}" for n, text in enumerate(options, 1)) + "\n" + REINSTALL
+    lines = "\n".join(f"{n}. {text}" for n, text in enumerate(options, 1)) + "\n" + reinstall(in_project)
     relay = ("在 project 的 thread 裡，發卡後就把這張卡的編號交給主對話（coordinator），請它用這個編號顯示同一張卡、"
              "不另發新卡、不改寫成一句問句，也不轉達其他內容；使用者在哪邊按都算。"
              "選了安裝位置後照 --preview 印出的步驟做，project 指示加入並確認之前不建立任何東西。\n"
@@ -117,7 +119,7 @@ def paste_steps(check: str, command: str) -> str:
             "傳好後再讀回確認。\n"
             "4. 使用者按「取消安裝」：沒有安裝，什麼都沒建立。告訴使用者沒安裝就不能規劃，"
             f"之後再貼一次 seasoningway 的網址就能重新安裝，然後停止。{DECLINED}\n"
-            f"{REINSTALL}\n"
+            f"{reinstall()}\n"
             "安裝完成之前不問旅程的問題、不開始規劃；主對話請你先繼續也一樣等。\n")
 
 
@@ -129,9 +131,9 @@ def init_route(has_origin: bool) -> str | None:
                     f"之後在 ~/{CLONE}/ 照其 AGENTS.md 工作。project 指示要你改用自己的 GitHub repo 時（換過安裝位置），"
                     f"照 project 指示做，這份是舊資料、不要用；使用者要換回這裡，執行 {RUN} init --project --preview 照它的步驟做。使用者要改存到自己的 GitHub repo 時，當作重新安裝："
                     f"執行 {RUN} init --repo <網址> --preview 照它的步驟做，並告訴使用者舊資料留在 {data_git()}，不會搬移或刪除")
-        return (f"這個對話在 Claude Code project 裡，目前目錄另有 Git repo，不確定旅程資料要存哪裡。"
+        return (f"這個對話在 Claude Code project 裡，卻要在目前目錄或 --root 指定的目錄建立，不確定旅程資料要存哪裡。"
                 f"預設存在 project 資料夾：執行 {RUN} init --project --preview，照它印出的步驟做；"
-                f"使用者明確要用目前目錄的 repo 時才執行 {RUN} init --here。"
+                f"使用者明確要用那個目錄時才執行 {RUN} init --here。"
                 f"已經用自己的 repo 安裝過、現在改存 project 資料夾的話，告訴使用者舊資料留在那個 repo，不會搬移或刪除")
     if has_origin:
         return None
