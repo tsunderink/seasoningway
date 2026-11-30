@@ -396,6 +396,7 @@ class RepoTest(unittest.TestCase):
         self.assertEqual(migration.split_label("費用（大人）（官網）", {"官網"}.__contains__), ("費用（大人）", "官網"))
         self.assertEqual(migration.split_label("費用（官網）（大人）", {"官網"}.__contains__), ("費用（官網）（大人）", ""))
         self.assertEqual(migration.split_sentences("甲。「乙。丙」丁。\n\n戊"), ["甲", "「乙。丙」丁", "戊"])
+        self.assertEqual(migration.split_sentences("- 甲。\n* 見[乙。丙](https://example.com/a)\n・丁\n-5 度"), ["甲", "見[乙。丙](https://example.com/a)", "丁", "-5 度"])
         place = {"visit": {"min": 10, "max": 20, "note": "使用者定的時間：只拍照", "sources": []}, "season": {"note": " \n"}}
         none = dict.fromkeys(("source", "synonym", "notes", "by_source", "by_estimate", "by_user", "date"), 0)
         self.assertEqual(migration.card_fields_v6(place), none | {"notes": 1, "by_user": 1})

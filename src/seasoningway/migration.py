@@ -226,20 +226,23 @@ def split_label(label: str, is_source=lambda text: True) -> tuple[str, str]:
     return label, "、".join(found)
 
 
+LIST_MARK = re.compile(r"^(?:[-*+]\s+|[・•]\s*)")
+
+
 def split_sentences(text: str) -> list[str]:
-    """依句號和換行拆成條列；括號、引號裡的句號不拆。"""
+    """依句號和換行拆成條列；括號、引號、Markdown 連結文字裡的句號不拆，每條開頭的清單符號（- * ・ •）去掉。"""
     out, depth, current = [], 0, ""
     for ch in text:
-        if ch in "（(「『":
+        if ch in "（(「『[":
             depth += 1
-        elif ch in "）)」』":
+        elif ch in "）)」』]":
             depth = max(0, depth - 1)
         if ch in "。\n" and not depth:
             out.append(current.strip())
             current = ""
         else:
             current += ch
-    return [s for s in (*out, current.strip()) if s]
+    return [s for s in (LIST_MARK.sub("", s.strip()) for s in (*out, current)) if s]
 
 
 def swap_key(record: dict, key: str, pairs: list[tuple]) -> dict:

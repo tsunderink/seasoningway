@@ -155,6 +155,8 @@ async function transferPlan(browser, url) {
           home: text(srcHTML({ ...base, id: HOME, ratings: [{ site: 'a-site', name: '別名', url: 'https://example.com/r' }] }), '.srcs'),
           quoted: text(detailHTML({ ...base, summary: '第一句（附註。） ', detail: '第二句' }), '.what'),
           bare: text(detailHTML({ ...base, summary: '第一句', detail: '第二句' }), '.what'),
+          parens: text(factsHTML({ ...base, facts: [{ l: '其他', v: '甲' }, { l: '營業（官網）（夏季）', v: '9:00' }] }), 'dl'),  // 好幾組括號也照括號前的名稱排
+          sameday: text(bookedHTML({ ...base, lodging: {}, booked: [{ i: '休息', d: '2099-01-02', e: '2099-01-02' }] }), 'dl'),  // 入住退房同一天只寫入住
         };
       });
       if (id === 'view-list') r.layout = await page.evaluate(() => {  // 長的選項值、英文項目名稱、長網址：不擠成一字一行、不重疊、不撐寬卡片
