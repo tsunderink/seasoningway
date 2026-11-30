@@ -177,6 +177,42 @@ def rail(src, out):
     json.dump({"type": "FeatureCollection", "features": feats}, open(out, "w", newline="\n"), separators=(",", ":"))
 
 
+def place_name(p, langs=()):
+    """地名要顯示的文字；不畫的（沒有名稱、東京 23 區）回傳 None。排除看當地寫法（name），langs 只決定顯示哪個語言。
+
+    >>> place_name({"name": "Lyon", "name:zh-Hant": "里昂"}), place_name({"name": "Lyon", "name:zh-Hant": "里昂"}, ["ja", "zh-Hant"])
+    ('Lyon', '里昂')
+    >>> place_name({"name": "新宿区", "name:en": "Shinjuku"}, ["en"]), place_name({}), place_name({"name": "Annecy"}, ["zh-Hant"])
+    (None, None, 'Annecy')
+    >>> place_name({"name": "東京都"}), place_name({"name": "東京都", "name:ja": "東京都", "name:en": "Tokyo"}, ["ja"])
+    ('東京', '東京')
+    """
+    local = p.get("name") or ""
+    if not local or local.endswith("区"): return None
+    name = next((p[k] for k in (f"name:{l}" for l in langs) if p.get(k)), local)
+    return "東京" if name == "東京都" else name
+
+
+def fine_zoom_range(basemap, wide, fine, wide_zooms):
+    """細緻縮放 [最小, 最大]：設定寫了就用；沒寫時，範圍是手寫的固定 [8, 10]，照地點算的才依檔數降低。
+
+    >>> big = ((6, 0, 5, 0, 5), (8, 0, 12, 0, 12), range(4, 8))
+    >>> fine_zoom_range({}, *big), fine_zoom_range({"wide": [], "fine": []}, *big), fine_zoom_range({"fine_zooms": [8, 11]}, *big)
+    ([8, 9], [8, 10], [8, 11])
+    """
+    return basemap.get("fine_zooms") or ([8, 10] if "fine" in basemap else auto_fine_zooms(wide, fine, wide_zooms))
+
+
+def chunk_dir(work, rail_data: bytes):
+    """塊圖的資料夾。畫過的塊圖不重畫（中斷後接著跑）；鐵路畫在塊圖裡，鐵路變了（範圍變大、改給 --rail）就換一個資料夾重畫。
+
+    >>> a, b = chunk_dir(Path("w"), b"rail 1"), chunk_dir(Path("w"), b"rail 2")
+    >>> a == chunk_dir(Path("w"), b"rail 1"), a != b, a.parent == Path("w"), a.name.startswith("chunks-")
+    (True, True, True, True)
+    """
+    return work / ("chunks-" + hashlib.sha1(rail_data).hexdigest()[:12])
+
+
 def places(url, langs=()):
     """從 OSM 資料取地名（市、町），給地圖頁畫：細緻範圍用 z9 圖磚裡的全部市町，外圍用 z6 的首府和大城市。
     分級 t：1＝首都和一級行政區首府（日本是縣廳所在地和東京）、2＝人口 10 萬以上的市、3＝其他的市、4＝町；不要村和名稱以「区」結尾的（東京 23 區，太擠）。
@@ -198,9 +234,8 @@ def places(url, langs=()):
                 for ft in L.get("features", []):
                     p = ft["properties"]
                     if p.get("kind") != "locality" or p.get("kind_detail") not in ("city", "town"): continue
-                    local = p.get("name") or ""  # 排除和改寫看當地寫法，langs 只決定顯示的文字
-                    name = next((p[k] for k in (f"name:{l}" for l in langs) if p.get(k)), "東京" if local == "東京都" else local)
-                    if not name or local.endswith("区"): continue
+                    name = place_name(p, langs)
+                    if not name: continue
                     cap, pop = p.get("capital") in ("yes", "4"), p.get("population") or 0
                     t = 1 if cap else 4 if p["kind_detail"] == "town" else 2 if pop >= 100000 else 3
                     if z == 6 and t > 2: continue
@@ -317,8 +352,7 @@ def main(argv, *, output: Path | None = None):
     BASE_DIR = output if output is not None else t.cache / "base"
     BASE_DIR.mkdir(parents=True, exist_ok=True)
     wz = b.get("wide_zooms", [4, 7])
-    # 細緻縮放沒寫：範圍是手寫的就固定 [8, 10]，照地點算的才依檔數降低
-    fz = b.get("fine_zooms") or ([8, 10] if "fine" in b else auto_fine_zooms(WIDE, FINE, range(wz[0], wz[1] + 1)))
+    fz = fine_zoom_range(b, WIDE, FINE, range(wz[0], wz[1] + 1))
     ZOOMS = {"wide": range(wz[0], wz[1] + 1), "fine": range(fz[0], fz[1] + 1)}
     work_root = args.work.resolve()
     build = args.date or latest_build()
@@ -328,8 +362,7 @@ def main(argv, *, output: Path | None = None):
     url = serve(work, work_root / "node_modules", f"https://build.protomaps.com/{build}.pmtiles")
     if args.rail: rail(args.rail, work / "rail.geojson")
     else: rail_from_tiles(url, work / "rail.geojson")
-    # 塊圖畫過就不重畫（中斷後接著跑）；鐵路畫在塊圖裡，鐵路變了（範圍變大、改給 --rail）就換一個資料夾重畫
-    chunks = work / ("chunks-" + hashlib.sha1((work / "rail.geojson").read_bytes()).hexdigest()[:12])
+    chunks = chunk_dir(work, (work / "rail.geojson").read_bytes())
     jobs = []
     for part, zs in ZOOMS.items():
         for z in zs:
