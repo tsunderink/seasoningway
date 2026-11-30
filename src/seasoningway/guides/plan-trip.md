@@ -2,8 +2,8 @@
 
 ## 初始化
 
-1. 在資料 repo 根目錄執行 `python3 sw.py init`。
-2. 問使用者預算基準幣別，依 `seasoningway.toml` 的註解設定。建在 project 資料夾的資料固定用 `git.mode = "main"`，不要改；其他資料 repo 也問使用者要用哪種 Git 保存方式。同行者用角色代稱。
+1. 還沒安裝時執行 `python3 sw.py init`，照它印出的安裝步驟做；安裝完成前不問下面的問題、不開始規劃。
+2. 問使用者預算基準幣別，依 `seasoningway.toml` 的註解設定。`git.mode` 已設好的（project 資料夾、`init --repo` 建的）不要改；還沒設定的才問使用者要用哪種 Git 保存方式。同行者用角色代稱。
 3. 問查簽證所需的國籍與護照種類、出發城市、常用機場、看得懂的語言，記進 `profile/preferences.md` 並附日期。
 4. 執行 `python3 sw.py save`。
 

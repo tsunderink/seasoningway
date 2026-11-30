@@ -178,6 +178,21 @@ class ProjectFolderTest(ProjectFolderBase):
         self.assertIn("預設分支", result.stderr)
         self.assertEqual(sorted(p.name for p in dest.iterdir()), [".venv"])
 
+    def test_init_repo_reports_a_failed_branch_listing(self):
+        remote = self.root.parent / "unborn.git"
+        self.ok(self.git("init", "--bare", "--initial-branch=main", str(remote)))  # HEAD 指向還沒有的 main：沒有 symref
+        real = adapters.run_git
+
+        def run_git(root, *args, **kwargs):
+            if args[:2] == ("ls-remote", "--heads"):
+                return subprocess.CompletedProcess(args, 128, "", "fatal: 連線中斷")
+            return real(root, *args, **kwargs)
+        fake_engine(self.home / "unborn")
+        with mock.patch.object(adapters, "run_git", side_effect=run_git), self.assertRaises(adapters.Problem) as caught:
+            adapters.init_repo(str(remote), date.today())
+        self.assertIn("的分支（fatal: 連線中斷）", str(caught.exception))
+        self.assertEqual([p.name for p in (self.home / "unborn").iterdir()], [".venv"])
+
     def test_init_in_a_project_with_an_origin_repo_asks_which_and_here_stays_local(self):
         self.folder.mkdir()
         self.ok(self.git("init", "--initial-branch=main"))
