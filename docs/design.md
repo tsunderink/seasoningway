@@ -40,7 +40,7 @@ AGENTS.md 等轉接檔     由 init、upgrade 產生（adapters.md）
 | `init` 時的環境 | 結果 |
 |---|---|
 | 有 project 資料夾 `/mnt/project-files/`，裡面已有 `seasoningway/data.git` | 不建立，指向資料夾裡的 `sw.py status` |
-| 有 project 資料夾，沒有 `data.git` | 不建立，印出安裝選項卡的步驟（使用者決定：像安裝程式）：「安裝在 project 資料夾」（推薦，`--project`）、「用自己的 GitHub repo」（`--repo`）、「不安裝」。目前目錄是有 `origin` 的 Git repo 或指定 `--root` 時停下，由 agent 選 `--project`（預設）或 `--here` |
+| 有 project 資料夾，沒有 `data.git` | 不建立，印出安裝選項卡的步驟（使用者決定：像安裝程式）：「裝在 project 並加入指示」（推薦，`--project`）、「用 GitHub repo 並加入指示」（`--repo`）、「不安裝」，按安裝選項也代表同意主對話把 project 指示加進 project 設定。目前目錄是有 `origin` 的 Git repo 或指定 `--root` 時停下，由 agent 選 `--project`（預設）或 `--here` |
 | 沒有 project 資料夾，目前目錄是有 `origin` 的 Git repo | 照舊在目前目錄建立（repo 模式） |
 | 都沒有 | 不建立，印出安裝選項卡的步驟，只有「用自己的 GitHub repo」（推薦）與「不安裝」；`--here` 才在目前目錄建立只存在本機的資料 |
 

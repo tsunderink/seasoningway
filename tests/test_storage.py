@@ -67,8 +67,9 @@ class ProjectFolderTest(ProjectFolderBase):
 
         self.folder.mkdir()
         output = self.ok(self.cli("init"))  # project 裡：預設安裝在 project 資料夾
-        self.assertIn("「安裝在 project 資料夾，並加入 project 指示」（推薦）", output)
-        self.assertIn("選項卡的編號", output)
+        self.assertIn("「裝在 project 並加入指示」（推薦）", output)
+        self.assertIn("「用 GitHub repo 並加入指示」：", output)
+        self.assertIn("記下這張卡的編號", output)
         self.assertIn("init --repo", output)
         self.assertIn("回到第一步", output)
         self.assertFalse((self.folder / "seasoningway").exists())
