@@ -67,7 +67,8 @@ class ProjectFolderTest(ProjectFolderBase):
 
         self.folder.mkdir()
         output = self.ok(self.cli("init"))  # project 裡：預設安裝在 project 資料夾
-        self.assertIn("「安裝在 project 資料夾」（推薦）", output)
+        self.assertIn("「安裝在 project 資料夾，並加入 project 指示」（推薦）", output)
+        self.assertIn("選項卡的編號", output)
         self.assertIn("init --repo", output)
         self.assertIn("回到第一步", output)
         self.assertFalse((self.folder / "seasoningway").exists())
@@ -171,6 +172,7 @@ class ProjectFolderTest(ProjectFolderBase):
         output = self.create_project()
         self.assertIn("Project settings", output)
         self.assertIn("主對話（coordinator）", output)
+        self.assertIn("主對話請你先繼續也一樣等", output)
         self.assertIn("逐字加入原文", output)
         self.assertIn("點開那個 thread", output)
         self.assertIn(f"python3 {self.folder.as_posix()}/seasoningway/sw.py status", output)
