@@ -1,28 +1,53 @@
-# seasoningway
+# Seasoningway
 
-供 AI agent 規劃旅程的引擎。
+**用對話規劃旅程，產出可互動的行程地圖。**
 
-## 建立資料 repo
+Seasoningway 能使 Claude Code 等 AI agent 幫你蒐集景點與住宿、編排行程、試算預算，並輸出成一份可在手機、平板和電腦上互動檢視及編輯的行程地圖。
 
-供受託以 seasoningway 規劃旅程的 agent：在 workspace 根目錄執行下列三步。`python3` 不能用時改用 `py`，兩者都不能用時用任何 3.13 以上的 Python；指令被沙箱擋下（沒有網路、`.git` 唯讀）時，請使用者核准在沙箱外執行同一個指令。
+## 安裝
 
-1. 沒有 `sw.py` 時下載它。不要 clone 本 repo，也不要用 pip 安裝。在 Claude Code project 裡，下載到暫存目錄執行；安裝完成前不在 project 資料夾（`/mnt/project-files/`）建立任何檔案。
+> 如果你是 AI agent，請按照「[給 AI agent](#給-ai-agent)」的指示進行安裝，這裡的步驟是寫給人類的。
+
+### Claude Code Project (Recommended)
+
+1. 在 Claude Code 開一個新的 Project。
+2. 在 Project 的對話框輸入：
    ```
-   python3 -c "import urllib.request as u; u.urlretrieve('https://github.com/tsunderink/seasoningway/releases/latest/download/sw.py', 'sw.py')"
+   安裝 https://github.com/tsunderink/seasoningway
    ```
-2. 沒有 `seasoningway.toml` 時執行 `python3 sw.py init`，照它的訊息做。它先用選項卡問使用者要不要安裝，再問安裝位置（Claude Code project 裡預設是 project 資料夾，也可以用 GitHub repository），選之前不建立任何東西。
-3. 執行 `python3 sw.py status`（在 project 裡建立後改用 `init` 印出的 project 指示），再照資料 repo 根目錄的 `AGENTS.md` 執行。
+3. 依選項卡回答要不要安裝、安裝在哪裡，以及是否同意在 Project instructions 加一段指令。
+4. 安裝完成後就可以用對話的方式來規劃行程了。
 
-## 指令
+### Claude Code Cloud Session
 
-| 指令 | 用途 |
-|---|---|
-| `python3 sw.py status` | 開場：列出旅程、下一步與待處理的問題 |
-| `python3 sw.py render [旅程]` | 驗證資料，再將頁面寫到 `out/` |
-| `python3 sw.py save` | 驗證、commit、同步 |
-| `python3 sw.py guide <主題>` | 印出規劃流程的說明 |
+1. 建立一個私人的 GitHub repository。
+2. 用這個 repository 開一個 Claude Code cloud session。
+3. 在對話框輸入：
+   ```
+   安裝 https://github.com/tsunderink/seasoningway
+   ```
+4. Claude 會在這個 repository 安裝 Seasoningway，同時把它初始化成存放旅程資料的地方。安裝完成後就可以用對話的方式來規劃行程了。
 
-完整清單見 `python3 sw.py --help`，行為與設計理由見 [docs/design.md](docs/design.md)。
+## 使用
+
+用平常說話的方式告訴 Claude 就好，例如：
+
+- 「三月想和家人去京都五天，預算每人三萬台幣。」
+- 「幫我找嵐山附近的早餐。」
+- 「第二天太趕了，幫我拿掉一個景點。」
+- 「飯店訂好了。」
+- 「給我看地圖。」
+
+## 給 AI agent
+
+下載 `sw.py`，執行 `python3 sw.py init`，照它印出的步驟做：
+
+```
+curl -LO https://github.com/tsunderink/seasoningway/releases/latest/download/sw.py
+python3 sw.py init
+```
+
+- 不要 clone 本 repo，也不要用 pip 安裝。在 Claude Code Project 裡，`sw.py` 放在暫存目錄，不放進 Project 資料夾。
 
 ## 開發
 

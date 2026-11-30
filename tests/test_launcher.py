@@ -141,6 +141,14 @@ class LauncherUnitTest(unittest.TestCase):
             self.assertEqual(run.call_args.args[0], [str(self.sw.ENGINE), "init"])
             run.assert_called_once()  # 沒有重裝
 
+    def test_init_in_installed_repo_points_to_status_without_engine(self):
+        out = io.StringIO()
+        with mock.patch.object(self.sw, "wanted", side_effect=AssertionError("不該裝引擎")), \
+                contextlib.redirect_stdout(out):
+            self.assertEqual(self.sw.main(["init"]), 0)
+        self.assertIn("已經安裝了 Seasoningway", out.getvalue())
+        self.assertIn("python3 sw.py status", out.getvalue())
+
     def test_requires_python_313(self):
         with mock.patch.object(sys, "version_info", (3, 12, 0)):
             self.assertIn("需要 Python 3.13 以上", self.fail_message(lambda: self.sw.main(["status"])))

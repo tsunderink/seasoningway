@@ -118,7 +118,10 @@ class AdapterTest(DataRepoTest):
         self.assertNotIn("out/ignore.md", tracked)
         for entry in self.ok(self.git("ls-files", "--stage", "--", ".githooks")).splitlines():
             self.assertTrue(entry.startswith("100755 "), entry)
-        self.ok(self.cli("init", "--here"))
+        again = self.ok(self.cli("init", "--here"))
+        self.assertIn("已經安裝了 Seasoningway", again)
+        self.assertIn("status", again)
+        self.assertNotIn("已備妥", again)
         self.assertEqual(self.ok(self.git("status", "--porcelain")), "")
 
     def test_new_trip_saves_with_git_hooks(self):

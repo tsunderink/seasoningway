@@ -254,6 +254,11 @@ def main(args: list[str]) -> int:
         fail(f"需要 Python {MINIMUM[0]}.{MINIMUM[1]} 以上，目前是 {platform.python_version()}")
     if SHARED.is_dir() and not CONFIG.exists():
         return from_project(args)
+    if args == ["init"] and CONFIG.exists():
+        # 不交給引擎：資料 repo 指定的可能是還不會這樣回答的舊版；status 會順便升級
+        print("這裡已經安裝了 Seasoningway，不需要重新安裝：告訴使用者已經裝好，"
+              "接著執行 python3 sw.py status，照 AGENTS.md 工作。")
+        return 0
     source = wanted(args[0] if args else None)
     if source is None and not ENGINE.is_file():
         fail('讀不到 seasoningway.toml 的 engine 版本，請確認檔案裡有一行 engine = "X.Y.Z"')
