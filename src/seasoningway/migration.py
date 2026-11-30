@@ -212,13 +212,16 @@ CORE_SYNONYMS = {"營業時間": "營業", "開放時間": "營業", "定休日"
 VISIT_BY = (("沒有找到公開的建議時間", "estimate"), ("使用者定的時間", "user"))
 
 
-def split_label(label: str) -> tuple[str, str]:
-    """「營業（官網）」→（「營業」，「官網」）；結尾的括號才算出處，連續好幾個都拆。"""
+OFFICIAL = re.compile(r"官網|官方|公式")
+
+
+def split_label(label: str, is_source=lambda text: True) -> tuple[str, str]:
+    """「營業（官網）」→（「營業」，「官網」）。只拆結尾的括號，連續好幾個都拆；
+    is_source 認不出是出處的（例如「費用（大人）」的限定詞）留在名稱裡，卡片上才看得到。"""
     found = []
-    while (m := LABEL_SOURCE.fullmatch(label)) and m[1].strip():
+    while (m := LABEL_SOURCE.fullmatch(label)) and m[1].strip() and m[2].strip() and is_source(m[2].strip()):
         label = m[1].strip()
-        if m[2].strip():
-            found.insert(0, m[2].strip())
+        found.insert(0, m[2].strip())
     return label, "、".join(found)
 
 
@@ -243,23 +246,29 @@ def swap_key(record: dict, key: str, pairs: list[tuple]) -> dict:
     return {k: v for name, value in record.items() for k, v in (pairs if name == key else [(name, value)])}
 
 
-def card_fields_v6(place: dict) -> dict[str, int]:
-    """就地把一筆地點改成第 6 版的欄位，回傳各種改動的數量。型別不對的欄位不動，留給 check 報。"""
+def card_fields_v6(place: dict, sites: tuple[str, ...] = ()) -> dict[str, int]:
+    """就地把一筆地點改成第 6 版的欄位，回傳各種改動的數量；sites 是地圖設定裡評分網站的名稱。
+    型別不對的欄位不動，留給 check 報。"""
     done = dict.fromkeys(("source", "synonym", "notes", "by", "date"), 0)
     facts = place.get("facts")
     if isinstance(facts, list):
-        for fact in facts:
-            if not isinstance(fact, dict) or not isinstance(fact.get("label"), str):
-                continue
-            label, source = split_label(fact["label"])
-            if label != fact["label"]:
+        facts = [fact for fact in facts if isinstance(fact, dict) and isinstance(fact.get("label"), str)]
+        titles = [s["title"] for holder in (place, place.get("visit")) if isinstance(holder, dict)
+                  for s in holder.get("sources") or [] if isinstance(s, dict) and isinstance(s.get("title"), str)]
+
+        def is_source(text: str) -> bool:  # 括號裡是出處：官網、評分網站，或這筆的來源標題裡出現的名字
+            return bool(OFFICIAL.search(text)) or any(site in text or text in site for site in sites) or any(text in title for title in titles)
+        split = [split_label(fact["label"], is_source) for fact in facts]
+        names = [label for label, _ in split]
+        for fact, (label, source) in zip(facts, split):
+            # 拆完會和另一列同名（兩個網站各說各的營業時間）就不拆：留著括號才分得出是誰說的
+            if label != fact["label"] and names.count(label) == 1:
                 fact["label"] = label
-                if source:
-                    fact.setdefault("source", source)
+                fact.setdefault("source", source)
                 done["source"] += 1
-        labels = {fact.get("label") for fact in facts if isinstance(fact, dict)}
+        labels = {fact["label"] for fact in facts}
         for fact in facts:
-            new = CORE_SYNONYMS.get(fact.get("label")) if isinstance(fact, dict) else None
+            new = CORE_SYNONYMS.get(fact["label"])
             if new and new not in labels:
                 fact["label"] = new
                 labels.add(new)
@@ -298,6 +307,11 @@ def upgrade_v6(root: Path) -> list[str]:
         if not folder.resolve().is_relative_to(root.resolve()):
             raise Problem(f"{rel_folder}：地點目錄指向資料 repo 外")
         total, files = dict.fromkeys(words, 0), 0
+        try:  # 評分網站的名稱：認項目名稱括號裡的出處用。設定檔壞掉由 check 報
+            ratings = parse_json((folder.parent / "map/config.json").read_text(encoding="utf-8"), rel_folder)["ratings"]
+            sites = tuple(name for r in ratings for name in (r.get("name"), r.get("site")) if isinstance(name, str) and name)
+        except (OSError, Problem, KeyError, TypeError, AttributeError):
+            sites = ()
         for path in sorted(folder.glob("*.json")):
             rel = path.relative_to(root).as_posix()
             if not path.resolve().is_relative_to(folder.resolve()):
@@ -305,7 +319,7 @@ def upgrade_v6(root: Path) -> list[str]:
             place = parse_json(path.read_text(encoding="utf-8"), rel)
             if not isinstance(place, dict):
                 raise Problem(f"{rel}：紀錄要是 JSON 物件")
-            done = card_fields_v6(place)
+            done = card_fields_v6(place, sites)
             if any(done.values()):
                 updates[path] = dump_json(place)
                 files += 1

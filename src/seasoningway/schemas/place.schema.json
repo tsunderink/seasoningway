@@ -67,7 +67,6 @@
           "label": {
             "type": "string",
             "minLength": 1,
-            "pattern": "[^）)]$",
             "description": "項目名稱，不寫出處（出處寫 source）。固定項目用固定名稱：營業、休息、費用、停車、預約；住宿另有入住、退房、餐食。公休的項目用「休息」開頭，週幾寫「週二」或原文「火曜定休」、日期寫 YYYY-MM-DD（plan_drive.py 才比對得到）"
           },
           "value": {"type": "string", "minLength": 1, "description": "只有一個值時寫這裡"},
@@ -103,7 +102,7 @@
     "website": {
       "type": "string",
       "pattern": "^https?://",
-      "description": "景點、店家、旅館自己經營的網站首頁；比價、訂房、旅遊情報網站不算。卡片的資料來源第一個列它"
+      "description": "景點、店家、旅館自己經營的網站首頁；比價、訂房、旅遊情報網站不算。卡片上是「官網」按鈕"
     },
     "ratings": {
       "type": "array",

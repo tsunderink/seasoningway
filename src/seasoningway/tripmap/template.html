@@ -37,7 +37,7 @@
     --sea: #0e1b25; --land: #1e2833; --land-dim: #161e27;
     --road: #a07a45; --road-case: #4a3a24; --nat: #6b6656; --nat-case: #2b333c; --rail: #6d7887; --border-line: #56616e; --city: #909ba8; --halo: rgba(15,20,26,.92);
     --t5: #ef5350; --t4: #ff9a3c; --t3: #ffd166; --t2: #8fa1bb; --t1: #5f6875;
-    --t5-ink: #ffffff; --t4-ink: #2a1500; --t3-ink: #2a2000; --t2-ink: #0f141a; --t1-ink: #e5eaf0; --warn: #e0a54a;
+    --t5-ink: #200000; --t4-ink: #2a1500; --t3-ink: #2a2000; --t2-ink: #0f141a; --t1-ink: #e5eaf0; --warn: #e0a54a;
     --seg-track: rgba(229,234,240,.08); --seg-on: #2b3542;
     color-scheme: dark;
   }
@@ -48,7 +48,7 @@
   --sea: #0e1b25; --land: #1e2833; --land-dim: #161e27;
   --road: #a07a45; --road-case: #4a3a24; --nat: #6b6656; --nat-case: #2b333c; --rail: #6d7887; --border-line: #56616e; --city: #909ba8; --halo: rgba(15,20,26,.92);
   --t5: #ef5350; --t4: #ff9a3c; --t3: #ffd166; --t2: #8fa1bb; --t1: #5f6875;
-  --t5-ink: #ffffff; --t4-ink: #2a1500; --t3-ink: #2a2000; --t2-ink: #0f141a; --t1-ink: #e5eaf0; --warn: #e0a54a;
+  --t5-ink: #200000; --t4-ink: #2a1500; --t3-ink: #2a2000; --t2-ink: #0f141a; --t1-ink: #e5eaf0; --warn: #e0a54a;
   --seg-track: rgba(229,234,240,.08); --seg-on: #2b3542;
   color-scheme: dark;
 }
@@ -949,17 +949,19 @@ function ratingHTML(s) {
   });
   return rows ? '<section class="sec"><div class="rate">' + rows + "</div></section>" : "";
 }
-// 來源：地點的來源和停留時間的來源，同一個網址只列一次；官網在按鈕、評分頁在評分那一列已經連出去，這裡不重複。
-// 單獨重查過的來源在名稱後標日期，最後是整筆的查詢日期
+// 來源：地點的來源和停留時間的來源，同一個網址只列一次。查詢日期和整筆不同的來源（單獨重查的、停留時間的）在名稱後標日期，
+// 最後是整筆的查詢日期。官網在按鈕、評分頁在評分那一列已經連出去，日期和整筆相同就不重複列
 function srcHTML(s) {
-  const linked = [s.website].concat((s.ratings || []).map(r => r.url)), items = [];
-  const add = x => { if (x.u && !linked.includes(x.u) && !items.some(y => y.u === x.u)) items.push(x); };
+  const linked = [s.website].concat(s.id === HOME ? [] : (s.ratings || []).map(r => r.url)), items = [];
+  const own = x => x.d !== s.as_of;
+  const add = x => { if (x.u && (own(x) || !linked.includes(x.u)) && !items.some(y => y.u === x.u)) items.push(x); };
   s.sources.forEach(add);
   if (s.visit) s.visit.sources.forEach(add);
-  const list = items.map(x => '<a href="' + esc(x.u) + '">' + esc(x.t) + "</a>" + (x.d && x.d !== s.as_of ? '<span class="redo"> ' + esc(x.d) + " 重查</span>" : "")).join("、");
-  return '<p class="srcs">' + (list ? "來源：" + list + "　" : "") + '<span class="asof">查詢於 ' + esc(s.as_of) + "</span></p>";
+  const list = items.map(x => '<a href="' + esc(x.u) + '">' + esc(x.t) + "</a>" + (own(x) ? '<span class="redo"> ' + esc(x.d) + " 查詢</span>" : "")).join("、");
+  return '<p class="srcs">' + (list ? "來源：" + list + "　" : "") + '<span class="asof">' + (items.some(own) ? "其餘" : "") + "查詢於 " + esc(s.as_of) + "</span></p>";
 }
-// 實用資訊：固定項目照固定順序在前（null＝停留時間的位置），其他項目照地點檔的順序接在後面
+// 實用資訊：固定項目照固定順序在前（null＝停留時間的位置），其他項目照地點檔的順序接在後面。
+// 名稱結尾帶括號的（兩個網站各說各的「營業（官網）」）照括號前的名稱排
 const FACT_ORDER = ["營業", "休息", "費用", null, "停車", "預約"], STAY_ORDER = ["入住／退房", "入住", "退房", "餐食", "停車", null];
 const VISIT_BY = { source: "來源建議", estimate: "Claude 估計", user: "你定的" };
 function factHTML(f) {
@@ -970,7 +972,8 @@ function factHTML(f) {
 function factsHTML(s) {
   const facts = s.facts || [], order = s.lodging ? STAY_ORDER : FACT_ORDER, v = s.visit;
   const visit = v ? "<dt>停留</dt><dd>" + esc(visitText(v)) + " <small>" + VISIT_BY[v.by] + '</small><span class="cond">' + esc(v.note) + "</span></dd>" : "";
-  const rows = order.map(k => k === null ? visit : facts.filter(f => f.l === k).map(factHTML).join("")).join("") + facts.filter(f => !order.includes(f.l)).map(factHTML).join("");
+  const base = f => f.l.replace(/\s*[（(][^（）()]*[）)]\s*$/, "");
+  const rows = order.map(k => k === null ? visit : facts.filter(f => base(f) === k).map(factHTML).join("")).join("") + facts.filter(f => !order.includes(base(f))).map(factHTML).join("");
   return rows ? '<section class="sec"><dl class="kv">' + rows + "</dl></section>" : "";
 }
 function chipsHTML(s, tag, extra) {

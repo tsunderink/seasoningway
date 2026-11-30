@@ -337,8 +337,10 @@ class RepoTest(unittest.TestCase):
         self.write_record("places/garden.json", {
             "id": "garden", "name": "範例園", "region": "範例縣", "location": {"lat": 30.0, "lon": 140.0}, "categories": ["sight"],
             "summary": "池泉式庭園", "season": {"tier": 3, "why": "雪吊已經架好", "note": "池面可能結冰。步道（北側。）封閉\n茶屋冬季休息"},
-            "facts": [{"label": "營業時間（官網）", "value": "9:00–16:30"}, {"label": "門票（官網）（2098 年度）", "value": "¥600"},
-                      {"label": "公休", "value": "週二"}, {"label": "休息", "value": "年底"}],
+            "facts": [{"label": "營業時間（官網）", "value": "9:00–16:30"}, {"label": "門票（範例評網）(範例園官網)", "value": "¥600"},
+                      {"label": "公休", "value": "週二"}, {"label": "休息", "value": "年底"},
+                      {"label": "茶屋（官網）", "value": "10:00–15:00"}, {"label": "茶屋（example-site）", "value": "10:00–16:00"},
+                      {"label": "租借（大人）", "value": "¥300"}, {"label": "租借（小孩）", "value": "¥100"}, {"label": ["不是文字"], "value": "x"}],
             "sources": [source, {"url": "https://example.com/other", "title": "（查詢於 2098-13-40）"}],
             "visit": {"min": 60, "max": 90, "note": "沒有找到公開的建議時間，Claude 依園區大小估", "sources": [], "as_of": "2098-11-10"},
             "as_of": "2098-11-10"})
@@ -349,17 +351,22 @@ class RepoTest(unittest.TestCase):
         untouched = self.trip.path / "places/old-town.json"
         shutil.copy(FIXTURES / "demo/trips/2099-01-example-city/places/old-town.json", untouched)
         before = untouched.read_bytes()
+        self.write_record("map/config.json", {"ratings": [{"site": "example-site", "name": "範例評網"}]})
         with contextlib.redirect_stdout(io.StringIO()) as out:
             self.assertEqual(cli.main(["migrate"], root=self.root, today=TODAY), 0)
-        self.assertEqual(config.load_config(self.root).format, 6)
+        self.assertEqual(config.load_config(self.root).format, config.FORMAT)
         self.assertIn("trips/2099-01-example-city/places：2 個地點檔改成新欄位（項目名稱的出處移到 source 2 項、同義的項目改用固定名稱 2 項、"
                       "season.note 改成條列的 season.notes 1 筆、停留時間標明依據 2 筆、來源標題裡的查詢日期移到 as_of 2 項）", out.getvalue())
         garden = json.loads((self.trip.path / "places/garden.json").read_text(encoding="utf-8"))
         self.assertEqual(garden["season"], {"tier": 3, "why": "雪吊已經架好", "notes": ["池面可能結冰", "步道（北側。）封閉", "茶屋冬季休息"]})
         self.assertEqual(garden["facts"], [
-            {"label": "營業", "value": "9:00–16:30", "source": "官網"}, {"label": "費用", "value": "¥600", "source": "官網、2098 年度"},
+            {"label": "營業", "value": "9:00–16:30", "source": "官網"},
+            {"label": "費用", "value": "¥600", "source": "範例評網、範例園官網"},  # 設定裡的評分網站、來源標題裡的名字
             {"label": "公休", "value": "週二"},  # 已經有「休息」，不併成兩列同名
-            {"label": "休息", "value": "年底"}])
+            {"label": "休息", "value": "年底"},
+            {"label": "茶屋（官網）", "value": "10:00–15:00"}, {"label": "茶屋（example-site）", "value": "10:00–16:00"},  # 拆了會同名：留著括號才分得出誰說的
+            {"label": "租借（大人）", "value": "¥300"}, {"label": "租借（小孩）", "value": "¥100"},  # 不是出處的括號不拆
+            {"label": ["不是文字"], "value": "x"}])
         self.assertEqual(garden["sources"], [{"url": "https://example.com/garden", "title": "範例園官網", "as_of": "2098-11-12"},
                                              {"url": "https://example.com/other", "title": "（查詢於 2098-13-40）"}])  # 不是真的日期就不動
         self.assertEqual(list(garden["visit"]), ["min", "max", "by", "note", "sources", "as_of"])
@@ -367,13 +374,17 @@ class RepoTest(unittest.TestCase):
         tower = json.loads((self.trip.path / "places/tower.json").read_text(encoding="utf-8"))
         self.assertEqual((tower["visit"]["by"], tower["visit"]["sources"][0]["as_of"]), ("source", "2098-11-12"))
         self.assertEqual(untouched.read_bytes(), before)  # 已經是新欄位的檔案一個位元組都不動
-        self.assertEqual(checks.run_check(self.root, TODAY)[0], [])
+        problems = [p for p in checks.run_check(self.root, TODAY)[0] if "/places/" in p]
+        self.assertEqual(len(problems), 1, problems)  # 只剩本來就壞的那一項，帶括號的名稱不擋
+        self.assertIn("facts[8].label", problems[0])
 
     def test_migrate_v6_helpers(self):
         self.assertEqual(migration.split_label("營業（官網）"), ("營業", "官網"))
         self.assertEqual(migration.split_label("費用 (A)（B）"), ("費用", "A、B"))
         self.assertEqual(migration.split_label("纜車（山頂線）時刻"), ("纜車（山頂線）時刻", ""))  # 中間的括號是名稱的一部分
-        self.assertEqual(migration.split_label("（官網）"), ("（官網）", ""))  # 拆掉就沒有名稱的不拆，留給 check 報
+        self.assertEqual(migration.split_label("（官網）"), ("（官網）", ""))  # 拆掉就沒有名稱的不拆
+        self.assertEqual(migration.split_label("費用（大人）（官網）", migration.OFFICIAL.search), ("費用（大人）", "官網"))
+        self.assertEqual(migration.split_label("費用（官網）（大人）", migration.OFFICIAL.search), ("費用（官網）（大人）", ""))
         self.assertEqual(migration.split_sentences("甲。「乙。丙」丁。\n\n戊"), ["甲", "「乙。丙」丁", "戊"])
         place = {"visit": {"min": 10, "max": 20, "note": "使用者定的時間：只拍照", "sources": []}, "season": {"note": " \n"}}
         self.assertEqual(migration.card_fields_v6(place), {"source": 0, "synonym": 0, "notes": 1, "by": 1, "date": 0})
@@ -771,7 +782,6 @@ class RepoTest(unittest.TestCase):
                                       root=self.root, today=TODAY), 0)
             self.assertEqual(cli.main(["published", self.trip.slug, "v3"], root=self.root, today=TODAY), 0)
         self.assertEqual(json.loads(state.read_text(encoding="utf-8"))["version"], "v3")
-        self.maxDiff = None
         self.assertEqual(checks.run_check(self.root, TODAY)[0], [])
 
     @unittest.skipUnless(supports_directory_symlinks(), "目前的 Windows 環境無法建立目錄符號連結")
@@ -782,7 +792,6 @@ class RepoTest(unittest.TestCase):
         with contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(cli.main(["published", self.trip.slug, "v2", "--slug", "s"],
                                       root=link, today=TODAY), 0)
-        self.maxDiff = None
         self.assertEqual(checks.run_check(self.root, TODAY)[0], [])
 
     def test_unpublished_source_and_cache_changes_warn(self):
@@ -812,7 +821,6 @@ class RepoTest(unittest.TestCase):
         tool = self.trip.path / "map"
         tool.mkdir()
         (tool / "build.py").write_text("raise RuntimeError('must not run')\n", encoding="utf-8")
-        self.maxDiff = None
         self.assertEqual(checks.run_check(self.root, TODAY)[0], [])
         with contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(cli.main(["render"], root=self.root, today=TODAY), 0)

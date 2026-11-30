@@ -9,7 +9,7 @@ from ..common import Problem, real_date
 from ..records import parse_front_matter, read_record, record_problems, ref_problems
 DEFAULT_TEXTS = {
     "drive_note": "開車路線與時數沿 OpenStreetMap 的主要道路粗估，不含塞車和天候；實際以每天的「Google 地圖 ↗」為準，"
-                  "中途點超過 3 個時請用 App 開。停留時間和推薦度是 Claude 的估計。",
+                  "中途點超過 3 個時請用 App 開。推薦度是 Claude 的評估；停留時間由誰定寫在各張卡片上。",
     "lodging_note": "放具體的旅館和酒店；想加哪一家，把名字告訴 Claude。",
     "region_word": "地區",
 }
@@ -85,9 +85,10 @@ def visit_text(v: dict) -> str:
     return f"{dur_text(a)}–{dur_text(b)}"
 
 
-def links(sources: list[dict]) -> list[dict]:
-    """頁面上的來源連結 {t, u, d}：只放網址（研究筆記的相對路徑在 artifact 上打不開）；沒有標題的用網域；d＝這個來源單獨重查的日期。"""
-    return [{"t": s.get("title") or urlparse(s["url"]).netloc, "u": s["url"], **({"d": s["as_of"]} if "as_of" in s else {})}
+def links(sources: list[dict], as_of: str) -> list[dict]:
+    """頁面上的來源連結 {t, u, d}：只放網址（研究筆記的相對路徑在 artifact 上打不開）；沒有標題的用網域；
+    d＝查詢日期，來源自己的 as_of，沒寫就是所屬那一筆的（as_of：地點的，或停留時間的）。"""
+    return [{"t": s.get("title") or urlparse(s["url"]).netloc, "u": s["url"], "d": s.get("as_of", as_of)}
             for s in sources if s["url"].startswith("http")]
 
 
@@ -126,13 +127,13 @@ def page_spot(p: dict, cfg: dict, place_ids: dict, photos: dict) -> dict:
     ratings = sorted((r for r in p.get("ratings", []) if r["site"] in order), key=lambda r: order[r["site"]])
     if ratings:
         s["ratings"] = ratings
-    s["sources"] = links(p.get("sources", []))
+    s["sources"] = links(p.get("sources", []), p["as_of"])
     s["as_of"] = p["as_of"]
     if "website" in p:
         s["website"] = p["website"]
     if "visit" in p:
         v = p["visit"]
-        s["visit"] = {"min": v["min"], "max": v["max"], "by": v["by"], "note": v["note"], "sources": links(v["sources"])}
+        s["visit"] = {"min": v["min"], "max": v["max"], "by": v["by"], "note": v["note"], "sources": links(v["sources"], v["as_of"])}
     if "lodging" in p:
         s["lodging"] = p["lodging"]["area"]
     if "rental" in p:

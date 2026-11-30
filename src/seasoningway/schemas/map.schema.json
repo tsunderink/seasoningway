@@ -50,7 +50,7 @@
       "required": ["label", "tiers"],
       "description": "地點 season 的意思",
       "properties": {
-        "label": {"type": "string", "minLength": 1, "description": "旅行的月份或季節，例如「1 月」；卡片寫「1 月推薦度」「1 月：注意事項」"},
+        "label": {"type": "string", "minLength": 1, "description": "旅行的月份或季節，例如「1 月」；卡片寫「（1 月，Claude 評估）」「1 月要注意」"},
         "tiers": {
           "type": "object",
           "additionalProperties": false,
@@ -85,8 +85,8 @@
         "properties": {
           "site": {"type": "string", "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$", "description": "地點 ratings 的 site"},
           "name": {"type": "string", "minLength": 1, "description": "顯示名稱"},
-          "about": {"type": "string", "minLength": 1, "description": "這個分數代表誰的意見，寫在框的標題括號裡"},
-          "missing": {"type": "string", "minLength": 1, "description": "地點沒有這個網站的分數時也顯示這一框，寫這句；沒寫＝沒有就不顯示"},
+          "about": {"type": "string", "minLength": 1, "description": "這個分數代表誰的意見，寫在網站名稱的下一行"},
+          "missing": {"type": "string", "minLength": 1, "description": "地點沒有這個網站的分數時也顯示這一列，寫這句；沒寫＝沒有就不顯示"},
           "brief": {"type": "boolean", "description": "清單的列上顯示第一個分數"}
         }
       }
