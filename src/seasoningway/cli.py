@@ -63,6 +63,8 @@ def configure_init(p: argparse.ArgumentParser) -> None:
     p.add_argument("--project", action="store_true",
                    help="把旅程資料建在 Claude Code project 的資料夾（clone 在 ~/seasoningway-data/）")
     p.add_argument("--repo", metavar="網址", help="把使用者自己的 GitHub repo clone 到家目錄，建成旅程資料 repo")
+    p.add_argument("--preview", action="store_true",
+                   help="和 --project 或 --repo 一起用：只檢查並印出要貼進 Project settings 的 project 指示，不建立任何東西")
     p.add_argument("--here", action="store_true", help="在目前目錄建立，即使它沒有 origin（只存在本機）")
 
 

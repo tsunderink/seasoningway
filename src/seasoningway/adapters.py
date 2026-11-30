@@ -371,20 +371,11 @@ def create_shared_repo(bare: Path) -> None:
         distrust(staging)
 
 
-ADD_INSTRUCTIONS = (
-    "- 自己有修改 Project settings 的工具時，自己加。\n"
-    "- 在 project 的 thread 裡，把原文轉給主對話（coordinator），請它用修改 Project settings 的工具加，加好後回覆這個 thread。"
-    "使用者在安裝選項卡按了寫明加入指示的選項時，附上那張卡的編號，請主對話核對後直接加；"
-    "沒有這種卡，或主對話仍要使用者確認時，請它用選項卡（「加入」與「不加」）問，不寫成一句話，也不轉達其他內容。\n"
-    "- 都要逐字加入原文、不摘要不改寫，加在現有 project 指示後面、不覆蓋原有內容，加好後告知使用者。"
-    "都沒有這種工具時，單獨發一則訊息把原文交給使用者，請他貼進 Project settings 的 project 指示，"
-    "再發選項卡（「貼好了」與「不加」）等他按。\n"
-    "- 指示加好或使用者選了不加之前，不問旅程的問題、不開始規劃；主對話請你先繼續也一樣等。\n")
 BACK = "回到第一步，重新發安裝選項卡"
 
 
-def init_repo(url: str, today) -> int:
-    """把使用者自己的 GitHub repo clone 到家目錄，建成 repo 模式的資料 repo 並推送第一個 commit。"""
+def repo_destination(url: str) -> Path:
+    """檢查 repo 網址，回傳要 clone 到的家目錄子目錄。"""
     # https 的帳號欄常放 token；ssh://git@ 只有使用者名稱，可以用
     if "?" in url or re.match(r"https?://[^/]*@", url, re.I) or re.match(r"[a-z][a-z0-9+.-]*://[^/@]*:[^/@]*@", url, re.I):
         raise Problem("repo 網址不要含帳號、密碼或 token，改用不含它們的網址再執行一次")
@@ -397,18 +388,51 @@ def init_repo(url: str, today) -> int:
     if dest.is_symlink() or (dest.exists() and (not dest.is_dir()
                                                 or {child.name for child in dest.iterdir()} - {VENV})):
         raise Problem(f"{dest} 已有其他檔案：請使用者確認後移走再執行一次，或{BACK}")
+    return dest
+
+
+def remote_head(cwd: Path, remote: str, url: str) -> str:
+    """讀遠端的 HEAD；讀不到就請 agent 回到安裝選項卡。"""
+    head = run_git(cwd, "ls-remote", "--symref", remote, "HEAD")
+    if head.returncode:
+        reason = (head.stderr.strip().splitlines() or ["git ls-remote 失敗"])[-1]
+        raise Problem(f"讀不到 {url}（{reason}）：使用者沒有這個 repo，或這裡沒有權限讀取。{BACK}")
+    return head.stdout
+
+
+def init_preview(args) -> int:
+    """只檢查並印出 project 指示與貼上步驟，不建立任何東西。"""
+    if args.project:
+        if not storage.shared_folder().is_dir():
+            raise Problem(f"找不到 project 資料夾 {storage.shared_folder()}：--project 只能在 Claude Code project 的對話裡用")
+        if storage.data_git().exists():
+            raise Problem(storage.init_route(False))
+        text, check, command = (storage.project_instructions(), f"{storage.folder_launcher()} status",
+                                f"{RUN} init --project")
+    elif getattr(args, "repo", None):
+        dest = repo_destination(args.repo)
+        remote_head(Path.home(), args.repo, args.repo)
+        text, check, command = (storage.repo_instructions(args.repo, f"~/{dest.name}"), f"git clone {args.repo}",
+                                f"{RUN} init --repo {args.repo}")
+    else:
+        raise Problem("--preview 要和 --project 或 --repo 一起用")
+    print(storage.paste_steps(check, command))
+    print(text)
+    return 0
+
+
+def init_repo(url: str, today) -> int:
+    """把使用者自己的 GitHub repo clone 到家目錄，建成 repo 模式的資料 repo 並推送第一個 commit。"""
+    dest = repo_destination(url)
     if error := identity_problem(Path.home()):
         raise Problem(error)
     dest.mkdir(parents=True, exist_ok=True)
     try:
         checked_git(dest, "init", "--initial-branch=main")
         checked_git(dest, "remote", "add", "origin", url)
-        head = run_git(dest, "ls-remote", "--symref", "origin", "HEAD")
-        if head.returncode:
-            reason = (head.stderr.strip().splitlines() or ["git ls-remote 失敗"])[-1]
-            raise Problem(f"讀不到 {url}（{reason}）：使用者沒有這個 repo，或這裡沒有權限讀取。{BACK}")
+        head = remote_head(dest, "origin", url)
         branch = "main"
-        found = re.search(r"^ref: refs/heads/(\S+)\s+HEAD$", head.stdout, re.M)
+        found = re.search(r"^ref: refs/heads/(\S+)\s+HEAD$", head, re.M)
         if not found:
             heads = run_git(dest, "ls-remote", "--heads", "origin")
             if heads.returncode:
@@ -437,13 +461,11 @@ def init_repo(url: str, today) -> int:
     print(f"{url} {'已有旅程資料' if existing else '已建成旅程資料 repo'}（引擎 {__version__}），工作用的 clone 在 {where}/。"
           f"之後在 {where}/ 用 {RUN} <指令> 執行引擎{'，先執行 ' + RUN + ' upgrade' if existing else ''}。")
     if storage.shared_folder().is_dir():
-        print("告知使用者已安裝。接著把下面這段 project 指示加進 Project settings：\n"
-              + ADD_INSTRUCTIONS)
-        print(storage.repo_instructions(url, where))
-        print()
+        print(f"安裝完成，告知使用者。project 指示應已照 {RUN} init --repo <網址> --preview 的步驟貼好；"
+              "還沒貼就先照那些步驟做，確認貼好之前不開始規劃。")
     else:
-        print(f"告知使用者已安裝，之後從 {url} 開新的 session 接續。")
-    print(f"{'指示加好或使用者選了不加之後，才' if storage.shared_folder().is_dir() else '接著'}在 {where}/ 執行 {RUN} guide plan-trip 設定偏好。")
+        print(f"安裝完成，告知使用者之後從 {url} 開新的 session 接續。")
+    print(f"接著在 {where}/ 執行 {RUN} guide plan-trip 設定偏好。")
     return 0
 
 
@@ -476,11 +498,11 @@ def init_project(today) -> int:
         undo_project(bare, clone)
         raise
     print(f"已在 project 資料夾建立旅程資料（引擎 {__version__}），工作用的 clone 在 ~/{storage.CLONE}/。\n"
-          "告知使用者：旅程資料已建立在這個 project 的資料夾，這個 project 之後的每個對話都能接續。"
-          "接著把下面這段 project 指示加進 Project settings：\n"
-          + ADD_INSTRUCTIONS)
+          "安裝完成，告知使用者：旅程資料已建立在這個 project 的資料夾，這個 project 之後的每個對話都能接續。"
+          f"下面的 project 指示應已照 {RUN} init --project --preview 的步驟貼好；還沒貼就先照那些步驟做，"
+          "確認貼好之前不開始規劃。\n")
     print(storage.project_instructions())
-    print(f"\n指示加好或使用者選了不加之後，才在 ~/{storage.CLONE}/ 執行 {RUN} guide plan-trip 設定偏好。")
+    print(f"\n接著在 ~/{storage.CLONE}/ 執行 {RUN} guide plan-trip 設定偏好。")
     return 0
 
 
@@ -488,6 +510,8 @@ def cmd_init(args, root: Path, today) -> int:
     chosen = [flag for flag in ("project", "here", "repo") if getattr(args, flag, None)]
     if len(chosen) > 1:
         raise Problem("--project、--here、--repo 只能選一個")
+    if getattr(args, "preview", False):
+        return init_preview(args)
     if args.project:
         return init_project(today)
     if getattr(args, "repo", None):

@@ -67,24 +67,38 @@ def installer() -> str:
     in_project = shared_folder().is_dir()
     options = []
     if in_project:
-        options.append(f"「裝在 project 並加入指示」（推薦）：旅程資料存在這個 project 的資料夾，"
-                       "並把 seasoningway 的指示加進 Project settings，之後每個對話都能接續。"
-                       f"選了就執行 {RUN} init --project")
-    options.append(f"「{'用 GitHub repo 並加入指示' if in_project else '用自己的 GitHub repo」（推薦）'}{'」' if in_project else ''}："
-                   f"旅程資料存在使用者的私人 repo{'，並把 seasoningway 的指示加進 Project settings' if in_project else ''}。"
-                   f"選了就問 repo 網址，執行 {RUN} init --repo <網址>。使用者沒有 repo，或 init 失敗（沒有權限、網址錯誤等），"
-                   "說明原因後回到第一步，重新發這張選項卡")
+        options.append("「安裝在 project 資料夾」（推薦）：旅程資料存在這個 project，之後每個對話都能接續。"
+                       f"選了就執行 {RUN} init --project --preview")
+    options.append(f"「用自己的 GitHub repo」{'' if in_project else '（推薦）'}：旅程資料存在使用者的私人 repo。"
+                   f"選了就問 repo 網址，執行 {RUN} init --repo <網址>{' --preview' if in_project else ''}。"
+                   "使用者沒有 repo，或指令失敗（沒有權限、網址錯誤等），說明原因後回到第一步，重新發這張選項卡")
     options.append("「不安裝」：不建立任何東西。告訴使用者沒安裝就不能規劃，之後隨時再貼一次 seasoningway 的網址就能重新安裝，"
                    "然後停止規劃")
     lines = "\n".join(f"{n}. {text}" for n, text in enumerate(options, 1))
-    relay = ("在 project 的 thread 裡，同時請主對話（coordinator）把這張選項卡顯示在主對話，不要改寫成一句問句，"
-             "也不轉達其他內容：發卡後就把這張卡的編號交給主對話，請它用這個編號顯示同一張卡、不另發新卡，"
-             "使用者在哪邊按都算；安裝後主對話也用同一個編號核對使用者按的選項，作為加入指示的同意。\n"
+    relay = ("在 project 的 thread 裡，發卡後就把這張卡的編號交給主對話（coordinator），請它用這個編號顯示同一張卡、"
+             "不另發新卡、不改寫成一句問句，也不轉達其他內容；使用者在哪邊按都算。"
+             "選了安裝位置後照 --preview 印出的步驟做，使用者確認貼好 project 指示之前不建立任何東西。\n"
              if in_project else "")
     return ("還沒安裝 seasoningway，這次沒有建立任何東西。先停下，用選項卡工具（例如 request_decision）"
             "請使用者選擇；使用者選之前不建立任何東西、不問旅程的問題、不開始規劃。"
             "選項標籤照抄「」裡的文字，不含（推薦），也不要截短。沒有選項卡工具時，單獨發一則訊息列出選項，等使用者回覆。\n"
             f"問題：「要把 seasoningway 安裝在哪裡？」選項：\n{lines}\n{relay}")
+
+
+def paste_steps(check: str, command: str) -> str:
+    """init --preview 的步驟：使用者貼好 project 指示並經確認，才建立資料（使用者決定：只有安裝完成與沒安裝）。"""
+    return ("還沒建立任何東西。安裝要等使用者把下面的 project 指示貼進 Project settings 才算完成，"
+            "結果只有「安裝完成」和「沒安裝」兩種：\n"
+            "1. 單獨發一則訊息，把下面的原文交給使用者，附上 Project settings 的連結，請他加在現有 project 指示的後面。\n"
+            "2. 發選項卡，選項「我貼好了」與「取消安裝」，停下等使用者按。在 project 的 thread 裡，"
+            "請主對話用這張卡的編號顯示同一張卡。\n"
+            f"3. 使用者按「我貼好了」：確認 project 指示裡有 `{check}`。自己能讀 Project settings 就自己讀；"
+            "在 thread 裡請主對話用讀取 Project settings 的工具確認後回覆這個 thread；都讀不到時，"
+            "請使用者把 project 指示裡的那一段複製回對話。確認有了才執行 "
+            f"{command} 建立資料，安裝完成，然後才開始規劃。沒找到就告訴使用者缺什麼，再發一次這張選項卡。\n"
+            "4. 使用者按「取消安裝」：沒有安裝，什麼都沒建立。告訴使用者沒安裝就不能規劃，"
+            "之後再貼一次 seasoningway 的網址就能重新安裝，然後停止。\n"
+            "安裝完成之前不問旅程的問題、不開始規劃；主對話請你先繼續也一樣等。\n")
 
 
 def init_route(has_origin: bool) -> str | None:
