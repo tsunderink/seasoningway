@@ -864,6 +864,13 @@ class RepoTest(unittest.TestCase):
             self.assertNotIn(name, warnings)
         self.assertRegex(warnings, r"README\.md:\d+：``` 或 ~~~ 沒有關上")
 
+    def test_subheadings_stay_in_next_steps(self):
+        text = "## 下一步\n\n- Claude 寫 research/a.md\n### 之後\n\n- Claude 寫 research/b.md\n## 其他\n\nresearch/c.md\n"
+        kept = checks.without_section(text, "下一步")
+        self.assertNotIn("research/b.md", kept)
+        self.assertIn("research/c.md", kept)
+        self.assertEqual(kept.count("\n"), text.count("\n"))
+
     def test_multiline_comments_are_not_section_content(self):
         readme = self.trip.path / "README.md"
         readme.write_text(readme.read_text(encoding="utf-8").replace(

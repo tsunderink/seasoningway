@@ -247,13 +247,16 @@ def chunk_dir(work, rail_data: bytes):
 
 def same_place(out, name, lon, lat):
     """沒有 wikidata 的地點用名稱與位置當鍵：同名、相距 0.2 度內的是同一個（不同縮放的圖磚裡位置略有差異），
-    再遠的是同名的另一個地方。
+    再遠的是同名的另一個地方。只比對同樣沒有 wikidata 的項目（tuple 鍵），不併進有 wikidata 的。
 
-    >>> out = {("府中", 139.48, 35.67): {"n": "府中", "lon": 139.48, "lat": 35.67}}
+    >>> out = {("府中", 139.48, 35.67): {"n": "府中", "lon": 139.48, "lat": 35.67},
+    ...        "Q1": {"n": "本町", "lon": 135.5, "lat": 34.68}}
     >>> same_place(out, "府中", 139.5, 35.68), same_place(out, "府中", 133.24, 34.57)
     (('府中', 139.48, 35.67), ('府中', 133.24, 34.57))
+    >>> same_place(out, "本町", 135.51, 34.69)
+    ('本町', 135.51, 34.69)
     """
-    return next((k for k, r in out.items() if r["n"] == name and abs(r["lon"] - lon) <= 0.2 and abs(r["lat"] - lat) <= 0.2),
+    return next((k for k, r in out.items() if isinstance(k, tuple) and r["n"] == name and abs(r["lon"] - lon) <= 0.2 and abs(r["lat"] - lat) <= 0.2),
                 (name, round(lon, 2), round(lat, 2)))
 
 
