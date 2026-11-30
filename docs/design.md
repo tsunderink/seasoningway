@@ -10,7 +10,7 @@
 2. **跨 agent 只依賴通用能力：檔案、JSON Schema、shell 指令、git。** 工具專屬功能（hook、skill、subagent）只用於加速，不作為唯一關卡。
 3. **與呈現無關的流程由程式處理。** agent 只需遵守：用 `render` 檢視結果，用 `save` 保存。
 
-使用情境：使用者不操作終端機。優先用 Claude Code project：開一個 project，貼上本 repo 網址請 agent 規劃旅程。`init` 像安裝程式：先以選項卡請使用者選擇安裝位置，選之前不建立任何東西；選了安裝就建立資料，`init` 印出的 project 指示由 project 的主對話加進 project 設定（主對話沒有修改設定的工具時由使用者貼上）；之後在同一 project 開新對話接續。沒有 project 時，用使用者自己的私人 GitHub repo（`init --repo`，或以該 repo 開雲端 agent session），之後從同一 repo 開新 session 接續。每個 session 都是新容器，因此資料 repo 只依賴 `AGENTS.md`、`sw.py` 與 git hooks 運作：不預先安裝引擎，不設定雲端環境的設定腳本，不啟用工具的進階開關。
+使用情境：使用者不操作終端機。優先用 Claude Code project：開一個 project，貼上本 repo 網址請 agent 規劃旅程。`init` 像安裝程式：先以選項卡請使用者選擇安裝位置，選之前不建立任何東西；安裝只有「完成」與「沒安裝」兩種結果（使用者決定）：選了位置後由使用者把 project 指示貼進 project 設定，確認貼好才建立資料，取消就什麼都不建立（平台不讓 agent 代改 project 設定）；之後在同一 project 開新對話接續。沒有 project 時，用使用者自己的私人 GitHub repo（`init --repo`，或以該 repo 開雲端 agent session），之後從同一 repo 開新 session 接續。每個 session 都是新容器，因此資料 repo 只依賴 `AGENTS.md`、`sw.py` 與 git hooks 運作：不預先安裝引擎，不設定雲端環境的設定腳本，不啟用工具的進階開關。
 
 ## 2. 兩個 repo
 
@@ -40,11 +40,11 @@ AGENTS.md 等轉接檔     由 init、upgrade 產生（adapters.md）
 | `init` 時的環境 | 結果 |
 |---|---|
 | 有 project 資料夾 `/mnt/project-files/`，裡面已有 `seasoningway/data.git` | 不建立，指向資料夾裡的 `sw.py status` |
-| 有 project 資料夾，沒有 `data.git` | 不建立，印出安裝選項卡的步驟（使用者決定：像安裝程式）：「裝在 project 並加入指示」（推薦，`--project`）、「用 GitHub repo 並加入指示」（`--repo`）、「不安裝」，按安裝選項也代表同意主對話把 project 指示加進 project 設定。目前目錄是有 `origin` 的 Git repo 或指定 `--root` 時停下，由 agent 選 `--project`（預設）或 `--here` |
+| 有 project 資料夾，沒有 `data.git` | 不建立，印出安裝選項卡的步驟（使用者決定：像安裝程式）：「安裝在 project 資料夾」（推薦，`--project`）、「用自己的 GitHub repo」（`--repo`）、「不安裝」。選了位置後先執行 `--preview`：只檢查並印出 project 指示與貼上步驟（「我貼好了」與「取消安裝」選項卡），確認貼好才執行建立資料的指令。目前目錄是有 `origin` 的 Git repo 或指定 `--root` 時停下，由 agent 選 `--project`（預設）或 `--here` |
 | 沒有 project 資料夾，目前目錄是有 `origin` 的 Git repo | 照舊在目前目錄建立（repo 模式） |
 | 都沒有 | 不建立，印出安裝選項卡的步驟，只有「用自己的 GitHub repo」（推薦）與「不安裝」；`--here` 才在目前目錄建立只存在本機的資料 |
 
-`--project` 的 `data.git` 先建在暫存名稱再改名，兩個對話同時建立時晚的一方停下。`--repo <網址>` 把 repo clone 到 `~/<repo 名稱>/`（只接受空目錄，可以有 `.venv/`），預設分支是 `main` 或 repo 是空的時 `git.mode = "main"`，否則 `branch`；保存並推送第一個 commit。讀不到 repo 或建立失敗時清掉 clone 的內容，請 agent 回到安裝選項卡；網址含帳號或 token 時拒絕。repo 已有 `seasoningway.toml` 時不重建。在 project 裡時印出 repo 版的 project 指示（`templates/project-instructions-repo.md`）。
+`--project` 的 `data.git` 先建在暫存名稱再改名，兩個對話同時建立時晚的一方停下。`--repo <網址>` 把 repo clone 到 `~/<repo 名稱>/`（只接受空目錄，可以有 `.venv/`），預設分支是 `main` 或 repo 是空的時 `git.mode = "main"`，否則 `branch`；保存並推送第一個 commit。讀不到 repo 或建立失敗時清掉 clone 的內容，請 agent 回到安裝選項卡；網址含帳號或 token 時拒絕。repo 已有 `seasoningway.toml` 時不重建。在 project 裡時，`--repo <網址> --preview` 先檢查讀得到 repo，再印出 repo 版的 project 指示（`templates/project-instructions-repo.md`）。
 
 目前目錄已有 `seasoningway.toml` 時不判斷環境，照舊重寫轉接檔。
 

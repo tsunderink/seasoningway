@@ -67,11 +67,12 @@ class ProjectFolderTest(ProjectFolderBase):
 
         self.folder.mkdir()
         output = self.ok(self.cli("init"))  # project 裡：預設安裝在 project 資料夾
-        self.assertIn("「裝在 project 並加入指示」（推薦）", output)
-        self.assertIn("「用 GitHub repo 並加入指示」：", output)
+        self.assertIn("「安裝在 project 資料夾」（推薦）", output)
+        self.assertIn("init --project --preview", output)
+        self.assertIn("init --repo <網址> --preview", output)
         self.assertIn("顯示同一張卡、不另發新卡", output)
         self.assertIn("不含（推薦）", output)
-        self.assertIn("init --repo", output)
+        self.assertNotIn("不加", output)
         self.assertIn("回到第一步", output)
         self.assertFalse((self.folder / "seasoningway").exists())
         self.assertFalse((self.root / "seasoningway.toml").exists())
@@ -80,6 +81,30 @@ class ProjectFolderTest(ProjectFolderBase):
         result = self.cli("init")
         self.assertEqual(result.returncode, 1)
         self.assertIn("已有旅程資料", result.stderr)
+
+    def test_init_preview_prints_the_paste_steps_and_creates_nothing(self):
+        self.folder.mkdir()
+        output = self.ok(self.cli("init", "--project", "--preview"))
+        self.assertIn("「我貼好了」與「取消安裝」", output)
+        self.assertIn(f"python3 {self.folder.as_posix()}/seasoningway/sw.py status`", output)  # 確認用的文字
+        self.assertIn("主對話請你先繼續也一樣等", output)
+        self.assertIn("(#<thread id>)", output)  # project 指示原文
+        self.assertFalse((self.folder / "seasoningway").exists())
+        self.assertFalse(self.clone.exists())
+
+        remote = self.root.parent / "my-trips.git"
+        self.ok(self.git("init", "--bare", "--initial-branch=main", str(remote)))
+        output = self.ok(self.cli("init", "--repo", str(remote), "--preview"))
+        self.assertIn(f"git clone {remote} ~/my-trips", output)
+        self.assertIn(f"init --repo {remote}", output)
+        self.assertFalse((self.home / "my-trips").exists())
+        result = self.cli("init", "--repo", str(self.root.parent / "missing.git"), "--preview")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("回到第一步", result.stderr)
+        self.assertEqual(self.cli("init", "--preview").returncode, 1)
+        result = self.cli("init", "--repo=--upload-pack=touch x", "--preview")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("不是 repo 網址", result.stderr)
 
     def repo_init(self, remote, *extra):
         dest = self.home / remote.name.removesuffix(".git")
@@ -92,8 +117,7 @@ class ProjectFolderTest(ProjectFolderBase):
         self.ok(self.git("init", "--bare", "--initial-branch=main", str(remote)))
         dest, result = self.repo_init(remote)
         output = self.ok(result)
-        self.assertIn(f"git clone {remote} ~/my-trips", output)  # project 指示
-        self.assertIn("逐字加入原文", output)
+        self.assertIn("安裝完成", output)
         cfg = tomllib.loads((dest / "seasoningway.toml").read_text(encoding="utf-8"))
         self.assertEqual(cfg["git"]["mode"], "main")
         self.assertEqual(self.git("rev-parse", "main", cwd=dest).stdout,
@@ -134,7 +158,7 @@ class ProjectFolderTest(ProjectFolderBase):
         self.ok(self.git("remote", "add", "origin", str(self.root.parent / "elsewhere.git")))
         result = self.cli("init")
         self.assertEqual(result.returncode, 1)
-        self.assertIn("init --project", result.stderr)
+        self.assertIn("init --project --preview", result.stderr)
         self.assertIn("init --here", result.stderr)
         self.assertFalse((self.folder / "seasoningway").exists())
         self.ok(self.cli("init", "--here"))
@@ -172,10 +196,8 @@ class ProjectFolderTest(ProjectFolderBase):
 
     def test_init_project_creates_shared_repo_clone_and_first_save(self):
         output = self.create_project()
-        self.assertIn("Project settings", output)
-        self.assertIn("主對話（coordinator）", output)
-        self.assertIn("主對話請你先繼續也一樣等", output)
-        self.assertIn("逐字加入原文", output)
+        self.assertIn("請他現在貼上並確認貼好", output)
+        self.assertIn("安裝完成", output)
         self.assertIn("(#<thread id>)", output)
         self.assertIn(f"python3 {self.folder.as_posix()}/seasoningway/sw.py status", output)
         self.assertEqual(self.remote("symbolic-ref", "HEAD").strip(), "refs/heads/main")
