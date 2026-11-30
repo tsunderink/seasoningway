@@ -38,7 +38,7 @@
 3. commit 訊息用 Conventional Commits，說明用繁體中文：`feat(cli): 實作 render`。範圍用模組名稱（`cli`、`render`、`save`、`schemas`、`tripmap`、`adapters`、`docs` 等）。
 4. push 分支，開 PR 到 `main`。開發、審查、合併不分工具：使用者把 PR 交給任一 agent 審查；審查沒有問題且 CI 通過後，由審查的 agent 合併。
 5. 行為或設計有變時，在同一個 PR 更新對應文件；完成 roadmap 的項目即從 roadmap 刪除。
-6. 發新版：在 PR 裡改 `src/seasoningway/__init__.py` 的 `__version__`（semver）。合併後 `main` 的 CI 通過時，`.github/workflows/release.yml` 自動建立標籤與 Release。
+6. 發新版：在 PR 裡改 `src/seasoningway/__init__.py` 的 `__version__`（semver）；合併後自動發布（[design.md 第 6 節](docs/design.md#6-引擎-repo-的-ci-與發布)）。
 
 ## 語言與環境
 

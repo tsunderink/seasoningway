@@ -32,7 +32,7 @@
 | `python3 sw.py fetch <旅程> drive` | 以 OSRM 試算逐日開車，寫入 `cache/drive.txt`。預設讀 `itinerary.json`，`--plan <JSON>` 改讀 artifact 資料庫 `plan/itinerary` 存成的 JSON 檔 |
 | `python3 sw.py fetch <旅程> roads --pbf <檔案>` | 以已擷取旅程範圍的 OSM PBF 建路網。`--date YYYY-MM-DD` 記錄資料日期。須另外安裝 `osmium` |
 | `python3 sw.py fetch <旅程> basemap --work <資料夾> --rail <GeoJSON>` | 以 N02 鐵路與地圖設定繪製底圖。`--date YYYYMMDD` 指定 Protomaps 建置日期 |
-| `python3 sw.py fetch <旅程> place-ids --ids <ID …>` | 查指定地點的 Place ID；只查排進行程的點（demo key 額度有限）。不加 `--ids` 時查所有尚無 ID 的地點，`--all` 全部重查。距離座標 2–10 公里的候選須以 `--accept <ID>` 接受。金鑰取自環境變數 `GOOG_MAPS_DEMO_KEY`，未設定時由環境的網路密鑰補上。查完重新 `render` 並發布 |
+| `python3 sw.py fetch <旅程> place-ids --ids <ID …>` | 查指定地點的 Place ID；只查排進行程的點（demo key 額度有限）。其他選取方式與接受較遠候選的參數見 `--help`。金鑰取自環境變數 `GOOG_MAPS_DEMO_KEY`，未設定時由環境的網路密鑰補上。查完重新 `render` 並發布 |
 
 底圖工具的需求：工作目錄安裝 Node 的 `maplibre-gl@5`、`@protomaps/basemaps@5`、Playwright 與無頭 Chromium；執行引擎的 Python 環境安裝 `pmtiles shapely mapbox-vector-tile requests pillow numpy`；中日文字型用 Noto Sans CJK。細節見 [basemap_tiles.py](../src/seasoningway/tripmap/basemap_tiles.py)。
 

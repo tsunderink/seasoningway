@@ -91,14 +91,14 @@ AGENTS.md 等轉接檔     由 init、upgrade 產生（adapters.md）
 | 快取（需連網取得，重抓結果未必相同） | 路線、底圖、地點 ID | `trips/<旅程>/cache/`，由 `fetch` 寫入 | 是，視同資料 |
 | 產物（可由前兩者重算） | 預算表、行程表、預訂表、總覽、地圖頁 | `out/` | 否 |
 
-`out/<旅程>/` 放單趟產物，地圖與相鄰資源在其中的 `map/`。`published.json` 記錄該旅程來源與快取的 SHA-256，`check` 據此提醒尚未重新發布的改動（`publish.target = "artifact"` 時）。
+`out/<旅程>/` 放單趟產物，地圖與相鄰資源在其中的 `map/`。`published.json` 記錄該旅程來源與快取的 SHA-256，`check` 據此提醒尚未重新發布的改動（`publish.target = "artifact"` 時）。`migrate` 自第 3 版升級的 `published.json` 保留 slug 與版本、`inputs` 為空：下次執行 `published` 才建立基準，在此之前 `check` 把全部來源與快取列為尚未重新發布。
 
 ## 5. 品質關卡
 
 依序由前到後：
 
 1. **schema**：盡量嚴格（列舉、格式、必填、不允許未定義欄位）。每個 JSON 以 `$schema` 指向引擎 repo 公開的 schema，任何 agent 都能自行驗證；本機驗證用安裝版本隨附的 schema。
-2. **寫入後**：寫檔的 agent 執行 `check` 並自行修正。讀網頁的 subagent 不寫檔，成果放在回報裡，由主 session 寫入與檢查。
+2. **寫入後**：寫檔的 agent 執行 `check` 並自行修正；讀網頁的 subagent 的成果也由主 session 寫入與檢查（[adapters.md](adapters.md#subagent)）。
 3. **`render`、`save`、git hooks**：驗證未通過即不產出、不保存、不 commit。對任何 agent 都成立。
 4. **截圖檢查**：以無頭瀏覽器在手機、平板、桌面尺寸檢視頁面（`guide check-page`）。
 5. **CI**：資料 repo 以 `action.yml` 執行 `check`。最後防線，不是主要關卡。
@@ -112,7 +112,7 @@ AGENTS.md 等轉接檔     由 init、upgrade 產生（adapters.md）
 
 ## 7. 版本與升級
 
-- 引擎採 semver（`src/seasoningway/__init__.py` 的 `__version__`）。`0.x` 期間資料格式可變，每次變動必須附 `migrate` 步驟。
+- 引擎版本的改法見 [AGENTS.md「改動流程」](../AGENTS.md#改動流程)第 6 步。`0.x` 期間資料格式可變，每次變動必須附 `migrate` 步驟。
 - 資料格式以 `format` 記錄。改紀錄 schema 或旅程 README 的欄位時：遞增 `config.FORMAT`，在 `project.MIGRATIONS` 新增自前一版升級的步驟，以虛構資料測試。`migrate` 支援自第 `project.OLDEST` 版起升級。
 - 資料 repo 的 `seasoningway.toml` 記 `engine = "X.Y.Z"`。`upgrade` 同步更新它、CI 的 `uses:` 版本與轉接檔。
 - 安裝的引擎與 `engine` 的 major.minor 不同時：`status` 提醒，`save` 拒絕保存，避免以錯誤格式寫入。
@@ -122,7 +122,7 @@ AGENTS.md 等轉接檔     由 init、upgrade 產生（adapters.md）
 
 | 狀態 | 處理 |
 |---|---|
-| `engine` 為 0.4.x：沒有 `sw.py`，留有呼叫全域 `seasoningway` 的 Claude、Codex hooks | 照 [README「建立資料 repo」](../README.md#建立資料-repo)執行即升級。`status` 判斷工作區是否乾淨時略過內容等於範本的未追蹤 `sw.py` 與 `.venv/` 下的未追蹤檔；`upgrade` 刪除舊 hooks。全域安裝為 0.7.0 以後時，舊 hooks 以結束碼 2 失敗、Claude 的編輯被擋下，升級後解除 |
+| `engine` 為 0.4.x：沒有 `sw.py`，留有呼叫全域 `seasoningway` 的 Claude、Codex hooks | 照 [README「建立資料 repo」](../README.md#建立資料-repo)執行即升級。`status` 判斷工作區是否乾淨時略過內容等於範本的未追蹤 `sw.py` 與 `.venv/` 下的未追蹤檔；遠端已追蹤 `sw.py` 時，fetch 後先移開這個未追蹤的 `sw.py` 再快轉（Git 不覆蓋未追蹤的同名檔），快轉失敗就寫回。`upgrade` 刪除舊 hooks。全域安裝為 0.7.0 以後時，舊 hooks 以結束碼 2 失敗、Claude 的編輯被擋下，升級後解除 |
 | `sw.py` 為 0.5.0–0.6.0 的版本，且環境的代理阻擋 GitHub 頁面 | 該版查不到最新正式版，不會自動升級。執行一次 `SEASONINGWAY_INSTALL=https://github.com/tsunderink/seasoningway/releases/download/v<版本>/seasoningway.zip python3 sw.py status`，`<版本>` 填 0.7.0 以後的版本；升級後 `sw.py` 換成新版 |
 
 ## 8. 不採用
@@ -139,5 +139,5 @@ AGENTS.md 等轉接檔     由 init、upgrade 產生（adapters.md）
 | 以 JSONL 存放、每次載入記憶體中的 SQLite 驗證 | 載入層須自行實作，且做法少見；改用通用的 JSON Schema |
 | 自製 JSON Schema 驗證器以移除 `jsonschema` | 使用者決定：自製會增加維護複雜度 |
 | 依賴預先打包進 Release | `jsonschema` 依賴的 `rpds-py` 是編譯套件，需為每種作業系統與 Python 版本各打一包 |
-| `init` 偵測全域安裝並提醒 | 建立資料 repo 的流程已不含全域安裝；以殘留的舊版全域安裝執行 `init` 建出的資料 repo，在首次 `save` 後的 `status` 會自動升級 |
+| `init` 偵測全域安裝並提醒 | 殘留的全域安裝是舊版，不含這段偵測，加了也不會執行；建立資料 repo 的流程已不含全域安裝。以殘留的舊版全域安裝執行 `init` 建出的資料 repo，在首次 `save` 後的 `status` 會自動升級 |
 | README 列出各種起始狀態的做法 | 使用者決定：過長降低遵從性，只留三步 |
