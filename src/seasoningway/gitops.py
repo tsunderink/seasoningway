@@ -6,6 +6,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
+from . import storage
 from .common import OUT, VENV, Problem
 
 
@@ -158,6 +159,16 @@ class Target:
     remote: str
     ref: str
     tracking: str
+    project: bool = False  # origin 是 project 資料夾裡的 data.git：push 時一併更新 sessions/<名稱>
+
+
+def trust(path: Path) -> None:
+    """project 資料夾的檔案擁有者與容器使用者不同，Git 要列在全域的 safe.directory 才肯讀寫（-c 無效）。"""
+    cwd = path.parent if path.parent.is_dir() else Path.cwd()
+    current = run_git(cwd, "config", "--global", "--get-all", "safe.directory").stdout.splitlines()
+    for value in dict.fromkeys((path.as_posix(), path.resolve().as_posix())):
+        if value not in current:
+            checked_git(cwd, "config", "--global", "--add", "safe.directory", value)
 
 
 def sync_target(root: Path, mode: str) -> Target | None:
@@ -168,8 +179,12 @@ def sync_target(root: Path, mode: str) -> Target | None:
     if mode == "main":
         if branch != "main":
             raise Problem("git.mode = main：請先切到 main")
-        checked_git(root, "remote", "get-url", "origin")
-        return Target("origin", "refs/heads/main", "refs/remotes/origin/main")
+        project = storage.is_project_url(checked_git(root, "remote", "get-url", "origin"))
+        if project:
+            if not storage.data_git().is_dir():
+                raise Problem(storage.outside_project())
+            trust(storage.data_git())
+        return Target("origin", "refs/heads/main", "refs/remotes/origin/main", project)
     if not branch:
         raise Problem("git.mode = branch：目前是 detached HEAD，請先切到要保存的分支")
     tracking = checked_git(root, "for-each-ref", "--format=%(upstream)%00%(upstream:remotename)%00%(upstream:remoteref)",
@@ -185,3 +200,28 @@ def unpushed_count(root: Path, target: Target) -> int:
     has_tracking = not run_git(root, "show-ref", "--verify", "--quiet", target.tracking).returncode
     exclude = ["--not", target.tracking] if has_tracking else []
     return int(checked_git(root, "rev-list", "--count", "HEAD", *exclude).strip())
+
+
+def session_ref(root: Path) -> str:
+    """這個 clone 專屬的遠端分支，第一次 push 時取隨機名稱，記在本機 Git 設定。"""
+    name = run_git(root, "config", "--local", "--get", storage.SESSION_KEY).stdout.strip()
+    if not re.fullmatch(r"[0-9a-f]{8}", name):
+        import secrets
+        name = secrets.token_hex(4)
+        checked_git(root, "config", "--local", storage.SESSION_KEY, name)
+    return f"refs/heads/{storage.SESSIONS}{name}"
+
+
+def remote_sessions(root: Path, remote: str) -> list[tuple[str, int]]:
+    """抓取過的 sessions/* 追蹤分支與最後 commit 的時間（Unix 秒）。"""
+    out = checked_git(root, "for-each-ref", "--format=%(refname)%00%(committerdate:unix)",
+                      f"refs/remotes/{remote}/{storage.SESSIONS}")
+    return [(ref, int(stamp)) for ref, stamp in (line.split("\0") for line in out.splitlines() if line)]
+
+
+def contains(root: Path, ancestor: str, descendant: str) -> bool:
+    return not run_git(root, "merge-base", "--is-ancestor", ancestor, descendant).returncode
+
+
+def unmerged_sessions(root: Path, target: Target, into: str = "HEAD") -> list[str]:
+    return [ref for ref, _ in remote_sessions(root, target.remote) if not contains(root, ref, into)]

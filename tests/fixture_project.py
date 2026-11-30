@@ -1,6 +1,7 @@
 """從套件範本建立指定版本的虛構測試 repo。"""
 import os
 import sys
+import tempfile
 from pathlib import Path
 
 from seasoningway.adapters import project_files
@@ -8,6 +9,9 @@ from seasoningway.files import write_text
 
 INSTALL_ENV = "SEASONINGWAY_INSTALL"  # sw.py 的安裝來源，見 templates/adapters/sw.py
 TEST_SOURCE = "test-engine"
+FOLDER_ENV = "SEASONINGWAY_PROJECT_FILES"  # 見 storage.py
+# 測試不碰真的 project 資料夾：預設指向不存在的路徑，要測 project 模式的測試自行改成暫存目錄
+os.environ[FOLDER_ENV] = str(Path(tempfile.gettempdir()) / "seasoningway-tests-no-project-folder")
 
 
 def seed_project(root: Path) -> None:

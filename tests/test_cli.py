@@ -77,7 +77,7 @@ class CliTest(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             return result.stdout
 
-        invoke(root, "init")
+        invoke(root, "init", "--here")
         invoke(root, "migrate")
         slug = "2099-02-elsewhere"
         invoke(root, "new", slug, "--title", "範例旅程", "--currency", "TWD", "--travelers", "2")

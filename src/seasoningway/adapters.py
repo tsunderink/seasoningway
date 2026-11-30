@@ -8,10 +8,10 @@ from enum import Enum
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from . import __version__, config
+from . import __version__, config, storage
 from .common import CONFIG, LAUNCHER, RUN, TRIPS, Problem
-from .files import replace_paths
-from .gitops import checked_git, enable_hooks, git_repo_problem, run_git
+from .files import replace_paths, write_text
+from .gitops import checked_git, enable_hooks, git_repo_problem, identity_problem, run_git, trust
 from .guides import TOPICS, guide
 from .project import OLDEST, TEMPLATES, migrate, template_files
 
@@ -280,15 +280,8 @@ def engine_checkout(folder: Path) -> bool:
     return isinstance(project, dict) and project.get("name") == "seasoningway"
 
 
-def cmd_init(args, root: Path, today) -> int:
-    root = root.absolute()
-    for folder in (root, *root.parents):
-        if engine_checkout(folder):
-            raise Problem(f"{folder} 是 seasoningway 引擎的原始碼，不是資料 repo。回到 workspace 根目錄執行 init；"
-                          "workspace 本身就是引擎 repo 時，改用自己的私人 repo 開 session。規劃旅程不需要 clone 引擎。")
-    clones = sorted(child.name for child in root.iterdir() if child.is_dir() and engine_checkout(child)) \
-        if root.is_dir() else []
-    root.mkdir(parents=True, exist_ok=True)
+def create_repo(root: Path, *, project: bool = False) -> None:
+    """寫入轉接檔與資料範本，啟用 git hooks。project 時 git.mode 設為 main。"""
     if (root / CONFIG).exists():
         cfg = config.load_config(root)
         if cfg.engine != __version__ or cfg.format != config.FORMAT:
@@ -296,6 +289,8 @@ def cmd_init(args, root: Path, today) -> int:
     updates = adapter_updates(root)
     for name, text in project_files().items():
         path = safe_destination(root, name)
+        if name == CONFIG and project:
+            text = text.replace('# mode = "main"', 'mode = "main"')
         if not path.is_file():
             updates[name] = text
         elif name == ".gitignore" and (text := gitignore_update(root)):
@@ -307,6 +302,69 @@ def cmd_init(args, root: Path, today) -> int:
     write_files(root, updates)
     trips.mkdir(exist_ok=True)
     enable_hooks(root)
+
+
+def has_origin(root: Path) -> bool:
+    return root.is_dir() and not run_git(root, "remote", "get-url", "origin").returncode
+
+
+def update_folder_launcher() -> None:
+    path = storage.data_dir() / LAUNCHER
+    text = adapter_files(__version__)[LAUNCHER]
+    if adapter_state(path, text) is not State.SAME:
+        write_text(path, text)
+
+
+def init_project(today) -> int:
+    """在 project 資料夾建立 bare repo 當 origin，在容器家目錄建立工作 clone，保存並推送第一個 commit。"""
+    folder, bare, clone = storage.shared_folder(), storage.data_git(), storage.clone_dir()
+    if not folder.is_dir():
+        raise Problem(f"找不到 project 資料夾 {folder}：--project 只能在 Claude Code project 的對話裡用")
+    if bare.exists():
+        raise Problem(storage.init_route(False))
+    if clone.is_symlink() or (clone.exists() and (not clone.is_dir() or (clone / ".git").exists()
+                                                  or (clone / CONFIG).exists())):
+        raise Problem(f"{clone} 已有其他資料：請使用者確認後移走，再執行一次")
+    if error := identity_problem(folder):
+        raise Problem(error)
+    storage.data_dir().mkdir(exist_ok=True)
+    trust(bare)
+    checked_git(storage.data_dir(), "init", "--bare", "--initial-branch=main", bare.name)
+    # 保留分支的移動紀錄供救回；不自動 gc，避免兩個對話同時改寫共用的 packed-refs
+    checked_git(bare, "config", "core.logAllRefUpdates", "true")
+    checked_git(bare, "config", "gc.auto", "0")
+    clone.mkdir(parents=True, exist_ok=True)
+    checked_git(clone, "init", "--initial-branch=main")
+    checked_git(clone, "remote", "add", "origin", bare.as_posix())
+    create_repo(clone, project=True)
+    update_folder_launcher()
+    from argparse import Namespace
+    from .save import cmd_save
+    cmd_save(Namespace(check=False, message="建立旅程資料"), clone, today)
+    print(f"已在 project 資料夾建立旅程資料（引擎 {__version__}），工作用的 clone 在 ~/{storage.CLONE}/。\n"
+          f"請使用者把下面這段貼進 Project settings 的 project 指示，之後每個對話都會接上同一份資料：\n")
+    print(storage.project_instructions())
+    print(f"接著在 ~/{storage.CLONE}/ 執行 {RUN} guide plan-trip 設定偏好。")
+    return 0
+
+
+def cmd_init(args, root: Path, today) -> int:
+    if args.project:
+        if args.here:
+            raise Problem("--project 與 --here 只能選一個")
+        return init_project(today)
+    root = root.absolute()
+    for folder in (root, *root.parents):
+        if engine_checkout(folder):
+            raise Problem(f"{folder} 是 seasoningway 引擎的原始碼，不是資料 repo。回到 workspace 根目錄執行 init；"
+                          "workspace 本身就是引擎 repo 時，改用自己的私人 repo 開 session。規劃旅程不需要 clone 引擎。")
+    # 已有 seasoningway.toml 的資料 repo 早已選好存放方式，照常重寫轉接檔
+    if not args.here and not (root / CONFIG).exists() and (stop := storage.init_route(has_origin(root))):
+        raise Problem(stop)
+    clones = sorted(child.name for child in root.iterdir() if child.is_dir() and engine_checkout(child)) \
+        if root.is_dir() else []
+    root.mkdir(parents=True, exist_ok=True)
+    create_repo(root)
     print(f"資料 repo 已備妥（引擎 {__version__}）。之後用 {RUN} <指令> 執行引擎，"
           f"先執行 {RUN} guide plan-trip 設定偏好。")
     for name in clones:
@@ -351,6 +409,8 @@ def upgrade_repo(root: Path) -> None:
         print(f"提醒：保留自訂轉接檔 {name}")
     migrate(root)
     enable_hooks(root)
+    if storage.is_project_url(run_git(root, "remote", "get-url", "origin").stdout) and storage.data_git().is_dir():
+        update_folder_launcher()
 
 
 def cmd_upgrade(args, root: Path, today) -> int:

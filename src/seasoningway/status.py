@@ -2,7 +2,7 @@
 import argparse
 import json
 import re
-from datetime import date
+from datetime import date, datetime, timedelta
 from importlib import metadata
 from pathlib import Path
 
@@ -14,8 +14,9 @@ from .common import LAUNCHER, RUN, TRIPS, VENV, Problem
 from .config import FORMAT, Config, config_problems, engine_warning, load_config
 from .files import write_text
 from .save import cmd_save, names
-from .gitops import (active_operation, checked_git, enable_hooks, git_repo_problem, git_sync, identity_problem,
-                     run_git, sync_target)
+from .gitops import (active_operation, checked_git, contains, enable_hooks, git_repo_problem, git_sync,
+                     identity_problem, remote_sessions, run_git, sync_target, unmerged_sessions)
+from .storage import SESSION_DAYS, SESSIONS
 from .trips import load_trips, section_lines
 
 
@@ -51,7 +52,28 @@ def brief(line: str, limit: int = BRIEF_CHARS) -> str:
     return text if len(text) <= limit else text[: limit - 1] + "…"
 
 
-def sync_status(root: Path, mode: str) -> None:
+def prune_sessions(root: Path, remote: str, today: date) -> None:
+    """刪除已併進 main、最後 commit 超過 SESSION_DAYS 天的 sessions/*。刪不掉就留到下次。"""
+    cutoff = datetime.combine(today - timedelta(days=SESSION_DAYS), datetime.min.time()).timestamp()
+    for ref, stamp in remote_sessions(root, remote):
+        if stamp < cutoff and contains(root, ref, f"refs/remotes/{remote}/main"):
+            branch = SESSIONS + ref.rsplit("/" + SESSIONS, 1)[1]
+            run_git(root, "push", remote, "--delete", branch)
+
+
+def sync_project(root: Path, target, today: date) -> None:
+    """project 模式：抓取 main 與所有 sessions/*；本地或 sessions/* 有 main 沒有的 commit 時由 save 併回並推送。"""
+    git_sync(root, "fetch", "--prune", target.remote)
+    if run_git(root, "show-ref", "--verify", "--quiet", target.tracking).returncode:
+        return  # 遠端還沒有 main：下一次 save 建立
+    if contains(root, "HEAD", target.tracking):
+        checked_git(root, "merge", "--ff-only", target.tracking)
+    if not contains(root, "HEAD", target.tracking) or unmerged_sessions(root, target):
+        cmd_save(argparse.Namespace(check=False, message="併回其他對話的保存"), root, today)
+    prune_sessions(root, target.remote, today)
+
+
+def sync_status(root: Path, mode: str, today: date) -> None:
     if error := git_repo_problem(root):
         raise Problem(error)
     if operation := active_operation(root):
@@ -68,6 +90,8 @@ def sync_status(root: Path, mode: str) -> None:
     target = sync_target(root, mode)
     if not target:
         return
+    if target.project:
+        return sync_project(root, target, today)
     git_sync(root, "fetch", target.remote, target.ref)
     # 遠端已追蹤 sw.py 時，Git 不覆蓋未追蹤的同名檔，快轉會失敗：抓完才移開，網路重試時 sw.py 還在
     moved = downloaded and not run_git(root, "cat-file", "-e", f"FETCH_HEAD:{LAUNCHER}").returncode
@@ -134,7 +158,7 @@ def cmd_status(args, root: Path, today: date) -> int:
         notes.append(warning)
     elif upgrade or not config_errors:
         try:
-            sync_status(root, cfg.git_mode or "local")
+            sync_status(root, cfg.git_mode or "local", today)
         except Problem as error:
             notes.append(f"還沒自動升級到引擎 {__version__}：{error}" if upgrade else str(error))
         else:

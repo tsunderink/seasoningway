@@ -10,7 +10,7 @@
 2. **跨 agent 只依賴通用能力：檔案、JSON Schema、shell 指令、git。** 工具專屬功能（hook、skill、subagent）只用於加速，不作為唯一關卡。
 3. **與呈現無關的流程由程式處理。** agent 只需遵守：用 `render` 檢視結果，用 `save` 保存。
 
-使用情境：使用者不操作終端機。在 GitHub 建立空的私人 repo，以它開雲端 agent session，貼上本 repo 網址請 agent 規劃旅程；之後從同一 repo 開新 session 接續。每個 session 都是新容器，因此資料 repo 只依賴 `AGENTS.md`、`sw.py` 與 git hooks 運作：不預先安裝引擎，不設定雲端環境的設定腳本，不啟用工具的進階開關。
+使用情境：使用者不操作終端機。優先用 Claude Code project：開一個 project，貼上本 repo 網址請 agent 規劃旅程，再把 `init` 印出的 project 指示貼進 project 設定；之後在同一 project 開新對話接續。沒有 project 時，在 GitHub 建立空的私人 repo，以它開雲端 agent session，之後從同一 repo 開新 session 接續。每個 session 都是新容器，因此資料 repo 只依賴 `AGENTS.md`、`sw.py` 與 git hooks 運作：不預先安裝引擎，不設定雲端環境的設定腳本，不啟用工具的進階開關。
 
 ## 2. 兩個 repo
 
@@ -33,6 +33,29 @@ out/                   render 的產物（.gitignore）
 AGENTS.md 等轉接檔     由 init、upgrade 產生（adapters.md）
 ```
 
+### 資料存放
+
+存放方式只在 `init` 決定，之後由資料 repo 的 `origin` 判斷：指向 project 資料夾的 `data.git` 就是 project 模式，其他都是 repo 模式。不加設定鍵；`status`、`save`、`check` 不偵測環境、不切換模式。repo 模式（GitHub 資料 repo、`init --here` 的本機資料）的行為與提示不受 project 模式影響。
+
+| `init` 時的環境 | 結果 |
+|---|---|
+| 有 project 資料夾 `/mnt/project-files/`，裡面已有 `seasoningway/data.git` | 不建立，指向資料夾裡的 `sw.py status` |
+| 有 project 資料夾，沒有 `data.git` | 停下，請 agent 先向使用者確認；確認後 `init --project` 建立 project 模式 |
+| 沒有 project 資料夾，目前目錄是有 `origin` 的 Git repo | 照舊在目前目錄建立（repo 模式） |
+| 都沒有 | 拒絕，不寫入任何資料；`--here` 才在目前目錄建立只存在本機的資料 |
+
+目前目錄已有 `seasoningway.toml` 時不判斷環境，照舊重寫轉接檔。
+
+project 模式：
+
+- project 資料夾是 Claude Code project 每個對話的容器都掛載的同一份目錄（rclone FUSE，後寫者勝、寫入有數秒延遲、沒有 symlink 與執行權限）。`seasoningway/data.git` 是 bare repo，當作 `origin`；`seasoningway/sw.py` 是啟動器的複本，`init` 與 `upgrade` 更新它。
+- 工作用的 clone 在容器的 `~/seasoningway-data/`，`git.mode = "main"`。工作區留在容器的磁碟：git 在 FUSE 上直接當工作區會受延遲與後寫者勝影響。
+- 資料夾的擁有者與容器使用者不同，Git 要求 `data.git` 列在全域 `safe.directory`（`-c` 無效）。`sw.py`、`save`、`status` 用到它之前，只把這一個路徑加進去。
+- `init --project` 建 bare repo 時設 `core.logAllRefUpdates = true`（分支移動留紀錄，可救回）與 `gc.auto = 0`（避免兩個對話同時改寫 `packed-refs`），接著保存並推送第一個 commit，印出 project 指示（`templates/project-instructions.md`）。
+- 兩個對話同時 push 時，資料夾後寫者勝，`main` 可能指向對方的 commit 而少了自己的；物件以雜湊命名，不會損壞。因此每個 clone 第一次 push 時取隨機名稱，記在本機設定 `seasoningway.session`，之後每次 push 同時更新 `main` 與只有自己會寫的 `sessions/<名稱>`。`save` 與 `status` 抓取遠端後，把還沒進 `main` 的 `sessions/*` 逐一合併並推送，衝突照 `save` 的規則停在衝突處。`status` 刪除已進 `main`、最後 commit 超過 7 天的 `sessions/*`。被蓋掉的 commit 在下一次 `status` 或 `save` 前不在 `main` 上，但不會遺失。
+- `origin` 指向 project 資料夾、資料夾卻不存在（在 project 外開的對話）時，`status`、`save` 拒絕並說明。
+- 分享頁與資料分開：要分享時，有發布 artifact 的工具就發布 `render` 的產物（[tripmap.md](tripmap.md)），沒有就告知使用者不能分享。
+
 引擎的程式結構（`src/seasoningway/`）：
 
 | 模組 | 職責 |
@@ -40,6 +63,7 @@ AGENTS.md 等轉接檔     由 init、upgrade 產生（adapters.md）
 | `cli.py` | 指令宣告（`COMMANDS`）、根目錄解析 |
 | `common.py`、`config.py` | 路徑常數、`Problem`；讀 `seasoningway.toml`、資料格式版本 `FORMAT` |
 | `status.py`、`save.py`、`gitops.py` | `status`、`save`、git 操作 |
+| `storage.py` | project 資料夾的路徑、`init` 的環境判斷、project 指示 |
 | `checks.py`、`records.py`、`trips.py`、`pii.py` | 驗證流程、紀錄與 schema、旅程 README、個資掃描 |
 | `budget.py`、`views.py`、`render.py`、`published.py` | 預算、Markdown 視圖、輸出 `out/`、發布紀錄 |
 | `project.py`、`migration.py` | `new`、`migrate` 與各版升級步驟 |
@@ -58,7 +82,7 @@ AGENTS.md 等轉接檔     由 init、upgrade 產生（adapters.md）
 
 | 指令 | 行為 |
 |---|---|
-| `status` | 開場用。工作區乾淨時快轉同步（`git.mode` 為 `main`、`branch`），否則只提醒；啟用 git hooks；視情況自動升級（第 7 節）；沒有 Git 作者時提醒。接著列出進行中的旅程、下一步與 `check` 的結果 |
+| `status` | 開場用。工作區乾淨時快轉同步（`git.mode` 為 `main`、`branch`；project 模式另併回 `sessions/*`），否則只提醒；啟用 git hooks；視情況自動升級（第 7 節）；沒有 Git 作者時提醒。接著列出進行中的旅程、下一步與 `check` 的結果 |
 | `check` | 只驗證：設定、轉接檔（[adapters.md](adapters.md#比對)）、schema、領域規則、引用、連結、過期、卡片文字、個資、衝突標記、發布狀態。問題（✗）使結束碼為 1，提醒（⚠️）不影響 |
 | `render [旅程]` | 驗證（同 `check`），通過才產生 `out/<旅程>/`；未指定旅程時另產生 `out/index.md`。未通過則逐項列出問題，保留既有產物 |
 | `save [-m 說明]` | 驗證、commit、同步，見下 |
@@ -69,7 +93,7 @@ AGENTS.md 等轉接檔     由 init、upgrade 產生（adapters.md）
 | `published <旅程> <版本>` | 發布後記錄來源與快取的雜湊，首次加 `--slug` |
 | `migrate` | 將資料升級到這版引擎的格式（第 7 節） |
 | `guide <主題>` | 印出規劃流程說明（`guides/`）；不需要資料 repo |
-| `init` | 在目前目錄建立資料 repo。在引擎原始碼內（含子目錄）拒絕執行；目錄下有引擎的 clone 時提醒刪除 |
+| `init` | 依環境建立資料 repo（[資料存放](#資料存放)）。`--project` 建在 project 資料夾，`--here` 建在目前目錄。在引擎原始碼內（含子目錄）拒絕在目前目錄建立；目錄下有引擎的 clone 時提醒刪除 |
 | `upgrade` | 換引擎版本後重寫轉接檔、更新 `engine`、執行 `migrate`；不保存 |
 | `hook git <事件>` | 供 git hooks 呼叫。`pre-commit`：拒絕 `out/` 的產物，對索引快照執行 `check`；`pre-push`：掃描待推送 commit 新增的行與訊息中的個資 |
 
@@ -79,7 +103,7 @@ AGENTS.md 等轉接檔     由 init、upgrade 產生（adapters.md）
 2. 檢查 Git 作者；未設定即停止，請使用者決定名字和 email，agent 不代填。此時尚未暫存檔案，也尚未接續進行中的 rebase、merge，不會停在半途。
 3. 加入已追蹤檔案的改動，以及資料路徑（`common.DATA_DIRS`、`DATA_FILES`）內的新檔；`init`、`upgrade` 新增且內容與範本相同的轉接檔和 Git 設定檔也接受（[adapters.md](adapters.md#比對)）。其他新檔列出後停止，由 agent 移走或加入 `.gitignore`。
 4. commit 訊息由程式產生（旅程、檔案種類），`-m` 附加一句說明。
-5. 依 `git.mode` 同步。`main`：`pull --rebase` 後 push，本地有未 push 的 merge 時改用 `--no-rebase`；`branch`：push 到目前分支的 upstream；`local`：只 commit。
+5. 依 `git.mode` 同步。`main`：`pull --rebase` 後 push，本地有未 push 的 merge 時改用 `--no-rebase`；project 模式在 pull 後合併還沒進 `main` 的 `sessions/*`，push 時一併更新自己的 `sessions/<名稱>`；`branch`：push 到目前分支的 upstream；`local`：只 commit。
 6. 衝突時停在衝突處，列出衝突檔案，結束碼非 0。agent 整合後再執行 `save` 即接續完成；程式不自動擇一。
 7. 網路錯誤退避重試 4 次。不 force push。
 
@@ -141,3 +165,8 @@ AGENTS.md 等轉接檔     由 init、upgrade 產生（adapters.md）
 | 依賴預先打包進 Release | `jsonschema` 依賴的 `rpds-py` 是編譯套件，需為每種作業系統與 Python 版本各打一包 |
 | `init` 偵測全域安裝並提醒 | 要提醒的情況是以殘留的全域安裝執行 `init`，而殘留的版本早於這段偵測，無從提醒；建立資料 repo 的流程以 `sw.py` 執行，不用全域安裝。這樣建出的資料 repo，在首次 `save` 後的 `status` 會自動升級 |
 | README 列出各種起始狀態的做法 | 使用者決定：過長降低遵從性，只留三步 |
+| 旅程資料存進 artifact 資料庫（不用 git） | 失去 git 的歷史、差異、合併與 git hooks 關卡；只剩 `render` 能把關。資料庫是後寫者勝、沒有內容歷史 |
+| 把 git 存進 artifact（bundle、isomorphic-git） | 每個 session 都要讓整份歷史以 base64 經過 agent 的 context，仍無法恢復 git hooks 關卡 |
+| 備份、匯出、GitHub 第二遠端 | 使用者決定不要 |
+| push 後重讀遠端確認 commit 還在 | 每個容器的資料夾有自己的快取，寫完重讀多半讀到自己剛寫的版本，檢查永遠通過；等多久才夠沒有保證。改用 `sessions/*` |
+| 把 project 外做的工作事後併入 | 沒有可靠的識別方式；`init` 在沒有資料夾也沒有 `origin` 時拒絕建立，在 project 外討論的內容整理成文字貼進 project 的對話 |

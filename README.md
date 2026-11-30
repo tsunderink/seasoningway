@@ -2,7 +2,7 @@
 
 供 AI agent 規劃旅程的引擎。名稱取 season（依季節而行的旅程）與 seasoning（為旅程調味）的雙關。
 
-旅程資料存放在使用者自己的私人 repo（資料 repo），由任何能讀檔、能執行指令的 AI agent（Claude Code、Codex 或其他）規劃。seasoningway 負責驗證資料、產生頁面、保存到 git，使不同 agent 產出一致的成果。
+旅程資料存放在使用者自己的資料 repo：在 Claude Code project 裡是 project 資料夾裡的 git repo，否則是私人的 GitHub repo。任何能讀檔、能執行指令的 AI agent（Claude Code、Codex 或其他）都能用它規劃。seasoningway 負責驗證資料、產生頁面、保存到 git，使不同 agent 產出一致的成果。
 
 ## 建立資料 repo
 
@@ -12,8 +12,8 @@
    ```
    python3 -c "import urllib.request as u; u.urlretrieve('https://github.com/tsunderink/seasoningway/releases/latest/download/sw.py', 'sw.py')"
    ```
-2. 沒有 `seasoningway.toml` 時執行 `python3 sw.py init`。
-3. 執行 `python3 sw.py status`，再照根目錄的 `AGENTS.md` 執行。
+2. 沒有 `seasoningway.toml` 時執行 `python3 sw.py init`，照它的訊息做。在 Claude Code project 裡，它會請你先向使用者確認，再執行 `python3 sw.py init --project`。
+3. 執行 `python3 sw.py status`（`init --project` 之後改用它印出的 project 指示），再照資料 repo 根目錄的 `AGENTS.md` 執行。
 
 ## 指令
 

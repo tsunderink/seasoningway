@@ -18,6 +18,7 @@
 - 使用者的規則寫在 `profile/`。同名路徑已有不含標記的自訂檔案時，`init`、`upgrade` 拒絕覆寫，須先備份並移出。
 - `upgrade` 刪除轉接檔路徑內含標記而新版不再產生的檔案與留下的空目錄（含 `adapters.RETIRED_FILES`），並列出刪除的檔案與保留的檔案。
 - `core.hooksPath` 不是 `.githooks` 時，`init`、`upgrade`、`status`、`save` 與 `sw.py` 才設定它；`.git` 唯讀（沙箱）時重複寫入會失敗。
+- project 模式另有不在資料 repo 裡的兩個檔案（[design.md「資料存放」](design.md#資料存放)）：project 資料夾的 `seasoningway/sw.py`（與資料 repo 的 `sw.py` 相同，`init --project`、`upgrade` 寫入），以及 `init --project` 印出、由使用者貼進 project 設定的 project 指示（`templates/project-instructions.md`）。轉接檔的文字只寫兩種模式共通的規則，不提 project。
 
 ## 比對
 
@@ -41,6 +42,8 @@
 
 資料 repo 根目錄的啟動器，只用標準庫：把引擎裝進 `.venv/`，再將參數、stdin 與結束碼原樣交給 `.venv` 裡的 `seasoningway`。內容不含版本號，任何版本的資料 repo 都可換用最新的 `sw.py`；Release 也附上它，供[建立資料 repo](../README.md#建立資料-repo)下載。
 
+同一目錄有 `data.git`、沒有 `seasoningway.toml`（project 資料夾裡的複本）時不安裝引擎：把 `data.git` 加進全域 `safe.directory`，`~/seasoningway-data/` 不存在就 clone，再以 clone 為目前目錄執行 clone 裡的 `sw.py`，參數與結束碼原樣傳遞。`~/seasoningway-data/` 已有別的檔案或別的 `origin` 時停止，不動它。
+
 安裝來源，依序判斷：
 
 1. 環境變數 `SEASONINGWAY_INSTALL`：任意 pip 安裝來源，供測試、開發與手動升級。
@@ -55,4 +58,4 @@
 
 ## 測試
 
-`tests/test_adapters.py`（`init`、`upgrade`、比對、git hooks）、`tests/test_launcher.py`（`sw.py`；`tests/fixture_project.py` 的 `fake_engine` 讓它不建立 venv、不連網）。
+`tests/test_adapters.py`（`init`、`upgrade`、比對、git hooks）、`tests/test_storage.py`（project 模式：`init` 的環境判斷、`init --project`、`sessions/*`、資料夾的 `sw.py`；`SEASONINGWAY_PROJECT_FILES` 把資料夾換成暫存目錄，`tests/fixture_project.py` 預設讓它指向不存在的路徑）、`tests/test_launcher.py`（`sw.py`；`tests/fixture_project.py` 的 `fake_engine` 讓它不建立 venv、不連網）。

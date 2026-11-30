@@ -1,0 +1,242 @@
+"""旅程資料存在 Claude Code project 資料夾（storage.py、init --project、sessions/* 併回、資料夾的 sw.py）。"""
+import subprocess
+import sys
+import tomllib
+from datetime import date, timedelta
+from pathlib import Path
+from unittest import mock
+
+from fixture_project import FOLDER_ENV, INSTALL_ENV, TEST_SOURCE, fake_engine
+from seasoningway import __version__
+from seasoningway.adapters import LAUNCHER, adapter_files
+from seasoningway.status import prune_sessions
+from test_adapters import DataRepoTest
+from test_launcher import load_launcher
+
+
+class ProjectFolderBase(DataRepoTest):
+    def setUp(self):
+        super().setUp()
+        base = self.root.parent
+        self.folder = base / "project-files"
+        self.home = base / "home"
+        self.home.mkdir()
+        self.env.update({FOLDER_ENV: str(self.folder), "HOME": str(self.home)})
+        # 直接呼叫引擎函式的測試，git hooks 也要用測試中的引擎
+        self.enterContext(mock.patch.dict("os.environ", {FOLDER_ENV: str(self.folder), "HOME": str(self.home),
+                                                         INSTALL_ENV: TEST_SOURCE}))
+        self.bare = self.folder / "seasoningway/data.git"
+        self.clone = self.home / "seasoningway-data"
+
+    def create_project(self):
+        self.folder.mkdir()
+        fake_engine(self.clone)  # clone 裡的 git hooks 透過 sw.py 執行測試中的引擎
+        return self.ok(self.cli("init", "--project"))
+
+    def second_clone(self, name="other"):
+        clone = self.root.parent / name
+        self.ok(self.git("clone", "--quiet", str(self.bare), str(clone)))
+        self.ok(self.git("config", "core.hooksPath", ".githooks", cwd=clone))
+        fake_engine(clone)
+        return clone
+
+    def edit(self, clone, name, text):
+        path = clone / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8", newline="\n")
+
+    def remote(self, *args):
+        return self.ok(self.git(f"--git-dir={self.bare}", *args))
+
+    def on_main(self, clone, *names):
+        files = self.remote("ls-tree", "-r", "--name-only", "main").split()
+        for name in names:
+            self.assertIn(name, files)
+
+
+class ProjectFolderTest(ProjectFolderBase):
+    def test_init_stops_and_points_to_the_right_route(self):
+        result = self.cli("init")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("無處保存", result.stderr)
+        self.assertIn("init --here", result.stderr)
+        self.assertFalse((self.root / "seasoningway.toml").exists())
+
+        self.folder.mkdir()
+        result = self.cli("init")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("先向使用者確認", result.stderr)
+        self.assertIn("init --project", result.stderr)
+        self.assertNotIn("--here", result.stderr)
+        self.ok(self.git("init", "--initial-branch=main"))
+        self.ok(self.git("remote", "add", "origin", str(self.root.parent / "elsewhere.git")))
+        self.assertIn("init --here", self.cli("init").stderr)
+        self.assertFalse((self.root / "seasoningway.toml").exists())
+        self.assertFalse((self.folder / "seasoningway").exists())
+
+    def test_init_in_a_repo_with_origin_outside_a_project_keeps_the_github_route(self):
+        self.ok(self.git("init", "--initial-branch=main"))
+        self.ok(self.git("remote", "add", "origin", str(self.root.parent / "remote.git")))
+        self.ok(self.cli("init"))
+        self.assertTrue((self.root / "seasoningway.toml").is_file())
+        cfg = tomllib.loads((self.root / "seasoningway.toml").read_text(encoding="utf-8"))
+        self.assertNotIn("mode", cfg["git"])
+
+    def test_init_project_creates_shared_repo_clone_and_first_save(self):
+        output = self.create_project()
+        self.assertIn("Project settings", output)
+        self.assertIn(f"python3 {self.folder.as_posix()}/seasoningway/sw.py status", output)
+        self.assertEqual(self.remote("symbolic-ref", "HEAD").strip(), "refs/heads/main")
+        self.assertEqual(self.remote("config", "core.logAllRefUpdates").strip(), "true")
+        self.assertEqual(self.remote("config", "gc.auto").strip(), "0")
+        self.assertEqual(self.ok(self.git("remote", "get-url", "origin", cwd=self.clone)).strip(),
+                         self.bare.as_posix())
+        cfg = tomllib.loads((self.clone / "seasoningway.toml").read_text(encoding="utf-8"))
+        self.assertEqual(cfg["git"]["mode"], "main")
+        self.assertEqual((self.folder / "seasoningway/sw.py").read_text(encoding="utf-8"),
+                         adapter_files(__version__)[LAUNCHER])
+        self.assertIn(self.bare.as_posix(), (self.home / ".gitconfig").read_text(encoding="utf-8"))
+        self.on_main(self.clone, "AGENTS.md", "seasoningway.toml")
+        session = self.ok(self.git("config", "seasoningway.session", cwd=self.clone)).strip()
+        self.assertEqual(self.remote("rev-parse", "main"), self.remote("rev-parse", f"sessions/{session}"))
+        self.assertEqual(self.ok(self.git("status", "--porcelain", cwd=self.clone)), "")
+
+        result = self.cli("init", "--project")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("已有旅程資料", result.stderr)
+        self.assertIn("已有旅程資料", self.cli("init").stderr)
+
+    def test_concurrent_saves_keep_both_commits(self):
+        self.create_project()
+        other = self.second_clone()
+        self.edit(self.clone, "profile/a.md", "甲\n")
+        self.ok(self.cli("save", cwd=self.clone))
+        self.edit(other, "profile/b.md", "乙\n")
+        self.ok(self.cli("save", cwd=other))  # 先 pull 再 push：一般的先後保存
+        self.on_main(other, "profile/a.md", "profile/b.md")
+
+        # 模擬資料夾後寫者勝：另一個對話同時 push，main 被蓋回沒有 c.md 的版本
+        before = self.remote("rev-parse", "main").strip()
+        self.edit(self.clone, "profile/c.md", "丙\n")
+        self.ok(self.cli("save", cwd=self.clone))
+        self.remote("update-ref", "refs/heads/main", before)
+        files = self.remote("ls-tree", "-r", "--name-only", "main").split()
+        self.assertNotIn("profile/c.md", files)
+
+        self.assertIn("已保存", self.ok(self.cli("status", cwd=other)))  # 開場就併回 sessions/*
+        self.on_main(other, "profile/c.md")
+        self.assertEqual(self.ok(self.git("status", "--porcelain", cwd=other)), "")
+        # 被蓋掉的一方照常保存：它已推送的 commit 不會被 rebase 改寫
+        self.edit(self.clone, "profile/d.md", "丁\n")
+        self.ok(self.cli("save", cwd=self.clone))
+        self.on_main(self.clone, "profile/a.md", "profile/b.md", "profile/c.md", "profile/d.md")
+        self.ok(self.cli("save", "--check", cwd=self.clone))
+
+    def test_lost_commit_returns_on_next_save_of_the_overwriting_clone(self):
+        self.create_project()
+        other = self.second_clone()
+        before = self.remote("rev-parse", "main").strip()
+        self.edit(self.clone, "profile/a.md", "甲\n")
+        self.ok(self.cli("save", cwd=self.clone))
+        self.remote("update-ref", "refs/heads/main", before)
+        self.edit(other, "profile/b.md", "乙\n")
+        self.ok(self.cli("save", cwd=other))
+        self.on_main(other, "profile/a.md", "profile/b.md")
+
+    def test_overwritten_clone_merges_instead_of_rewriting_its_pushed_commit(self):
+        self.create_project()
+        before = self.remote("rev-parse", "main").strip()
+        self.edit(self.clone, "profile/a.md", "甲\n")
+        self.ok(self.cli("save", cwd=self.clone))
+        pushed = self.ok(self.git("rev-parse", "HEAD", cwd=self.clone)).strip()
+        self.remote("update-ref", "refs/heads/main", before)
+        other = self.second_clone()  # 蓋掉 main 的一方：只 push main，還沒併回 sessions/*
+        self.ok(self.git("reset", "--quiet", "--hard", before, cwd=other))
+        self.edit(other, "profile/b.md", "乙\n")
+        self.ok(self.git("add", "--all", cwd=other))
+        self.ok(self.git("commit", "--quiet", "-m", "保存", cwd=other))
+        self.ok(self.git("push", "--quiet", "origin", "HEAD:main", cwd=other))
+        self.edit(self.clone, "profile/c.md", "丙\n")
+        self.ok(self.cli("save", cwd=self.clone))  # rebase 會改寫 pushed，sessions/* 就推不上去
+        self.on_main(self.clone, "profile/a.md", "profile/b.md", "profile/c.md")
+        self.ok(self.git(f"--git-dir={self.bare}", "merge-base", "--is-ancestor", pushed, "main"))
+        self.assertEqual(self.remote("log", "--format=%H", "main", "--", "profile/a.md").split(), [pushed])
+
+    def test_status_prunes_merged_sessions_after_seven_days(self):
+        self.create_project()
+        other = self.second_clone()
+        self.edit(other, "profile/b.md", "乙\n")
+        self.ok(self.cli("save", cwd=other))
+        self.ok(self.git("fetch", "--prune", "origin", cwd=self.clone))
+        sessions = lambda: self.remote("for-each-ref", "--format=%(refname)", "refs/heads/sessions/").split()
+        self.assertEqual(len(sessions()), 2)
+        prune_sessions(self.clone, "origin", date.today())
+        self.assertEqual(len(sessions()), 2)
+        prune_sessions(self.clone, "origin", date.today() + timedelta(days=8))
+        self.assertEqual(sessions(), [])
+
+    def test_outside_the_project_status_and_save_refuse(self):
+        self.create_project()
+        self.env[FOLDER_ENV] = str(self.root.parent / "missing")
+        self.env["HOME"] = str(self.home)
+        self.ok(self.git("remote", "set-url", "origin", str(self.root.parent / "missing/seasoningway/data.git"),
+                         cwd=self.clone))
+        for args in (("status",), ("save",), ("save", "--check")):
+            with self.subTest(args=args):
+                result = self.cli(*args, cwd=self.clone)
+                self.assertIn("不在建立資料的 Claude Code project 裡", result.stdout + result.stderr)
+        self.assertNotEqual(self.cli("save", cwd=self.clone).returncode, 0)
+
+    def test_repo_mode_pushes_no_sessions_branch(self):
+        bare = self.root.parent / "remote.git"
+        self.ok(self.git("init", "--bare", "--initial-branch=main", str(bare)))
+        self.ok(self.git("init", "--initial-branch=main"))
+        self.ok(self.git("remote", "add", "origin", str(bare)))
+        self.ok(self.cli("init"))
+        config = self.root / "seasoningway.toml"
+        config.write_text(config.read_text(encoding="utf-8").replace('# mode = "main"', 'mode = "main"'),
+                          encoding="utf-8")
+        self.write("profile/notes.md", "筆記\n")
+        self.ok(self.cli("save"))
+        status = self.ok(self.cli("status"))
+        self.assertNotIn("project", status)
+        self.assertEqual(self.ok(self.git(f"--git-dir={bare}", "for-each-ref", "--format=%(refname)")).split(),
+                         ["refs/heads/main"])
+        self.assertNotEqual(self.git("config", "seasoningway.session").returncode, 0)
+
+
+class FolderLauncherTest(ProjectFolderBase):
+    def folder_sw(self, *args, **kwargs):
+        return self.process([sys.executable, str(self.folder / "seasoningway/sw.py"), *args], **kwargs)
+
+    def test_existing_clone_runs_there(self):
+        self.create_project()
+        self.edit(self.clone, "profile/a.md", "甲\n")
+        output = self.ok(self.folder_sw("save", cwd=self.root))  # 在 clone 裡執行，不管目前目錄
+        self.assertIn("已保存", output)
+        self.on_main(self.clone, "profile/a.md")
+
+    def test_first_run_clones_then_forwards(self):
+        self.create_project()
+        for path in sorted(self.clone.rglob("*"), reverse=True):
+            path.rmdir() if path.is_dir() and not path.is_symlink() else path.unlink()
+        self.clone.rmdir()
+        sw = load_launcher(self.folder / "seasoningway/sw.py")
+        real = subprocess.run
+        forwarded = []
+
+        def run(args, **kwargs):
+            if args[0] == sys.executable:
+                forwarded.append((args, kwargs.get("cwd")))
+                return subprocess.CompletedProcess(args, 0)
+            return real(args, **kwargs)
+
+        with mock.patch.object(sw.subprocess, "run", side_effect=run):
+            self.assertEqual(sw.main(["status"]), 0)
+        self.assertTrue((self.clone / "seasoningway.toml").is_file())
+        self.assertEqual(forwarded, [([sys.executable, str(self.clone / LAUNCHER), "status"], self.clone)])
+
+        self.ok(self.git("remote", "set-url", "origin", str(self.root.parent / "elsewhere.git"), cwd=self.clone))
+        result = self.folder_sw("status")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("不是這個 project 資料的 clone", result.stderr)
