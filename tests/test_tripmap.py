@@ -471,6 +471,14 @@ class MapTest(unittest.TestCase):
         self.assertNotIn("出發倒數", cards["2099-02-10"]["text"])
         self.assertNotIn("今天", cards["2099-02-10"]["text"])
         self.assertIn("還沒訂的", cards["2099-02-10"]["text"])  # 沒有使用日的還列著
+        look = result["phone"]["appearance"]  # 系統是深色
+        self.assertTrue(look["button"])  # 手機上「外觀」按鈕在畫面裡
+        self.assertEqual({k: look["system"][k] for k in ("dark", "attr", "saved", "open")}, {"dark": True, "attr": None, "saved": None, "open": False})
+        self.assertEqual({k: look["light"][k] for k in ("dark", "attr", "saved", "open")}, {"dark": False, "attr": "light", "saved": "light", "open": True})
+        self.assertNotEqual(look["light"]["bg"], look["system"]["bg"])
+        self.assertFalse(look["closed"]["open"])  # Esc 關掉選單
+        self.assertEqual((look["reloaded"]["dark"], look["reloaded"]["bg"]), (False, look["light"]["bg"]))  # 重新整理照舊，檢視器的 data-theme 不蓋過
+        self.assertEqual({k: look["auto"][k] for k in ("dark", "attr", "saved")}, {"dark": True, "attr": None, "saved": None})
         saved = result["desktop"]["saved"]
         self.assertEqual(saved["local"], {"stops": [], "stays": []})
         self.assertEqual(saved["remote"], {"stops": [], "stays": [["0", "inn"]]})

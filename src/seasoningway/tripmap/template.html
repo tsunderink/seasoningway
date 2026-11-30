@@ -4,6 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title><!--__TITLE__--></title>
+<script>
+// 使用者在「外觀」選的淺色／深色（每台裝置一個，所有旅程共用）：畫面出來前就套用，不先閃一下系統的配色
+try { const t = localStorage.getItem("seasoningway-theme"); if (t === "light" || t === "dark") document.documentElement.setAttribute("data-sw-theme", t); } catch (e) {}
+</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&family=Noto+Serif+TC:wght@600;700&display=swap" rel="stylesheet">
@@ -30,8 +34,9 @@
   --pin-h: 44px;  /* 「第 X 天」精簡列高度（最小觸控高度） */
   color-scheme: light;
 }
+/* 深淺色的優先順序：使用者在「外觀」選的（data-sw-theme）→ claude.ai 檢視器指定的（data-theme）→ 系統 */
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) {
+  :root:not([data-sw-theme]):not([data-theme="light"]) {
     --bg: #0f141a; --surface: #171e27; --ink: #e5eaf0; --muted: #9aa6b3; --rule: #2c3743;
     --accent: #6ea8fe; --accent-ink: #0b1220; --stay: #cbd5e1; --stay-ink: #111827;
     --sea: #0e1b25; --land: #1e2833; --land-dim: #161e27;
@@ -42,7 +47,7 @@
     color-scheme: dark;
   }
 }
-:root[data-theme="dark"] {
+:root[data-sw-theme="dark"], :root:not([data-sw-theme])[data-theme="dark"] {
   --bg: #0f141a; --surface: #171e27; --ink: #e5eaf0; --muted: #9aa6b3; --rule: #2c3743;
   --accent: #6ea8fe; --accent-ink: #0b1220; --stay: #cbd5e1; --stay-ink: #111827;
   --sea: #0e1b25; --land: #1e2833; --land-dim: #161e27;
@@ -57,9 +62,25 @@ html, body { margin: 0; }
 body { background: var(--bg); color: var(--ink); font-family: var(--font-body); font-size: 15px; line-height: 1.65; }
 a { color: var(--accent); }
 a:focus-visible, button:focus-visible, select:focus-visible, [tabindex]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-header.top { padding: 20px 20px 12px; max-width: 1400px; margin: 0 auto; display: grid; gap: 10px; }
-h1 { font-family: var(--font-display); font-size: 26px; line-height: 1.3; margin: 0; text-wrap: balance; }
+header.top { padding: 20px 20px 12px; max-width: 1400px; margin: 0 auto; display: grid; gap: 10px; position: relative; }
+h1 { padding-right: 96px; font-family: var(--font-display); font-size: 26px; line-height: 1.3; margin: 0; text-wrap: balance; }
 .lede { margin: 0; color: var(--muted); }  /* 和下面的統計卡同寬，不限行長（只佔左半邊看起來像被切掉） */
+/* 外觀：頁首右上角（頂端列在手機上已經放不下）；選單只有跟隨系統／淺色／深色 */
+.appear-btn { position: absolute; top: 18px; right: 20px; display: inline-flex; align-items: center; gap: 6px; font: inherit; font-size: 14px; font-weight: 500; color: var(--ink); background: var(--seg-track); border: 0; border-radius: 10px; padding: 0 12px; min-height: 36px; cursor: pointer; }
+.appear-btn .ic { width: 16px; height: 16px; }
+.appear-pop { position: absolute; z-index: 3000; top: 62px; right: 16px; width: 320px; max-width: calc(100vw - 32px); background: var(--surface); color: var(--ink); border: 1px solid var(--rule); border-radius: 14px; box-shadow: 0 18px 40px -12px rgba(0,0,0,.35); padding: 14px; display: grid; gap: 10px; }
+.appear-pop[hidden] { display: none; }
+.appear-pop h2 { margin: 0; font-size: 13px; font-weight: 600; color: var(--muted); }
+.appear-pop .seg { display: flex; }
+.appear-pop .tab { flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 4px; min-height: 36px; }
+.appear-pop .tab .ic { width: 15px; height: 15px; }
+.appear-pop .tab[aria-checked="true"] { background: var(--seg-on); box-shadow: 0 1px 3px rgba(0,0,0,.16), 0 0 0 .5px rgba(0,0,0,.06); font-weight: 600; }
+.appear-pop p { margin: 0; font-size: 12px; color: var(--muted); }
+@media (max-width: 599px) {
+  h1 { padding-right: 48px; }
+  .appear-btn { right: 16px; padding: 0; width: 40px; justify-content: center; }
+  .appear-btn .lbl { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+}
 /* 頁首卡片：出發倒數（旅途中是今天）、下一個要做的事；沒話說的卡片不出現 */
 .summary { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-start; }
 .summary[hidden] { display: none; }
@@ -524,6 +545,16 @@ path.dayline.dim { stroke-opacity: .55; }  /* 其他天淡一點但看得到全�
 <body>
 <header class="top">
   <h1><!--__HEADING__--></h1>
+  <button type="button" class="appear-btn" id="appear-btn" aria-haspopup="true" aria-expanded="false" aria-controls="appear-pop"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor"/></svg><span class="lbl">外觀</span></button>
+  <div class="appear-pop" id="appear-pop" role="dialog" aria-labelledby="appear-title" hidden>
+    <h2 id="appear-title">外觀</h2>
+    <div class="seg" role="radiogroup" aria-labelledby="appear-title">
+      <button type="button" class="tab" role="radio" data-mode="auto"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor"/></svg>跟隨系統</button>
+      <button type="button" class="tab" role="radio" data-mode="light"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>淺色</button>
+      <button type="button" class="tab" role="radio" data-mode="dark"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5z"/></svg>深色</button>
+    </div>
+    <p>只存在這台裝置，所有旅程共用。</p>
+  </div>
   <p class="lede"><!--__DATES__-->從「景點清單」「住宿清單」把想去的地方拖進日期，在「我的行程」排出每一天。</p>
   <div class="summary" id="summary"></div>
   <ul class="notes" id="notes"></ul>
@@ -612,7 +643,9 @@ const ICONS = {
 // 沒有內建圖示的類別畫圓點
 const icon = (k, cls) => '<svg class="ic' + (cls ? " " + cls : "") + '" viewBox="0 0 24 24" aria-hidden="true">' + (ICONS[k] || '<circle cx="12" cy="12" r="4"/>') + "</svg>";
 const BASE = /*__BASE__*/null;  // 底圖：外圍、細緻兩層圖磚的範圍、有哪些圖磚（base/tiles.json），和地名（base/places.json）
-const isDark = () => { const t = document.documentElement.getAttribute("data-theme"); return t ? t === "dark" : matchMedia("(prefers-color-scheme: dark)").matches; };
+// 優先順序和 CSS 一樣：外觀選單（data-sw-theme）→ claude.ai 檢視器（data-theme）→ 系統
+const isDark = () => { const r = document.documentElement, t = r.getAttribute("data-sw-theme") || r.getAttribute("data-theme");
+  return t === "dark" || t === "light" ? t === "dark" : matchMedia("(prefers-color-scheme: dark)").matches; };
 const tierBg = j => j ? css("--t" + j) : css("--accent");
 const tierInk = j => j ? css("--t" + j + "-ink") : "#fff";
 // 租車取還車點（類別 car）不評推薦度，和住宿一樣用中性深灰（藍色只代表介面和使用者的選擇）
@@ -2194,7 +2227,28 @@ mt.addEventListener("click", () => { const h = document.body.classList.toggle("m
 drawBase(); filters(); legend(); render(); fitAll(); setTb(); loadRoads();
 const rerender = () => { drawBase(); legend(); render(); };
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change", rerender);
-new MutationObserver(rerender).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+new MutationObserver(rerender).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme", "data-sw-theme"] });
+// 外觀：跟隨系統／淺色／深色，存在 localStorage seasoningway-theme（不加旅程前綴：每台裝置一個設定）
+{
+  const btn = document.getElementById("appear-btn"), pop = document.getElementById("appear-pop"), root = document.documentElement;
+  const modes = [...pop.querySelectorAll("[data-mode]")];
+  const sync = () => { const m = root.getAttribute("data-sw-theme") || "auto";
+    modes.forEach(b => { const on = b.dataset.mode === m; b.setAttribute("aria-checked", String(on)); b.tabIndex = on ? 0 : -1; }); };
+  const show = open => { pop.hidden = !open; btn.setAttribute("aria-expanded", String(open)); if (open) { sync(); modes.find(b => b.tabIndex === 0).focus(); } };
+  const pick = b => { const m = b.dataset.mode;
+    if (m === "auto") root.removeAttribute("data-sw-theme"); else root.setAttribute("data-sw-theme", m);
+    try { if (m === "auto") localStorage.removeItem("seasoningway-theme"); else localStorage.setItem("seasoningway-theme", m); } catch (e) {}
+    sync(); b.focus(); };
+  btn.addEventListener("click", () => show(pop.hidden));
+  modes.forEach((b, i) => {
+    b.addEventListener("click", () => pick(b));
+    b.addEventListener("keydown", e => { const d = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
+      if (d) { e.preventDefault(); pick(modes[(i + d + modes.length) % modes.length]); } });
+  });
+  pop.addEventListener("keydown", e => { if (e.key === "Escape") { show(false); btn.focus(); } });
+  document.addEventListener("pointerdown", e => { if (!pop.hidden && !pop.contains(e.target) && !btn.contains(e.target)) show(false); });
+  sync();
+}
 </script>
 </body>
 </html>
