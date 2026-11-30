@@ -64,12 +64,12 @@ function buildStyle(theme) {
     layers: L };
 }
 let map = null, theme = null;
-window.setup = (th, w, h) => new Promise(res => {
+window.setup = (th, w, h, lon, lat) => new Promise(res => {
   const el = document.getElementById("map"); el.style.width = w + "px"; el.style.height = h + "px";
   if (map && theme === th) { map.resize(); return res(); }
   if (map) map.remove();
   theme = th;
-  map = new maplibregl.Map({ container: "map", style: buildStyle(th), center: [140, 38], zoom: 8, interactive: false, attributionControl: false,
+  map = new maplibregl.Map({ container: "map", style: buildStyle(th), center: [lon, lat], zoom: 8, interactive: false, attributionControl: false,
     fadeDuration: 0, localIdeographFontFamily: "'Noto Sans CJK JP', 'Noto Sans JP', sans-serif", canvasContextAttributes: { preserveDrawingBuffer: true }, maxTileCacheSize: 400 });
   map.once("idle", () => res());
 });

@@ -157,13 +157,14 @@
     "basemap": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["wide", "fine"],
-      "description": "底圖（basemap_tiles.py 畫成 cache/base/；沒有則地圖頁不畫底圖）：圖磚範圍 [基準縮放, x 起, x 迄, y 起, y 迄]，外圍拉遠看全程，細緻是景點所在的地區；和引擎固定用的 OpenStreetMap、山影以外的資料出處",
+      "dependentRequired": {"wide": ["fine"], "fine": ["wide"]},
+      "description": "底圖（basemap_tiles.py 畫成 cache/base/；沒畫則地圖頁沒有底圖）的設定，都可以不寫：圖磚範圍 [基準縮放, x 起, x 迄, y 起, y 迄]，外圍拉遠看全程，細緻是景點所在的地區，沒寫＝照地點的經緯度算；和引擎固定用的 OpenStreetMap、山影以外的資料出處",
       "properties": {
         "wide": {"type": "array", "items": {"type": "integer"}, "minItems": 5, "maxItems": 5},
         "fine": {"type": "array", "items": {"type": "integer"}, "minItems": 5, "maxItems": 5},
+        "name_langs": {"type": "array", "items": {"type": "string", "pattern": "^[A-Za-z-]+$"}, "description": "地名優先用的語言（OSM 的 name:<語言>，例如 zh-Hant、en），照順序取第一個有的；沒寫或都沒有＝當地寫法"},
         "wide_zooms": {"type": "array", "items": {"type": "integer"}, "minItems": 2, "maxItems": 2, "description": "[最小, 最大]，沒寫＝[4, 7]"},
-        "fine_zooms": {"type": "array", "items": {"type": "integer"}, "minItems": 2, "maxItems": 2, "description": "[最小, 最大]，沒寫＝[8, 10]"},
+        "fine_zooms": {"type": "array", "items": {"type": "integer"}, "minItems": 2, "maxItems": 2, "description": "[最小, 最大]，沒寫＝[8, 10]；範圍照地點算而大圖太多時最大縮放自動降低"},
         "credits": {
           "type": "array",
           "description": "其他資料的出處（鐵路、行政區界…），列在頁尾和地圖的 © 說明",
