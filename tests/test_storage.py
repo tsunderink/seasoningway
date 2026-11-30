@@ -98,6 +98,8 @@ class ProjectFolderTest(ProjectFolderBase):
         self.folder.mkdir()
         output = self.ok(self.cli("init", "--project", "--preview"))
         self.assertIn("「加入並安裝」與「取消安裝」", output)
+        self.assertIn("和下面的原文放在同一則訊息", output)  # 主對話不另外用自己的話發問
+        self.assertIn("不必再讀一次", output)  # 寫入工具回傳的新設定就算確認
         self.assertIn("「幫我把下面這段加進 project 指示：」", output)  # 寫入被擋時的備案
         self.assertIn(f"python3 {self.folder.as_posix()}/seasoningway/sw.py status`", output)  # 確認用的文字
         self.assertIn("主對話請你先繼續也一樣等", output)

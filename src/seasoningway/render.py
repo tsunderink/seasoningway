@@ -10,6 +10,7 @@ from .checks import LINK_RE, inspect_data, print_issues
 from .common import OUT, Problem
 from .tripmap import render as map_render
 from .files import replace_paths
+from .storage import shared_folder
 from .trips import load_trip, load_trips
 from .views import render_index
 
@@ -44,7 +45,33 @@ def copy_map_assets(trip: Path, out: Path) -> None:
             shutil.copyfile(source, target)
 
 
+def copy_target(folder: Path, root: Path) -> Path:
+    """--copy-to 的資料夾：發布工具讀得到的工作資料夾。project 資料夾給所有對話共用，頁面不放那裡；資料 repo 裡的會被保存。"""
+    folder = folder.expanduser().resolve()
+    for inside, what in ((shared_folder(), "project 資料夾"), (root.resolve(), "資料 repo")):
+        if folder.is_relative_to(inside.resolve()):
+            raise Problem(f"--copy-to 不能指向{what}裡（{folder}）：改用對話的工作資料夾")
+    if folder.exists() and not folder.is_dir():
+        raise Problem(f"--copy-to {folder} 不是資料夾")
+    return folder
+
+
+def copy_out(maps: list[str], out: Path, folder: Path) -> None:
+    """把 out/<旅程>/map/ 複製成 <資料夾>/<旅程>-map/；已有的只在是之前複製的地圖頁（有 index.html）時取代。"""
+    folder.mkdir(parents=True, exist_ok=True)
+    for slug in maps:
+        dest = folder / f"{slug}-map"
+        if dest.is_symlink() or (dest.exists() and not (dest / "index.html").is_file()):
+            raise Problem(f"{dest} 已有其他檔案，不是之前複製的地圖頁：請使用者確認後移走，再執行一次")
+        if dest.exists():
+            shutil.rmtree(dest)
+        shutil.copytree(out / slug / "map", dest)
+        print(f"地圖頁另存一份在 {dest}/，發布時用這份")
+
+
 def cmd_render(args: argparse.Namespace, root: Path, today: date) -> int:
+    copy_to = getattr(args, "copy_to", None)
+    copy_dir = copy_target(copy_to, root) if copy_to else None
     if args.slug:
         load_trip(root, args.slug)
     report = inspect_data(root, today)
@@ -81,4 +108,9 @@ def cmd_render(args: argparse.Namespace, root: Path, today: date) -> int:
             updates[index] = out / index.name
         replace_paths(stage, updates)
     print(f"已產生 {OUT}/{args.slug or ''}")
+    if copy_dir:
+        maps = [slug for slug in report.maps if not args.slug or slug == args.slug]
+        if not maps:
+            raise Problem("沒有地圖頁可以複製（旅程沒有 map/config.json）")
+        copy_out(maps, out, copy_dir)
     return 0

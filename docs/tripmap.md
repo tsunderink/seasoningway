@@ -41,7 +41,9 @@
 
 ## 發布
 
-1. 首次：發布 `out/<旅程>/map/` 的頁面與相鄰資源，再執行 `python3 sw.py published <旅程> <版本號> --slug <slug>`。
+發布工具只讀得到對話的工作資料夾（例如 Claude Code 的主要工作目錄），資料 repo 的 clone（如 `~/seasoningway-data/`）不一定在裡面。這時用 `python3 sw.py render <旅程> --copy-to <工作資料夾>`，從 `<工作資料夾>/<旅程>-map/` 發布；不要把頁面複製進 project 資料夾（所有對話共用，只放 `data.git` 與 `sw.py`）。
+
+1. 首次：發布 `out/<旅程>/map/`（或 `--copy-to` 的那份）的頁面與相鄰資源，再執行 `python3 sw.py published <旅程> <版本號> --slug <slug>`。
 2. 更新：`check` 指出變動的來源與快取。重新 `render` 並發布，移除已從產物刪除的檔案，再執行 `python3 sw.py published <旅程> <新版本號>`。
 
 artifact 的一個版本最多 512 個檔，頁面、照片、底圖大圖合計須在此限內，因此圖磚每 4×4 張拼成一張大圖。

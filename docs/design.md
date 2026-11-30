@@ -10,7 +10,7 @@
 2. **跨 agent 只依賴通用能力：檔案、JSON Schema、shell 指令、git。** 工具專屬功能（hook、skill、subagent）只用於加速，不作為唯一關卡。
 3. **與呈現無關的流程由程式處理。** agent 只需遵守：用 `render` 檢視結果，用 `save` 保存。
 
-使用情境：使用者不操作終端機。優先用 Claude Code project：開一個 project，貼上本 repo 網址請 agent 規劃旅程。`init` 像安裝程式：先以選項卡請使用者選擇安裝位置，選之前不建立任何東西；安裝只有「完成」與「沒安裝」兩種結果（使用者決定）：選了位置後，使用者在「加入並安裝」選項卡同意，由主對話把 project 指示加進 project 設定並讀回確認，確認後才建立資料；寫入被擋時給使用者一則可直接複製、自己傳到主對話的訊息；取消就什麼都不建立，也不提議改用其他方式規劃。project 指示只寫資料讀寫：含「主對話該怎麼轉達」的規則時，主對話代加會被平台擋下，這類偏好改在安裝完成後另給一則可選的複製訊息。換安裝位置視為重新安裝，舊資料不搬移也不刪除，由 agent 告知位置；之後在同一 project 開新對話接續。沒有 project 時，用使用者自己的私人 GitHub repo（`init --repo`，或以該 repo 開雲端 agent session），之後從同一 repo 開新 session 接續。每個 session 都是新容器，因此資料 repo 只依賴 `AGENTS.md`、`sw.py` 與 git hooks 運作：不預先安裝引擎，不設定雲端環境的設定腳本，不啟用工具的進階開關。
+使用情境：使用者不操作終端機。優先用 Claude Code project：開一個 project，貼上本 repo 網址請 agent 規劃旅程。`init` 像安裝程式：先以選項卡請使用者選擇安裝位置，選之前不建立任何東西；安裝只有「完成」與「沒安裝」兩種結果（使用者決定）：選了位置後，使用者在「加入並安裝」選項卡同意，由主對話把 project 指示加進 project 設定，以修改工具回傳的新設定確認（沒有回傳才另外讀取），確認後才建立資料；指示原文和選項卡放在同一則訊息，不另外用文字發問；寫入被擋時給使用者一則可直接複製、自己傳到主對話的訊息；取消就什麼都不建立，也不提議改用其他方式規劃。project 指示只寫資料讀寫：含「主對話該怎麼轉達」的規則時，主對話代加會被平台擋下，這類偏好改在安裝完成後另給一則可選的複製訊息。換安裝位置視為重新安裝，舊資料不搬移也不刪除，由 agent 告知位置；之後在同一 project 開新對話接續。沒有 project 時，用使用者自己的私人 GitHub repo（`init --repo`，或以該 repo 開雲端 agent session），之後從同一 repo 開新 session 接續。每個 session 都是新容器，因此資料 repo 只依賴 `AGENTS.md`、`sw.py` 與 git hooks 運作：不預先安裝引擎，不設定雲端環境的設定腳本，不啟用工具的進階開關。
 
 ## 2. 兩個 repo
 
@@ -40,7 +40,7 @@ AGENTS.md 等轉接檔     由 init、upgrade 產生（adapters.md）
 | `init` 時的環境 | 結果 |
 |---|---|
 | 有 project 資料夾 `/mnt/project-files/`，裡面已有 `seasoningway/data.git` | 不建立，指向資料夾裡的 `sw.py status`；project 指示改用自己的 repo 時（換過位置），那份是舊資料、不用。換回 project 資料夾時，`--project --preview` 沿用這份資料：印出 project 指示與加入步驟，確認後執行資料夾的 `sw.py status`，不重建 |
-| 有 project 資料夾，沒有 `data.git` | 不建立，印出安裝選項卡的步驟（使用者決定：像安裝程式）：「安裝在 project 資料夾」（推薦，`--project`）、「用自己的 GitHub repo」（`--repo`）、「不安裝」。選了位置後先執行 `--preview`：只檢查並印出 project 指示與加入步驟（「加入並安裝」與「取消安裝」選項卡、主對話讀回確認、被擋時的複製訊息），確認加入後才執行建立資料的指令。目前目錄是有 `origin` 的 Git repo 或指定 `--root` 時停下，由 agent 選 `--project`（預設）或 `--here` |
+| 有 project 資料夾，沒有 `data.git` | 不建立，印出安裝選項卡的步驟（使用者決定：像安裝程式）：「安裝在 project 資料夾」（推薦，`--project`）、「用自己的 GitHub repo」（`--repo`）、「不安裝」。選了位置後先執行 `--preview`：只檢查並印出 project 指示與加入步驟（原文和「加入並安裝」「取消安裝」選項卡同一則訊息、主對話以寫入結果確認、被擋時的複製訊息），確認加入後才執行建立資料的指令。目前目錄是有 `origin` 的 Git repo 或指定 `--root` 時停下，由 agent 選 `--project`（預設）或 `--here` |
 | 沒有 project 資料夾，目前目錄是有 `origin` 的 Git repo | 照舊在目前目錄建立（repo 模式） |
 | 都沒有 | 不建立，印出安裝選項卡的步驟，只有「用自己的 GitHub repo」（推薦）與「不安裝」；`--here` 才在目前目錄建立只存在本機的資料 |
 
