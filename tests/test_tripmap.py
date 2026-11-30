@@ -245,6 +245,10 @@ class MapTest(unittest.TestCase):
         with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
             self.assertEqual(cli.main(["render", self.slug, "--copy-to", str(other)], root=self.root, today=self.today), 1)
         self.assertTrue((other / f"{self.slug}-map/notes.txt").exists())
+        (other / f"{self.slug}-map/index.html").write_text("使用者自己的頁面")  # 有 index.html 也不算之前複製的
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(cli.main(["render", self.slug, "--copy-to", str(other)], root=self.root, today=self.today), 1)
+        self.assertEqual((other / f"{self.slug}-map/index.html").read_text(), "使用者自己的頁面")
 
     def check_blank_credit(self, out: Path, credit: str, info: str) -> None:
         result = browse(out / "index.html")

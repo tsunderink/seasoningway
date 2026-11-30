@@ -56,16 +56,20 @@ def copy_target(folder: Path, root: Path) -> Path:
     return folder
 
 
+COPY_MARK = ".seasoningway-copy"  # --copy-to 複製的地圖頁才有：只取代有這個檔的資料夾，使用者自己的不動
+
+
 def copy_out(maps: list[str], out: Path, folder: Path) -> None:
-    """把 out/<旅程>/map/ 複製成 <資料夾>/<旅程>-map/；已有的只在是之前複製的地圖頁（有 index.html）時取代。"""
+    """把 out/<旅程>/map/ 複製成 <資料夾>/<旅程>-map/；已有的只在是之前用 --copy-to 複製的（有 COPY_MARK）時取代。"""
     folder.mkdir(parents=True, exist_ok=True)
     for slug in maps:
         dest = folder / f"{slug}-map"
-        if dest.is_symlink() or (dest.exists() and not (dest / "index.html").is_file()):
+        if dest.is_symlink() or (dest.exists() and not (dest / COPY_MARK).is_file()):
             raise Problem(f"{dest} 已有其他檔案，不是之前複製的地圖頁：請使用者確認後移走，再執行一次")
         if dest.exists():
             shutil.rmtree(dest)
         shutil.copytree(out / slug / "map", dest)
+        (dest / COPY_MARK).write_text("render --copy-to 複製的地圖頁，下次 --copy-to 會整份取代；發布時不用這個檔\n", encoding="utf-8")
         print(f"地圖頁另存一份在 {dest}/，發布時用這份")
 
 
