@@ -128,6 +128,8 @@ def closed(spot: dict, day: str) -> bool:
     True
     >>> [closed(g({"label": "休息", "value": v}), "2099-01-06") for v in ("第 2、4 個週二", "第2週二", "每月第 2 個週二", "週二")]
     [False, False, False, True]
+    >>> [closed(f("休息", v), "2099-01-06") for v in ("第4水曜日休館、週二", "天候次第で休業、週二")]  # 「第」後面不是第 N 個週X 的不刪
+    [True, True]
     """
     d = datetime.date.fromisoformat(day)
     for label, text in spot.get("facts", []):
@@ -137,7 +139,7 @@ def closed(spot: dict, day: str) -> bool:
         if WEEKDAYS_JA[d.weekday()] in ja:
             return True
         if rest:  # 括號裡的條件和「第 N 個週X」不算（有沒有寫「每月」都一樣）
-            text = re.sub(r"（[^）]*）|(?:每月)?第[^週]*週[一二三四五六日]", "", text)
+            text = re.sub(r"（[^）]*）|(?:每月)?第[\d\s、,，個]*週[一二三四五六日]", "", text)
             if day in text or WEEKDAYS[d.weekday()] in re.findall(r"週([一二三四五六日])", text):
                 return True
     return False

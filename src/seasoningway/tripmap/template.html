@@ -972,7 +972,7 @@ function factHTML(f) {
   return "<dt>" + esc(f.l) + "</dt><dd>" + value + "</dd>";
 }
 function factsHTML(s) {
-  const facts = s.facts || [], order = s.lodging ? STAY_ORDER : FACT_ORDER, v = s.visit;
+  const facts = s.facts || [], order = isLodging(s) ? STAY_ORDER : FACT_ORDER, v = s.visit;
   const visit = v ? "<dt>停留</dt><dd>" + esc(visitText(v)) + " <small>" + VISIT_BY[v.by] + '</small><span class="cond">' + esc(v.note) + "</span></dd>" : "";
   const base = f => f.l.replace(/\s*[（(][^（）()]*[）)]\s*$/, "");
   const rows = order.map(k => k === null ? visit : facts.filter(f => base(f) === k).map(factHTML).join("")).join("") + facts.filter(f => !order.includes(base(f))).map(factHTML).join("");
