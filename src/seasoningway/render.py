@@ -84,7 +84,22 @@ def copy_out(maps: list[str], out: Path, folder: Path) -> None:
         dest.mkdir()
         (dest / COPY_MARK).write_text("render --copy-to 複製的地圖頁，下次 --copy-to 會整份取代；發布時不用這個檔\n", encoding="utf-8")
         shutil.copytree(out / slug / "map", dest, dirs_exist_ok=True)
-        print(f"地圖頁另存一份在 {dest}/，發布時用這份")
+        print(f"地圖頁另存一份在 {dest}/，發布時用這份：{publish_files(dest)}")
+
+
+def publish_files(folder: Path) -> str:
+    """發布時要上傳的檔：資料夾裡全部，複製標記除外。只傳 index.html 的頁面沒有底圖和照片。"""
+    count = sum(1 for path in folder.rglob("*") if path.is_file() and path.name != COPY_MARK)
+    if count == 1:
+        return "上傳 index.html"
+    skip = f"（不含 {COPY_MARK}）" if (folder / COPY_MARK).exists() else ""
+    return f"資料夾裡全部 {count} 個檔都要上傳{skip}，只傳 index.html 會沒有底圖和照片"
+
+
+def blank_basemap_notes(pages: dict) -> list[str]:
+    """還沒畫底圖的地圖頁：render 照樣產生，但要讓 agent 知道去畫，或告訴使用者這頁沒有底圖。"""
+    return [f"trips/{slug} 的地圖頁沒有底圖：執行 `python3 sw.py fetch {slug} basemap` 畫好後重新 render 再發布；"
+            "畫不了時告訴使用者這頁沒有底圖和原因" for slug, page in pages.items() if page.base.get("blank")]
 
 
 def cmd_render(args: argparse.Namespace, root: Path, today: date) -> int:
@@ -129,6 +144,9 @@ def cmd_render(args: argparse.Namespace, root: Path, today: date) -> int:
             updates[index] = out / index.name
         replace_paths(stage, updates)
     print(f"已產生 {OUT}/{args.slug or ''}")
+    for slug in maps:
+        print(f"地圖頁在 {OUT}/{slug}/map/，發布時{publish_files(out / slug / 'map')}")
     if copy_dir:
         copy_out(maps, out, copy_dir)
+    print_issues([], blank_basemap_notes({slug: report.maps[slug] for slug in maps}))
     return 0

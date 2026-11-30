@@ -12,7 +12,7 @@
 - 沒有大概月份的點子記在 `wishlist.md`。使用者說了目的地、大概月份和人數就執行 `python3 sw.py new YYYY-MM-英文地名 --title 中文標題 --travelers 人數`，並從 wishlist 移除。使用者請你代選目的地或月份時，還沒有旅程 README 可寫，提議在對話裡說或記進 `wishlist.md` 並標明是助理的提議；使用者同意後才執行 `new`。
 - 日期變動：用 `git mv` 改資料夾名稱，再 `python3 sw.py render`。
 - 進度寫在旅程 README 開頭的 `status`：構想 → 規劃中 → 已訂妥 → 旅行中 → 已結束。
-- 地圖頁（含「我的行程」分頁）是給使用者看的行程頁，行程草案定了就做。照 [地圖規格](https://github.com/tsunderink/seasoningway/blob/main/docs/tripmap.md)：先寫 `map/config.json`（不開車的旅程不寫 `drive`，頁面才不顯示開車時數），地點用 `scout` 蒐集，有了地點再用 `fetch <旅程> basemap` 畫底圖（哪個地區都能畫，範圍照地點算；環境裝不了底圖工具時先不畫，`render` 照樣產生沒有底圖的地圖頁）；還綁著日本或自駕的地方見 [地圖待辦](https://github.com/tsunderink/seasoningway/blob/main/docs/roadmap.md)。
+- 地圖頁（含「我的行程」分頁）是給使用者看的行程頁，行程草案定了就做。照 [地圖規格](https://github.com/tsunderink/seasoningway/blob/main/docs/tripmap.md)：先寫 `map/config.json`（不開車的旅程不寫 `drive`，頁面才不顯示開車時數），地點用 `scout` 蒐集，有了地點再用 `fetch <旅程> basemap` 畫底圖再發布（哪個地區都能畫，範圍照地點算，缺的工具自動安裝；可能要十幾分鐘，先告訴使用者在畫）。畫不了（例如沒有 Node.js 或網路）時 `render` 照樣產生沒有底圖的地圖頁，交出時告訴使用者這頁沒有底圖和原因；還綁著日本或自駕的地方見 [地圖待辦](https://github.com/tsunderink/seasoningway/blob/main/docs/roadmap.md)。
 
 ## 規劃步驟
 
@@ -33,6 +33,6 @@
    - 自駕日的喝酒安排。
    - 要調整的天先試算替代方案，再寫進 `itinerary.json`（一天一項）。
 7. `python3 sw.py budget <旅程代號>` 算預算；要預訂的寫進 `bookings.json`，附建議預訂時間和連結。
-8. 用 `python3 sw.py render` 產生預覽，改完執行 `python3 sw.py save`。`seasoningway.toml` 的 `publish.target` 是 `"artifact"` 時發布私人 artifact，照[地圖規格的「發布」](https://github.com/tsunderink/seasoningway/blob/main/docs/tripmap.md#發布)：發布工具讀不到資料 repo 時，首次和每次更新都用 `render <旅程> --copy-to <工作資料夾>` 另存一份，從那份發布（`.seasoningway-copy` 是複製標記，不發布）；完成後執行 `python3 sw.py published` 記錄版本。`"none"` 時不發布，告知使用者頁面在 `out/<旅程>/map/`。
+8. 用 `python3 sw.py render` 產生預覽，改完執行 `python3 sw.py save`。`seasoningway.toml` 的 `publish.target` 是 `"artifact"` 時發布私人 artifact，照[地圖規格的「發布」](https://github.com/tsunderink/seasoningway/blob/main/docs/tripmap.md#發布)：發布工具讀不到資料 repo 時，首次和每次更新都用 `render <旅程> --copy-to <工作資料夾>` 另存一份，從那份發布。發布資料夾裡的全部檔案，不只 `index.html`：圖磚和照片是另外的檔（`.seasoningway-copy` 是複製標記，不發布）；完成後執行 `python3 sw.py published` 記錄版本。`"none"` 時不發布，告知使用者頁面在 `out/<旅程>/map/`。
 
 完成條件：硬條件都在「已決定」，沒定的都在「待決定」，每個要訂的項目都在 `bookings.json`。

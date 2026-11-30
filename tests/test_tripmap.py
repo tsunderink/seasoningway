@@ -19,6 +19,7 @@ from pathlib import Path
 
 from fixture_project import seed_project
 from seasoningway import checks, cli, common, records
+from seasoningway import render as render_cmd
 from seasoningway.tripmap import basemap_tiles, plan_drive, render, roads
 from seasoningway.tripmap.data import MapTrip, links, map_query, page_data, visit_text
 
@@ -208,8 +209,9 @@ class MapTest(unittest.TestCase):
         """有底圖、沒有行政區界（日本以外的地區不必準備 map/regions.json）：照樣產生地圖頁。"""
         self.write_map_inputs()
         (self.trip / "map/regions.json").unlink()
-        with contextlib.redirect_stdout(io.StringIO()):
+        with contextlib.redirect_stdout(io.StringIO()) as out:
             self.assertEqual(cli.main(["render", self.slug], root=self.root, today=self.today), 0)
+        self.assertNotIn("沒有底圖", out.getvalue())
         page = (self.root / "out" / self.slug / "map/index.html").read_text(encoding="utf-8")
         self.assertNotIn("blank", json.loads(re.search(r"const BASE = (\{.*?\});", page).group(1)))
         self.assertIn('const GEO = {"type":"FeatureCollection","features":[]};', page)
@@ -224,9 +226,12 @@ class MapTest(unittest.TestCase):
                 self.assertEqual(not any("map/config.json" in p for p in problems), ok, problems)
 
     def test_render_without_basemap_still_makes_the_map_page(self):
-        """沒畫過底圖、也沒有行政區界：照樣產生地圖頁，不接線上圖磚（artifact 讀不到外部圖片）。"""
-        with contextlib.redirect_stdout(io.StringIO()):
+        """沒畫過底圖、也沒有行政區界：照樣產生地圖頁，不接線上圖磚（artifact 讀不到外部圖片）；
+        render 提醒去畫底圖，畫不了就告訴使用者。"""
+        with contextlib.redirect_stdout(io.StringIO()) as printed:
             self.assertEqual(cli.main(["render", self.slug], root=self.root, today=self.today), 0)
+        self.assertIn(f"⚠️ trips/{self.slug} 的地圖頁沒有底圖：執行 `python3 sw.py fetch {self.slug} basemap`", printed.getvalue())
+        self.assertIn("告訴使用者這頁沒有底圖", printed.getvalue())
         out = self.root / "out" / self.slug / "map"
         page = (out / "index.html").read_text(encoding="utf-8")
         base = json.loads(re.search(r"const BASE = (\{.*?\});", page).group(1))
@@ -258,6 +263,22 @@ class MapTest(unittest.TestCase):
         if skipped:  # 沒有瀏覽器時其他斷言照跑，最後才標成略過
             self.skipTest(skipped)
 
+    def test_render_lists_every_file_to_publish(self):
+        """發布要上傳資料夾裡的全部檔：只傳 index.html 的頁面沒有底圖和照片。複製標記不算。"""
+        folder = Path(self.tmp.name) / "page"
+        (folder / "tiles/light/8").mkdir(parents=True)
+        (folder / "index.html").write_text("")
+        self.assertEqual(render_cmd.publish_files(folder), "上傳 index.html")
+        (folder / "tiles/light/8/0-0.webp").write_bytes(b"")
+        (folder / "photos.json").write_text("{}")
+        self.assertEqual(render_cmd.publish_files(folder), "資料夾裡全部 3 個檔都要上傳，只傳 index.html 會沒有底圖和照片")
+        (folder / render_cmd.COPY_MARK).write_text("")
+        self.assertEqual(render_cmd.publish_files(folder),
+                         "資料夾裡全部 3 個檔都要上傳（不含 .seasoningway-copy），只傳 index.html 會沒有底圖和照片")
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(cli.main(["render", self.slug], root=self.root, today=self.today), 0)
+        self.assertIn(f"地圖頁在 out/{self.slug}/map/，發布時上傳 index.html", out.getvalue())
+
     def test_render_copy_to_puts_the_map_where_the_publish_tool_reads(self):
         """--copy-to：地圖頁另存到工作資料夾；不能指向 project 資料夾或資料 repo 裡，不覆蓋別的檔案。"""
         base = Path(tempfile.mkdtemp())
@@ -268,7 +289,7 @@ class MapTest(unittest.TestCase):
         copy = work / f"{self.slug}-map"
         self.assertEqual((copy / "index.html").read_bytes(),
                          (self.root / "out" / self.slug / "map/index.html").read_bytes())
-        self.assertIn(f"{copy}/，發布時用這份", out.getvalue())
+        self.assertIn(f"{copy}/，發布時用這份：上傳 index.html", out.getvalue())
         (copy / "old.txt").write_text("舊的")
         with contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(cli.main(["render", self.slug, "--copy-to", str(work)], root=self.root, today=self.today), 0)
