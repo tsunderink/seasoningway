@@ -358,7 +358,7 @@ def upgrade_repo(root: Path) -> None:
         raise Problem(f"{CONFIG} 的格式為第 {cfg.format} 版；這版引擎可升級第 {OLDEST} 至 {config.FORMAT} 版")
     if error := git_repo_problem(root):
         raise Problem(error)
-    if cfg.format < config.FORMAT and (bad := not_utf8_trip_files(root)):  # migrate 讀不了，先擋下，不停在升級到一半
+    if cfg.format < config.FORMAT and (bad := not_utf8_trip_files(root, cfg.format)):  # migrate 讀不了，先擋下，不停在升級到一半
         raise Problem("這些檔案不是 UTF-8，migrate 讀不了，用 UTF-8 重新存檔後再升級：\n" + "\n".join(bad))
     updates = adapter_updates(root)
     obsolete, custom = obsolete_adapters(root, updates)
@@ -375,10 +375,11 @@ def upgrade_repo(root: Path) -> None:
     enable_hooks(root)
 
 
-def not_utf8_trip_files(root: Path) -> list[str]:
-    """migrate 會讀的檔案（旅程裡的 Markdown 與 JSON、.gitignore、.gitattributes）中，不是 UTF-8 的（相對路徑）。"""
+def not_utf8_trip_files(root: Path, fmt: int) -> list[str]:
+    """從第 fmt 版升級時 migrate 會讀的檔案中，不是 UTF-8 的（相對路徑）：旅程裡的 Markdown 與 JSON，
+    升到第 4 版時還有 .gitignore、.gitattributes（migration.upgrade_v4）。"""
     bad = []
-    for path in [root / ".gitignore", root / ".gitattributes", *sorted((root / TRIPS).rglob("*"))]:
+    for path in [*([root / ".gitignore", root / ".gitattributes"] if fmt < 4 else []), *sorted((root / TRIPS).rglob("*"))]:
         if (path.suffix in (".md", ".json") or path.parent == root) and path.is_file():
             try:
                 path.read_bytes().decode("utf-8")

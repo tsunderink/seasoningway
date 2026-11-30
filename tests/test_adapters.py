@@ -433,11 +433,15 @@ class AdapterTest(DataRepoTest):
         self.assertIn(f"format = {FORMAT - 1}", config.read_text(encoding="utf-8"))
         (self.root / "trips/2099-01-example-city/research/old.md").write_text("舊筆記\n", encoding="utf-8")
         ignore = self.root / ".gitignore"
-        ignore.write_bytes("# 筆記\n".encode("big5") + ignore.read_bytes())  # 規則齊全，但升級第 4 版的 migrate 要讀它
+        ignore.write_bytes("# 筆記\n".encode("big5") + ignore.read_bytes())  # 規則齊全，只有升到第 4 版的 migrate 要讀它
+        config.write_text(text.replace(f"format = {FORMAT}", "format = 3"), encoding="utf-8")
         result = self.cli("upgrade")
         self.assertEqual(result.returncode, 1)
         self.assertTrue(result.stderr.endswith("再升級：\n.gitignore\n"), result.stderr)
         self.assertFalse((self.root / ".githooks/pre-push").exists())
+        config.write_text(text.replace(f"format = {FORMAT}", f"format = {FORMAT - 1}"), encoding="utf-8")
+        self.ok(self.cli("upgrade"))  # 第 4 版起不讀 .gitignore，照常升級
+        self.assertIn(f"format = {FORMAT}", config.read_text(encoding="utf-8"))
 
         config.write_bytes(text.replace("# mode", "# 模式").encode("big5", errors="replace"))
         for command in ("check", "status", "upgrade"):  # 以前是沒有檔名的解碼錯誤
