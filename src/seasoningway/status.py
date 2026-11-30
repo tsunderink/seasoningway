@@ -110,7 +110,7 @@ def auto_upgrade(root: Path, today: date) -> str | None:
         return engine_warning(cfg)
     try:
         upgrade_repo(root)
-    except Problem as error:
+    except (Problem, OSError, UnicodeError) as error:
         raise Problem(f"自動升級到引擎 {__version__} 沒有完成：{error}") from error
     try:
         cmd_save(argparse.Namespace(check=False, message=f"升級引擎到 {__version__}"), root, today)
