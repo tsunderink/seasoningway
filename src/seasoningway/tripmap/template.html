@@ -1831,12 +1831,12 @@ async function connectDoc(db, path, o) {
   connectDoc(db, "plan/itinerary", { what: "行程", ui: planSyncUI, setRef: r => { planRef = r; }, remote: remotePlan, hasLocal: () => hasSavedPlan && Object.keys(planDoc().days).length > 0, at: () => plan.updated, push: () => pushPlan() });
 })();
 function planText() {
-  const out = [PAGE.short + "：我的行程（開車時數是" + (NET ? "沿 OpenStreetMap 道路估算，不含塞車、天候" : "直線估算") + "，停留時間的依據寫在各景點的卡片）"];
+  const out = [PAGE.short + "：我的行程（開車時數是" + (NET ? "沿 OpenStreetMap 道路估算，不含塞車、天候" : "直線估算") + "）"];
   DAYS.forEach((d, i) => {
     const x = PI.days[i]; if (!x.ids.length && !x.stay) return;
     const vt = dayVisitText(x);
     out.push("", "第 " + (i + 1) + " 天 " + d.date + ((x.pts.length || vt) ? "：" + [x.pts.length ? "開車" + hoursText(x) + "（約 " + x.km + " km）" : "", vt].filter(Boolean).join("，") : ""));
-    x.ids.forEach(id => out.push("- " + byId[id].name + "〔" + id + "〕" + (byId[id].visit ? "（停留 " + visitText(byId[id].visit) + "）" : "")));
+    x.ids.forEach(id => out.push("- " + byId[id].name + "〔" + id + "〕" + (byId[id].visit ? "（停留 " + visitText(byId[id].visit) + "，" + VISIT_BY[byId[id].visit.by] + "）" : "")));
     if (x.stay) out.push("- 住：" + byId[x.stay].name + "〔" + x.stay + "〕");
   });
   return out.join("\n");
