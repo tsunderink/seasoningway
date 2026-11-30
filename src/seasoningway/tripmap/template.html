@@ -602,7 +602,8 @@ try { minTier = Number(localStorage.getItem(SK + "min-tier")) || 1; catOn = new 
 document.getElementById("asof").textContent = DATA.as_of;
 // 還沒畫底圖的地區（BASE.blank）：只有背景色、地區界線、路線與地點。線上圖磚接不了：artifact 不能讀外部圖片，
 // 直接打開檔案時沒有 Referer，OpenStreetMap 的圖磚伺服器會擋
-if (BASE.blank) document.getElementById("base-credit").textContent = "這個地區還沒有底圖";
+// 路網（cache/roads.txt）也來自 OSM，出處照樣要看得到
+if (BASE.blank) document.getElementById("base-credit").innerHTML = '這個地區還沒有底圖<span class="sep" aria-hidden="true">・</span>路網 <a href="https://www.openstreetmap.org/copyright">© OpenStreetMap 貢獻者</a>（ODbL）';
 else document.getElementById("tiles-date").textContent = BASE.tiles.date;
 // 底圖兩層圖磚：外圍（拉遠看全程）上面疊細緻（景點所在的地區）
 const FB = BASE.fine, FBOUNDS = [[FB.south, FB.west], [FB.north, FB.east]];
@@ -697,7 +698,7 @@ const toggleCtl = (cls, label, body, key, dflt) => L.Control.extend({ options: {
   return d; } });
 const bigMap = () => { const r = document.getElementById("map").getBoundingClientRect(); return r.width >= 700 && r.height >= 600; };
 const LegendCtl = toggleCtl("maplegend", "圖例" + CHEV_UP, '<div class="lg-panel" id="legend"></div>', SK + "legend", bigMap());
-const InfoCtl = toggleCtl("mapinfo", BASE.blank ? "出處" : "© OpenStreetMap", '<div class="attr">' + (BASE.blank ? "這個地區還沒有底圖" : '底圖：<a href="https://www.openstreetmap.org/copyright">© OpenStreetMap 貢獻者</a>（經 <a href="https://protomaps.com/">Protomaps</a>）｜山影：Terrain Tiles on AWS') + DATA.page.credits.map(c => "｜" + esc(c.what) + "：" + esc(c.source)).join("") + "。詳見頁尾。</div>", null, false);
+const InfoCtl = toggleCtl("mapinfo", "© OpenStreetMap", '<div class="attr">' + (BASE.blank ? '這個地區還沒有底圖｜路網：<a href="https://www.openstreetmap.org/copyright">© OpenStreetMap 貢獻者</a>' : '底圖：<a href="https://www.openstreetmap.org/copyright">© OpenStreetMap 貢獻者</a>（經 <a href="https://protomaps.com/">Protomaps</a>）｜山影：Terrain Tiles on AWS') + DATA.page.credits.map(c => "｜" + esc(c.what) + "：" + esc(c.source)).join("") + "。詳見頁尾。</div>", null, false);
 map.addControl(new MapCtl()); map.addControl(new LegendCtl()); map.addControl(new InfoCtl());
 
 let activeDay = null;  // 我的行程「目前這天」：只有點選才換（點景點、大標題、精簡列、路線、「這天」），捲動不換

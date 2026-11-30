@@ -203,6 +203,7 @@ class MapTest(unittest.TestCase):
         self.assertEqual(base["places"], [])
         self.assertLess(base["wide"]["south"], base["fine"]["south"])
         self.assertNotIn("tile.openstreetmap.org", page)
+        self.assertIn("路網 <a href=\"https://www.openstreetmap.org/copyright\">© OpenStreetMap 貢獻者</a>", page)  # 路網的出處
         self.assertFalse((out / "base").exists())
         result = browse(out / "index.html")
         if "skip" in result:
