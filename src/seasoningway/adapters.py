@@ -385,7 +385,7 @@ def init_repo(url: str, today) -> int:
     # https 的帳號欄常放 token；ssh://git@ 只有使用者名稱，可以用
     if "?" in url or re.match(r"https?://[^/]*@", url, re.I) or re.match(r"[a-z][a-z0-9+.-]*://[^/@]*:[^/@]*@", url, re.I):
         raise Problem("repo 網址不要含帳號、密碼或 token，改用不含它們的網址再執行一次")
-    if re.search(r"/(tree|blob|pulls?|issues)(/|$)", url):
+    if re.match(r"https?://[^/]+/[^/]+/[^/]+/(tree|blob|pulls?|issues)(/|$)", url, re.I):
         raise Problem(f"{url} 是網頁網址，請改用 repo 網址，例如 https://github.com/<帳號>/<repo>.git")
     name = re.sub(r"[^A-Za-z0-9._-]", "-", re.split(r"[/:]", url.rstrip("/"))[-1].removesuffix(".git")).strip(".-")
     dest = Path.home() / (name or "seasoningway-repo")
@@ -406,8 +406,10 @@ def init_repo(url: str, today) -> int:
             raise Problem(f"讀不到 {url}（{reason}）：使用者沒有這個 repo，或這裡沒有權限讀取。{BACK}")
         branch = "main"
         found = re.search(r"^ref: refs/heads/(\S+)\s+HEAD$", head.stdout, re.M)
-        if not found and run_git(dest, "ls-remote", "--heads", "origin").stdout.strip():
-            raise Problem(f"{url} 已有分支，但讀不到它的預設分支：請使用者在 GitHub 設定預設分支，或{BACK}")
+        if not found:
+            heads = run_git(dest, "ls-remote", "--heads", "origin")
+            if heads.returncode or heads.stdout.strip():
+                raise Problem(f"讀不到 {url} 的預設分支：請使用者在 GitHub 設定預設分支後再執行一次，或{BACK}")
         if found:
             branch = found[1]
             checked_git(dest, "fetch", "--quiet", "origin", branch)

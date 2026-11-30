@@ -108,6 +108,8 @@ class ProjectFolderTest(ProjectFolderBase):
         result = self.cli("init", "--repo", "https://github.com/me/trips/tree/main")
         self.assertEqual(result.returncode, 1)
         self.assertIn("網頁網址", result.stderr)
+        dest, result = self.repo_init(self.root.parent / "issues")  # repo 名稱剛好是 issues 不算網頁網址
+        self.assertNotIn("網頁網址", result.stderr)
 
     def test_init_repo_with_branches_but_no_default_goes_back_to_the_installer(self):
         remote = self.root.parent / "odd.git"
