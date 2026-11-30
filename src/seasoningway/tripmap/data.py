@@ -182,8 +182,8 @@ def page_data(t: MapTrip) -> dict:
     cfg = t.config
     place_ids = t.optional("place_ids.json", {"ids": {}}, cached=True)["ids"]
     photos = t.optional("photos.json", {})
-    roads = t.optional("roads.json", cached=True)
-    drive = cfg.get("drive")  # 沒有就是不開車的旅程
+    drive = cfg.get("drive")  # 沒有就是不開車的旅程：路網快取留著也不用
+    roads = t.optional("roads.json", cached=True) if drive else None
     known = {c["id"] for c in cfg["categories"]}
     unknown = sorted({c for p in t.places for c in p["categories"]} - known)
     if unknown:
