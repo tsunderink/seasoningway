@@ -102,6 +102,9 @@ class ProjectFolderTest(ProjectFolderBase):
         self.assertEqual(result.returncode, 1)
         self.assertIn("回到第一步", result.stderr)
         self.assertEqual(self.cli("init", "--preview").returncode, 1)
+        result = self.cli("init", "--repo=--upload-pack=touch x", "--preview")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("不是 repo 網址", result.stderr)
 
     def repo_init(self, remote, *extra):
         dest = self.home / remote.name.removesuffix(".git")
@@ -155,7 +158,7 @@ class ProjectFolderTest(ProjectFolderBase):
         self.ok(self.git("remote", "add", "origin", str(self.root.parent / "elsewhere.git")))
         result = self.cli("init")
         self.assertEqual(result.returncode, 1)
-        self.assertIn("init --project", result.stderr)
+        self.assertIn("init --project --preview", result.stderr)
         self.assertIn("init --here", result.stderr)
         self.assertFalse((self.folder / "seasoningway").exists())
         self.ok(self.cli("init", "--here"))
@@ -193,7 +196,7 @@ class ProjectFolderTest(ProjectFolderBase):
 
     def test_init_project_creates_shared_repo_clone_and_first_save(self):
         output = self.create_project()
-        self.assertIn("--preview", output)
+        self.assertIn("請他現在貼上並確認貼好", output)
         self.assertIn("安裝完成", output)
         self.assertIn("(#<thread id>)", output)
         self.assertIn(f"python3 {self.folder.as_posix()}/seasoningway/sw.py status", output)

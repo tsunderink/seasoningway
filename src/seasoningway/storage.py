@@ -108,7 +108,7 @@ def init_route(has_origin: bool) -> str | None:
             return (f"這個 project 已有旅程資料，不必再建立：執行 {folder_launcher()} status，"
                     f"之後在 ~/{CLONE}/ 照其 AGENTS.md 工作")
         return (f"這個對話在 Claude Code project 裡，目前目錄另有 Git repo，不確定旅程資料要存哪裡。"
-                f"預設存在 project 資料夾：執行 {RUN} init --project，並告知使用者；"
+                f"預設存在 project 資料夾：執行 {RUN} init --project --preview，照它印出的步驟做；"
                 f"使用者明確要用目前目錄的 repo 時才執行 {RUN} init --here")
     if has_origin:
         return None
