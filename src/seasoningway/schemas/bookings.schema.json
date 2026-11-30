@@ -21,8 +21,28 @@
           "id": {"$ref": "common.schema.json#/$defs/id"},
           "item": {"$ref": "common.schema.json#/$defs/text", "description": "要訂什麼"},
           "date": {"$ref": "common.schema.json#/$defs/date", "description": "使用的第一天；已訂清單依它排"},
+          "end_date": {"$ref": "common.schema.json#/$defs/date", "description": "使用的最後一天；住宿寫退房那天。只用一天的不寫"},
+          "place": {
+            "$ref": "common.schema.json#/$defs/place_ref",
+            "description": "這筆預訂是哪個地點的（住宿、要預約的餐廳或景點）；已訂時地圖頁那張卡片顯示「你的預訂」"
+          },
           "status": {"enum": ["待訂", "看需要", "已訂", "不需要"]},
-          "status_note": {"$ref": "common.schema.json#/$defs/text", "description": "狀態的補充：取消期限、付款方式、候選在哪"},
+          "status_note": {"$ref": "common.schema.json#/$defs/text", "description": "狀態的補充：付款方式、候選在哪"},
+          "cancel_by": {"$ref": "common.schema.json#/$defs/date", "description": "可以免費取消到哪一天；不能免費取消的不寫"},
+          "details": {
+            "type": "array",
+            "minItems": 1,
+            "description": "訂了什麼，一項一筆，只寫使用者說過的；顯示在清單和卡片的「你的預訂」。訂位代號、確認碼、付款資訊不寫",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["label", "value"],
+              "properties": {
+                "label": {"type": "string", "minLength": 1, "description": "例如房型、餐食、人數、時段"},
+                "value": {"type": "string", "minLength": 1}
+              }
+            }
+          },
           "when": {"$ref": "common.schema.json#/$defs/text", "description": "建議預訂時間：開賣、截止"},
           "book_on": {
             "$ref": "common.schema.json#/$defs/date",

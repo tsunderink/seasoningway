@@ -142,7 +142,9 @@ RECORD_RULES = {  # schema 管不到的規則
     "map": lambda d, w: unique_problems(d["categories"], "id", w, "categories")
                        + unique_problems(d.get("ratings", []), "site", w, "ratings"),
     "budget": lambda d, w: unique_problems(d["rates"], "currency", w, "rates"),
-    "bookings": lambda d, w: unique_problems(d["items"], "id", w, "items"),
+    "bookings": lambda d, w: unique_problems(d["items"], "id", w, "items") + [
+        f"{w}：items[{i}]：end_date {b['end_date']} 早於 date {b['date']}"
+        for i, b in enumerate(d["items"]) if "date" in b and b.get("end_date", b["date"]) < b["date"]],
     "itinerary": lambda d, w: unique_problems(d["days"], "date", w, "days") + (
         [] if [x["date"] for x in d["days"]] == sorted(x["date"] for x in d["days"]) else [f"{w}：days 要依日期排"]),
 }

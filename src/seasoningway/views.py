@@ -22,7 +22,14 @@ def render_bookings(trip: Trip, data: dict) -> str:
     items = data["items"]
 
     def status(b: dict) -> str:
-        return b["status"] + (f"（{b['status_note']}）" if b.get("status_note") else "")
+        notes = [b.get("status_note"), f"{b['cancel_by']} 前可免費取消" if b.get("cancel_by") else None]
+        return b["status"] + (f"（{'；'.join(n for n in notes if n)}）" if any(notes) else "")
+
+    def days(b: dict) -> str:
+        return "–".join(dict.fromkeys(b[key] for key in ("date", "end_date") if key in b)) or "—"
+
+    def note(b: dict) -> str:
+        return "；".join([*(f"{d['label']}：{d['value']}" for d in b.get("details", [])), *([b["note"]] if b.get("note") else [])])
 
     open_ = sorted((b for b in items if b["status"] in OPEN_BOOKINGS), key=lambda b: b.get("book_on", ""))
     booked = sorted((b for b in items if b["status"] == "已訂"), key=lambda b: b.get("date", "9999"))
@@ -32,11 +39,11 @@ def render_bookings(trip: Trip, data: dict) -> str:
         out += [data["note"], ""]
     out += ["## 待訂（依預訂時間排）", ""]
     out += (["| 項目 | 建議預訂時間 | 狀態 | 平台 | 備註 |", "|---|---|---|---|---|"]
-            + [row(b["item"], b.get("when", "—"), status(b), b.get("platform", "—"), b.get("note", "")) for b in open_]
+            + [row(b["item"], b.get("when", "—"), status(b), b.get("platform", "—"), note(b)) for b in open_]
             if open_ else ["（沒有）"])
     out += ["", "## 已訂（依日期排）", ""]
-    out += (["| 項目 | 狀態 | 平台 | 備註 |", "|---|---|---|---|"]
-            + [row(b["item"], status(b), b.get("platform", "（待補）"), b.get("note", "")) for b in booked]
+    out += (["| 項目 | 日期 | 狀態 | 平台 | 備註 |", "|---|---|---|---|---|"]
+            + [row(b["item"], days(b), status(b), b.get("platform", "（待補）"), note(b)) for b in booked]
             if booked else ["（沒有）"])
     if skipped:
         out += ["", "## 不需要", "", "| 項目 | 備註 |", "|---|---|"]

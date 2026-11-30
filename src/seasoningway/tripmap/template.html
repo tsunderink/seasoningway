@@ -148,6 +148,7 @@ main { padding: 0 12px 40px; display: grid; grid-template-columns: minmax(0, 1fr
 .mini.flash { animation: jumpflash 1.6s ease-out; }
 @media (prefers-reduced-motion: reduce) { .mini.flash { animation: none; outline: 2px solid var(--accent); } }
 .chip.opt { border-style: dashed; }
+.chip.booked { border-color: var(--stay); color: var(--ink); font-weight: 700; }
 .chip.cat { color: var(--ink); }
 .chip.cat .ic { width: 12px; height: 12px; margin-right: 4px; vertical-align: -2px; }
 /* 展開的卡片，由上到下：判斷 → 介紹 → 要注意 → 實用資訊 → 動作 → 評分 → 來源（docs/tripmap-ui.md「卡片」）。
@@ -160,6 +161,7 @@ main { padding: 0 12px 40px; display: grid; grid-template-columns: minmax(0, 1fr
 .detail { overflow-wrap: anywhere; }
 .detail .sec { border-top: 1px solid var(--rule); padding: 11px 0; }
 .detail .sec > h3 { font-size: 13px; font-weight: 700; color: var(--muted); margin: 0 0 4px; }
+.detail .sec.booked .kv + .kv { margin-top: 14px; }
 .watch { margin: 0; padding-left: 1.15em; }
 .watch li { margin: 2px 0; }
 /* 實用資訊：左欄項目名稱（最寬 5.5 個字，再長就折行），右欄是值；值不拉到整張卡寬，金額才不會離名稱太遠 */
@@ -978,8 +980,21 @@ function factsHTML(s) {
   const rows = order.map(k => k === null ? visit : facts.filter(f => base(f) === k).map(factHTML).join("")).join("") + facts.filter(f => !order.includes(base(f))).map(factHTML).join("");
   return rows ? '<section class="sec"><dl class="kv">' + rows + "</dl></section>" : "";
 }
+// 你的預訂：bookings.json 裡已訂、指向這個地點的項目（日期、明細、免費取消期限、平台）；一個地點有好幾筆時各列一段
+const dayText = iso => { const d = new Date(iso + "T00:00:00"); return (d.getMonth() + 1) + "/" + d.getDate() + "（" + WD[d.getDay()] + "）"; };
+function bookedHTML(s) {
+  if (!s.booked) return "";
+  const one = b => {
+    const when = !b.d ? "" : s.lodging && b.e ? dayText(b.d) + "入住，" + dayText(b.e) + "退房" : dayText(b.d) + (b.e && b.e !== b.d ? "–" + dayText(b.e) : "");
+    const rows = [["日期", esc(when)]].concat((b.r || []).map(r => [r[0], esc(r[1])]),
+      [["取消", b.c ? esc(dayText(b.c)) + "前免費" : ""], ["平台", !b.p ? "" : b.pu ? '<a href="' + esc(b.pu) + '">' + esc(b.p) + "</a>" : esc(b.p)]]).filter(r => r[1]);
+    if (s.booked.length > 1 || !rows.length) rows.unshift(["項目", esc(b.i)]);
+    return '<dl class="kv">' + rows.map(r => "<dt>" + esc(r[0]) + "</dt><dd>" + r[1] + "</dd>").join("") + "</dl>";
+  };
+  return '<section class="sec booked"><h3>你的預訂</h3>' + s.booked.map(one).join("") + "</section>";
+}
 function chipsHTML(s, tag, extra) {
-  return '<div class="chips"><span class="chip">' + esc(s.region) + "</span>" + s.cats.map(k => '<span class="chip cat">' + icon(k) + esc(CAT[k][2]) + "</span>").join("") + (tag ? '<span class="chip opt">' + tag + "</span>" : "") + (extra || "") + "</div>";
+  return '<div class="chips"><span class="chip">' + esc(s.region) + "</span>" + s.cats.map(k => '<span class="chip cat">' + icon(k) + esc(CAT[k][2]) + "</span>").join("") + (s.booked ? '<span class="chip booked">已訂</span>' : "") + (tag ? '<span class="chip opt">' + tag + "</span>" : "") + (extra || "") + "</div>";
 }
 // 在地圖 App 打開這個點，加上官網。Google 地圖：有 Place ID（gpid）就指定那個地點，否則用 gq（原文名稱＋地區）搜尋，Google 才顯示景點名；
 // 沒有 gq 的（泛指一類的店、列車）用座標。Apple 地圖：在座標放圖釘並標名稱。外部連結，不嵌入
@@ -1004,7 +1019,7 @@ function verdictHTML(s) {
 function detailHTML(s) {
   const summary = s.summary.trim(), what = summary + (s.detail ? (/[。！？!?.][」』）)”"]*$/.test(summary) ? "" : "。") + s.detail : "");
   const notes = s.season_notes ? '<section class="sec"><h3>' + esc(SEASON) + '要注意</h3><ul class="watch">' + s.season_notes.map(n => "<li>" + esc(n) + "</li>").join("") + "</ul></section>" : "";
-  return '<div class="detail">' + verdictHTML(s) + '<p class="what">' + esc(what) + "</p>" + notes + factsHTML(s) + actsHTML(s) + ratingHTML(s) + srcHTML(s) + "</div>";
+  return '<div class="detail">' + verdictHTML(s) + '<p class="what">' + esc(what) + "</p>" + notes + bookedHTML(s) + factsHTML(s) + actsHTML(s) + ratingHTML(s) + srcHTML(s) + "</div>";
 }
 function starBtn(id) {
   const on = starSet.has(id), t = on ? "取消星號" : "加星號（想去）";

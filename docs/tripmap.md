@@ -14,6 +14,7 @@
 | `map/config.json` | 頁面設定：標題、類別、評分網站、季節推薦度、開車參數、底圖範圍（[map.schema.json](../src/seasoningway/schemas/map.schema.json)）。有此檔的旅程才產生地圖 | 手寫 |
 | `README.md` 開頭的 `start`、`end` | 頁面的日期 | 手寫 |
 | `itinerary.json` | 每天的 `places`、`stay_place` 作為初始行程 | 手寫 |
+| `bookings.json` | 已訂且 `place` 指向地點的項目，顯示在那張卡片的「你的預訂」；沒有這個檔就不顯示 | 手寫 |
 | `map/regions.json` | 一級行政區界（GeoJSON），`properties` 須有 `zh`（名稱）、`focus`（是否重點地區）；拉遠時在圖磚上畫界線與名稱 | 自行政區界開放資料轉換，出處寫進設定的 `basemap.credits` |
 | `map/photos.json`、`map/photos/` | 照片與授權資訊（選用），`photos.json` 的鍵是地點 id | 手動 |
 | `map/README.md` | 這趟旅程的地圖說明：artifact 連結、照片進度、底圖已知限制 | 手寫 |
@@ -68,5 +69,5 @@ artifact 的一個版本最多 512 個檔，頁面、照片、底圖大圖合計
   - `website`：地點自己經營的官網；比價、訂房、旅遊情報網站不算。
   - `visit`：預計停留時間，排進行程的點才加。單位是分鐘，含排隊、買票、從停車場步行，不含開車。時間由誰定記在 `by`。
   - `map_query`：地圖 App 的搜尋文字，預設是「原文名稱＋地區」。名稱過長或含兩個地名時自行指定；泛指一類的店、列車等搜不到特定地點的填 `false`，改用座標。
-  - `lodging`：住宿，填 `area`（溫泉鄉或城市）。使用者指名才加，規劃助理不代選旅館。
+  - `lodging`：住宿，填 `area`（溫泉鄉或城市）。使用者指名才加，規劃助理不代選旅館。訂了哪種房型、哪幾晚不寫在地點檔：寫進 `bookings.json` 那一筆並以 `place` 指向這個地點。
   - `rental`：租車的取車點填 `pickup`，還車點填 `dropoff`。
