@@ -10,12 +10,14 @@
 
 ## 1. 程式碼審查
 
-派 subagent 執行內建的 `code-review` skill（不是其他同名的 skill），等級一律寫明 `high`（省略會沿用上次輸入的等級）；使用者指定的等級優先。
+派 subagent 執行內建的 `code-review` skill（不是其他同名的 skill），等級一律寫明（省略會沿用上次輸入的等級）。使用者指定的等級優先，否則只處理 #49 項目的清理 PR 用 `low`，其他 PR 用 `medium`。
+
+同一個 PR 的每一輪用同一個等級。下文的 `<等級>` 指這裡選定的等級。
 
 **範圍**：
 
-- 第 1 輪審整個 PR：`/code-review high <PR 編號>`。
-- 第 2 輪起只審上一輪審過的 commit 之後的改動。主 session 先 `git checkout --detach <這輪的 commit>`、`git update-ref --no-deref refs/remotes/origin/HEAD <上一輪的 commit>`，再派 subagent 執行不帶目標的 `/code-review high`（它審 `git diff origin/HEAD...HEAD`），結束後還原 `origin/HEAD`。
+- 第 1 輪審整個 PR：`/code-review <等級> <PR 編號>`。
+- 第 2 輪起只審上一輪審過的 commit 之後的改動。主 session 先 `git checkout --detach <這輪的 commit>`、`git update-ref --no-deref refs/remotes/origin/HEAD <上一輪的 commit>`，再派 subagent 執行不帶目標的 `/code-review <等級>`（它審 `git diff origin/HEAD...HEAD`），結束後還原 `origin/HEAD`。
 - 改回審整個 PR 的情況：PR 的 base 改為其他分支；上一輪的 commit 已不在 head 的歷史中（例如 rebase）；或兩輪之間有 merge commit（`git rev-list --merges <上一輪的 commit>..<這輪的 commit>` 有輸出），因為併入的 base 改動會混進範圍。
 - 沒有新 commit、只為異議重判時，不執行 skill，請 subagent 依 PR 說明的證據重判有異議的項目。
 
