@@ -25,7 +25,7 @@
 
 - 先確認遠端 PR 的 head 是這輪的 commit。
 - 第 2 輪起：整個 PR 可以讀作背景，但只回報上一輪的 commit 之後的改動造成或碰到的問題；不把 PR 編號交給 skill。
-- 讀 PR 說明與所有開著、帶 `nits` 標籤的 issue（<https://github.com/tsunderink/seasoningway/issues?q=is%3Aissue+is%3Aopen+label%3Anits>；`gh api 'repos/tsunderink/seasoningway/issues?labels=nits&state=open&per_page=100'`，含留言）：已記下的 `nit`、`pre_existing` 不再報；有異議的項目參考證據重新判定，不受範圍限制。
+- 讀 PR 說明與所有開著、帶 `nits` 標籤的 issue（<https://github.com/tsunderink/seasoningway/issues?q=is%3Aissue+is%3Aopen+label%3Anits>；`gh api 'repos/tsunderink/seasoningway/issues?labels=nits&state=open&per_page=100'` 列出 issue 與內文，每個 issue 的留言另外用 `gh api 'repos/tsunderink/seasoningway/issues/<編號>/comments?per_page=100'` 讀）：已記下的 `nit`、`pre_existing` 不再報；有異議的項目參考證據重新判定，不受範圍限制。
 - 這個 PR 的改動違反 AGENTS.md「硬性限制」，或這個 PR 缺了「改動流程」要求同一個 PR 做的事（測試、文件、roadmap），一律標 `important` 並回報。審查時讀到 repo 裡原本就有違反「硬性限制」的內容（例如真實的個資）也回報，不受第 2 輪起的範圍限制，但不為此另外搜尋；寫明是原本就有的，不在 GitHub 留言。
 - skill 未標等級時自行標示：`important`（這個 PR 造成或加重、合併前該修）、`pre_existing`（原本就有）、`nit`。
 - 不改檔、不切換 commit、不動 `origin/HEAD`：這個 clone 同時給安全審查用。
@@ -50,9 +50,9 @@
 
 - **開**：PR 合併後有不修的項目時，開一個 issue：標題「PR #<編號> 的待清理項目」，標籤 `nits`，內容是每項一行的核取清單（等級、位置、問題），開頭連回 PR；再把 issue 的連結寫進 PR 說明。沒有不修的項目就不開。
 - **找**：開著、帶 `nits` 標籤的 issue 就是全部的待清理項目（<https://github.com/tsunderink/seasoningway/issues?q=is%3Aissue+is%3Aopen+label%3Anits>）。
-- **清理**：清理 PR 也是使用者指定的工作項目。每次發版後，或開著的待清理 issue 合計約十項時，合併的 agent 在回報中提醒使用者。清理輪收集所有開著的待清理 issue；清理 PR 照本程序審查，合併後在各 issue 勾掉處理過的項目，不再適用的項目註明原因後勾掉。改 issue 內容前先重新讀取，只改要勾的行。一個 issue 的項目全部勾掉就關閉它。
+- **清理**：清理 PR 也是使用者指定的工作項目。每次發版後，或開著的待清理 issue 合計約十項時，合併的 agent 在回報中提醒使用者。清理輪收集所有開著的待清理 issue；清理 PR 照本程序審查，合併後在各 issue 勾掉處理過的項目，不再適用的項目註明原因後勾掉。改 issue 內容前先重新讀取，只改要勾的行。一個 issue 的項目全部勾掉就關閉它；審查只讀開著的 issue，所以註明刻意設計或不再適用而勾掉的項目，關閉前先確認理由已照 AGENTS.md「撰寫規則」寫進對應文件或程式註解，否則之後會再被報一次。
 - 清理 PR 自己留下的項目，照樣開它自己的 issue。
-- [#49](https://github.com/tsunderink/seasoningway/issues/49) 是改成每個 PR 一個 issue 之前的合併清單（項目在內文與留言），帶 `nits` 標籤、不再加新項目，清空後關閉。
+- [#49](https://github.com/tsunderink/seasoningway/issues/49) 是改成每個 PR 一個 issue 之前的合併清單（項目在內文與留言），帶 `nits` 標籤、不再加新項目。留言裡的項目沒有核取方塊，處理後以刪除線加「已處理」與 PR 編號標記；內文與留言的項目都處理完才關閉。
 
 ## 2. 安全審查
 
