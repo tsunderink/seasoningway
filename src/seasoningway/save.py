@@ -3,7 +3,7 @@ from datetime import date
 from pathlib import Path
 
 from . import __version__
-from .adapters import GIT_EVENTS, State, adapter_files, adapter_path, adapter_state, project_files
+from .adapters import GIT_EVENTS, State, adapter_files, adapter_path, adapter_state, gitignore_update, project_files
 from .checks import print_issues, run_check
 from .common import CONFIG, OUT, PROFILE, RUN, TRIPS, Problem, data_path
 from .config import config_problems, engine_warning
@@ -24,7 +24,14 @@ def bootstrap_paths(root: Path, paths: set[str]) -> set[str]:
     if not candidates:
         return set()
     expected = {**project_files(), **adapter_files(__version__)}
-    return {p for p in candidates if p in expected and adapter_state(root / p, expected[p]) is State.SAME}
+    allowed = {p for p in candidates if p in expected and adapter_state(root / p, expected[p]) is State.SAME}
+    if ".gitignore" in candidates - allowed and adapter_state(root / ".gitignore") is not State.IRREGULAR:
+        try:
+            if gitignore_update(root) is None:  # init 前就有的自訂 .gitignore，init 補齊了範本的規則
+                allowed.add(".gitignore")
+        except Problem:
+            pass
+    return allowed
 
 
 def new_paths(root: Path) -> set[str]:
@@ -38,6 +45,10 @@ def check_paths(root: Path) -> set[str]:
         raise Problem(f"{OUT}/ 有已追蹤的產物：請先從 Git 索引移除並保留本地檔案")
     paths = new_paths(root)
     outside = {path for path in paths if not data_path(path)} - bootstrap_paths(root, paths)
+    adapters = outside & set(adapter_files(__version__))  # 這版不產生的路徑 upgrade 不會還原，照一般新檔提示
+    if adapters:
+        raise Problem(f"新增的轉接檔和這版引擎產生的不同，執行 {RUN} upgrade 還原；個人規則寫在 profile/：\n"
+                      + "\n".join(sorted(adapters)))
     if outside:
         raise Problem("資料路徑外有新檔，請移到資料路徑內或加到 .gitignore：\n" + "\n".join(sorted(outside)))
     return paths

@@ -2,6 +2,7 @@
 import os
 import sys
 import tempfile
+import unittest
 from pathlib import Path
 
 from seasoningway.adapters import project_files
@@ -28,3 +29,13 @@ def fake_engine(root: Path, source: str = TEST_SOURCE) -> Path:
     script.chmod(0o755)
     (root / ".venv/seasoningway-install.txt").write_text(source + "\n", encoding="utf-8")
     return script
+
+
+def make_symlink(test: unittest.TestCase, link: Path, target: Path, directory: bool = False) -> None:
+    """建立符號連結；沒開 Developer Mode 的 Windows 不能建立時略過這個測試，而不是報錯。"""
+    try:
+        link.symlink_to(target, target_is_directory=directory)
+    except OSError as error:
+        if getattr(error, "winerror", None) in (50, 1314):  # 檔案系統不支援，或沒有建立 symlink 的權限
+            test.skipTest("目前的 Windows 環境無法建立符號連結")
+        raise

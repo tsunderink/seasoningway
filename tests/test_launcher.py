@@ -14,7 +14,7 @@ import zipfile
 from pathlib import Path
 from unittest import mock
 
-from fixture_project import INSTALL_ENV, TEST_SOURCE, fake_engine
+from fixture_project import INSTALL_ENV, TEST_SOURCE, fake_engine, make_symlink
 from seasoningway import __version__
 from seasoningway.adapters import LAUNCHER, adapter_files
 from seasoningway.records import JSONSCHEMA_MISSING
@@ -157,7 +157,7 @@ class LauncherUnitTest(unittest.TestCase):
         python 是指向不存在檔案的 symlink。回傳呼叫紀錄和 mock。"""
         self.sw.PYTHON.parent.mkdir(parents=True)
         if dangling:
-            self.sw.PYTHON.symlink_to(self.root / "removed-python")
+            make_symlink(self, self.sw.PYTHON, self.root / "removed-python")
         else:
             self.sw.PYTHON.touch()
         calls, pip = [], list(pip)

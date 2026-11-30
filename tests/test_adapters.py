@@ -13,7 +13,7 @@ from seasoningway.adapters import GENERATED, State, adapter_files, adapter_state
 from seasoningway.config import FORMAT
 from seasoningway.guides import TOPICS, guide
 from seasoningway.trips import load_trips
-from fixture_project import INSTALL_ENV, TEST_SOURCE, fake_engine
+from fixture_project import INSTALL_ENV, TEST_SOURCE, fake_engine, make_symlink
 from test_cli import run
 
 DEMO = Path(__file__).parent / "fixtures/demo"
@@ -288,7 +288,7 @@ class AdapterTest(DataRepoTest):
         path.write_bytes(data)
         self.assertIs(adapter_state(path), State.MARKED)  # 這版不產生的路徑沒有可比對的內容
         link = self.root / "link.md"
-        link.symlink_to(path)
+        make_symlink(self, link, path)
         self.assertIs(adapter_state(link, text), State.IRREGULAR)  # 連到內容相同的檔案也不算
         path.unlink()
         self.assertIs(adapter_state(link, text), State.IRREGULAR)  # 斷掉的連結
@@ -329,10 +329,18 @@ class AdapterTest(DataRepoTest):
         self.assertNotIn("AGENTS.md", self.ok(self.cli("check")))
         result = self.cli("save")
         self.assertEqual(result.returncode, 1)
-        self.assertTrue(result.stderr.endswith("資料路徑外有新檔，請移到資料路徑內或加到 .gitignore：\nAGENTS.md\n"),
-                        result.stderr)
+        self.assertTrue(result.stderr.endswith("新增的轉接檔和這版引擎產生的不同，執行 python3 sw.py upgrade 還原；"
+                                               "個人規則寫在 profile/：\nAGENTS.md\n"), result.stderr)
         self.assertNotEqual(self.git("rev-parse", "--verify", "HEAD").returncode, 0)  # 沒有 commit
         agents.write_bytes(original)
+        mine = self.root / ".claude/skills/mine/SKILL.md"  # 這版不產生的路徑：upgrade 不會還原，照一般新檔提示
+        mine.parent.mkdir(parents=True)
+        mine.write_text("自訂\n", encoding="utf-8")
+        result = self.cli("save")
+        self.assertTrue(result.stderr.endswith("資料路徑外有新檔，請移到資料路徑內或加到 .gitignore：\n.claude/skills/mine/SKILL.md\n"),
+                        result.stderr)
+        mine.unlink()
+        mine.parent.rmdir()
         self.ok(self.cli("save"))
         self.assertEqual(self.ok(self.git("status", "--porcelain")), "")
 
@@ -345,7 +353,7 @@ class AdapterTest(DataRepoTest):
         outside = self.root.parent / "outside.md"
         outside.write_bytes(original)
         agents.unlink()
-        agents.symlink_to(outside)  # 連到內容相同的檔案
+        make_symlink(self, agents, outside)  # 連到內容相同的檔案
         hook = self.root / ".githooks/pre-push"
         hook.unlink()
         hook.mkdir()
@@ -368,7 +376,7 @@ class AdapterTest(DataRepoTest):
         skills = self.root / ".claude/skills"
         moved = self.root.parent / "skills"
         skills.rename(moved)
-        skills.symlink_to(moved, target_is_directory=True)
+        make_symlink(self, skills, moved, directory=True)
         skill = moved / "decide/SKILL.md"
         skill.write_text(skill.read_text(encoding="utf-8") + "改過\n", encoding="utf-8")
         changed = skill.read_bytes()
@@ -385,12 +393,85 @@ class AdapterTest(DataRepoTest):
         self.ok(self.cli("save"))
         self.assertEqual(self.ok(self.git("status", "--porcelain")), "")
 
+    def test_check_flags_linked_parent_dirs_and_hooks_without_exec_bit(self):
+        self.initialize()
+        self.ok(self.cli("save"))
+        restore = "執行 python3 sw.py upgrade 還原；個人規則寫在 profile/"
+        agents = self.root / ".claude/agents"
+        moved = self.root.parent / "agents"
+        agents.rename(moved)
+        make_symlink(self, agents, moved, directory=True)  # 內容逐位元組相同，但檔案其實在 repo 外
+        result = self.cli("check")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn(f".claude/agents/spot-scout.md：上層的 .claude/agents 是連結，換成一般目錄後{restore}", result.stdout)
+        agents.unlink()
+        moved.rename(agents)
+        if os.name != "nt":
+            hook = self.root / ".githooks/pre-commit"
+            hook.chmod(0o644)
+            result = self.cli("check")
+            self.assertEqual(result.returncode, 1)
+            self.assertIn(f".githooks/pre-commit：沒有執行權限，Git 不會執行它；{restore}", result.stdout)
+            self.ok(self.cli("upgrade"))
+            self.assertTrue(os.stat(hook).st_mode & 0o100)
+        self.ok(self.cli("check"))
+
+    def test_non_utf8_files_stop_upgrade_before_writing(self):
+        self.initialize()
+        self.ok(self.cli("save"))
+        config = self.root / "seasoningway.toml"
+        text = config.read_text(encoding="utf-8")
+        config.write_text(text.replace(f"format = {FORMAT}", f"format = {FORMAT - 1}"), encoding="utf-8")
+        self.write("trips/2099-01-example-city/research/old.md", "")
+        (self.root / "trips/2099-01-example-city/research/old.md").write_bytes("舊筆記\n".encode("big5"))
+        (self.root / ".githooks/pre-push").unlink()  # 沒被擋下的話會補回來
+        result = self.cli("upgrade")
+        self.assertEqual(result.returncode, 1)
+        self.assertEqual(result.stderr, "錯誤：這些檔案不是 UTF-8，migrate 讀不了，用 UTF-8 重新存檔後再升級：\n"
+                                        "trips/2099-01-example-city/research/old.md\n")
+        self.assertFalse((self.root / ".githooks/pre-push").exists())
+        self.assertIn(f"format = {FORMAT - 1}", config.read_text(encoding="utf-8"))
+        (self.root / "trips/2099-01-example-city/research/old.md").write_text("舊筆記\n", encoding="utf-8")
+        ignore = self.root / ".gitignore"
+        ignore.write_bytes("# 筆記\n".encode("big5") + ignore.read_bytes())  # 規則齊全，只有升到第 4 版的 migrate 要讀它
+        config.write_text(text.replace(f"format = {FORMAT}", "format = 3"), encoding="utf-8")
+        result = self.cli("upgrade")
+        self.assertEqual(result.returncode, 1)
+        self.assertTrue(result.stderr.endswith("再升級：\n.gitignore\n"), result.stderr)
+        self.assertFalse((self.root / ".githooks/pre-push").exists())
+        config.write_text(text.replace(f"format = {FORMAT}", f"format = {FORMAT - 1}"), encoding="utf-8")
+        self.ok(self.cli("upgrade"))  # 第 4 版起不讀 .gitignore，照常升級
+        self.assertIn(f"format = {FORMAT}", config.read_text(encoding="utf-8"))
+
+        config.write_bytes(text.replace("# mode", "# 模式").encode("big5", errors="replace"))
+        for command in ("check", "status", "upgrade"):  # 以前是沒有檔名的解碼錯誤
+            with self.subTest(command=command):
+                result = self.cli(command)
+                self.assertIn("seasoningway.toml：不是 UTF-8，用 UTF-8 重新存檔", result.stdout + result.stderr)
+                self.assertNotIn("codec", result.stdout + result.stderr)
+
+    def test_custom_gitignore_before_init_is_saved(self):
+        self.write(".gitignore", "# 我的規則\n/scratch/\n")
+        self.initialize()
+        self.ok(self.cli("save"))
+        self.assertEqual(self.ok(self.git("status", "--porcelain")), "")
+        self.assertIn("/scratch/", self.ok(self.git("show", "HEAD:.gitignore")))
+
+    def test_upgrade_accepts_gitignore_with_complete_rules_and_non_utf8_comments(self):
+        self.initialize()
+        self.ok(self.cli("save"))
+        ignore = self.root / ".gitignore"
+        data = "# 筆記\n".encode("big5") + ignore.read_bytes()
+        ignore.write_bytes(data)
+        self.ok(self.cli("upgrade"))
+        self.assertEqual(ignore.read_bytes(), data)
+
     def test_upgrade_keeps_paths_it_did_not_generate(self):
         """轉接檔路徑內這版不產生的檔案：只刪含標記的一般檔案，不是 UTF-8、連結、目錄都保留並提醒。"""
         self.initialize()
         self.ok(self.cli("save"))
         (self.root / ".claude/skills/mine.md").write_bytes(NOT_UTF8)
-        (self.root / ".claude/agents/link.md").symlink_to(self.root / "AGENTS.md")  # 連到含標記的檔案
+        make_symlink(self, self.root / ".claude/agents/link.md", self.root / "AGENTS.md")  # 連到含標記的檔案
         (self.root / ".codex/hooks.json").mkdir()
         (self.root / ".codex/agents/old.toml").write_bytes(f"# {GENERATED}\n".encode("utf-8") + b"\xff")
         kept = (".claude/agents/link.md", ".claude/skills/mine.md", ".codex/hooks.json")
@@ -524,7 +605,7 @@ class GitHooksTest(DataRepoTest):
         bin_dir.mkdir()
         (bin_dir / "python3").write_text("#!/bin/sh\necho 'Python was not found' >&2\nexit 9009\n", encoding="utf-8")
         (bin_dir / "python3").chmod(0o755)
-        (bin_dir / "py").symlink_to(sys.executable)
+        make_symlink(self, bin_dir / "py", sys.executable)
         self.env["PATH"] = os.pathsep.join((str(bin_dir), self.env["PATH"]))
         self.write("profile/notes.md", SYNTHETIC_PII + "\n")
         self.ok(self.git("add", "--all"))
@@ -538,13 +619,13 @@ class GitHooksTest(DataRepoTest):
         # 沙箱執行不了執行別名時 PATH 上沒有能用的 Python，改用 .venv 的
         (bin_dir / "py").unlink()
         for name in ("py", "python"):
-            (bin_dir / name).symlink_to(bin_dir / "python3")
+            make_symlink(self, bin_dir / name, bin_dir / "python3")
         self.write("profile/more.md", SYNTHETIC_PII + "\n")
         self.ok(self.git("add", "--all"))
         result = self.git("commit", "-m", "更新筆記")
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("找不到 Python 3.13 以上", result.stderr)
-        (self.root / ".venv/bin/python").symlink_to(sys.executable)
+        make_symlink(self, self.root / ".venv/bin/python", sys.executable)
         result = self.git("commit", "-m", "更新筆記")
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("護照號碼", result.stdout + result.stderr)  # 經 .venv 的 Python 執行到 check
