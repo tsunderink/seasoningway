@@ -580,6 +580,28 @@ class RepoTest(unittest.TestCase):
         self.assertNotIn("soba.md：沒有任何檔案連到它", warnings)
         self.assertIn(f"{self.trip.slug}/research/lodging.md：沒有任何檔案連到它", warnings)
 
+    def test_orphan_notes_count_same_trip_mentions_in_json_and_plain_text(self):
+        self.set_config('# mode = "main"', 'mode = "main"')
+        cite = "（[官網](https://example.com/a)，查詢於 2026-11-17）"
+        for rel in ("lodging.md", "food/ramen.md", "transport.md", "unused.md"):
+            note = self.trip.path / "research" / rel
+            note.parent.mkdir(parents=True, exist_ok=True)
+            note.write_text(f"- 事實{cite}\n", encoding="utf-8")
+        self.write_record("itinerary.json", {"days": [  # JSON 裡的連結相對於旅程資料夾
+            {"date": "2099-01-01", "stay": "範例飯店 A（[住宿候選](research/lodging.md)）"}, {"date": "2099-01-02"}]})
+        readme = self.trip.path / "README.md"
+        readme.write_text(readme.read_text(encoding="utf-8").replace(  # README 裡沒加連結的提及
+            "## 已決定\n", "## 已決定\n\n- 2026-11-17：晚餐照 research/food/ramen.md 的候選\n"), encoding="utf-8")
+        (self.trip.path / "research" / "food" / "ramen.md").write_text(  # 子資料夾的筆記提到的路徑也相對於旅程資料夾
+            f"- 事實{cite}\n- 車班見 research/transport.md\n", encoding="utf-8")
+        (self.trip.path / "research" / "unused.md").write_text(f"- 事實{cite}\n- 本檔 research/unused.md\n", encoding="utf-8")  # 自己提到自己不算
+        problems, warnings = checks.run_check(self.root, TODAY)
+        self.assertEqual(problems, [])
+        joined = "\n".join(warnings)
+        for name in ("lodging.md", "ramen.md", "transport.md"):
+            self.assertNotIn(f"{name}：沒有任何檔案連到它", joined)
+        self.assertIn("research/unused.md：沒有任何檔案連到它", joined)
+
     def test_encoded_links_and_nested_notes_budget(self):
         self.set_config('# mode = "main"', 'mode = "main"')
         cite = "（[官網](https://example.com/a)，查詢於 2026-11-17）"

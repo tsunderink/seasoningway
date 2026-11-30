@@ -130,7 +130,7 @@ def linked_notes(root: Path, texts: dict[Path, str]) -> set[Path]:
         if path.suffix == ".md":
             targets |= {(path.parent / link_path(t)).resolve() for t in LINK_RE.findall(prose(text)) if not re.match(r"[a-z]+:|#", t)}
         parts = path.relative_to(root).parts
-        if parts[:1] == [TRIPS] and len(parts) > 2:
+        if parts[:1] == (TRIPS,) and len(parts) > 2:
             targets |= {(root.joinpath(*parts[:2]) / r).resolve() for r in RESEARCH_REF_RE.findall(text)}
         linked |= targets - {path.resolve()}
     return linked
