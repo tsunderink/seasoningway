@@ -149,7 +149,7 @@ async function transferPlan(browser, url) {
       });
       if (id === 'view-list') r.pieces = await page.evaluate(() => {  // 卡片的函式直接餵資料：來源那一行、介紹那一段
         const text = (html, sel) => new DOMParser().parseFromString(html, 'text/html').querySelector(sel).textContent;
-        const src = { t: '甲', u: 'https://example.com/1', d: '2099-01-10' }, base = { id: 'x', sources: [], as_of: '2099-01-10' };
+        const src = { t: '甲', u: 'https://example.com/1', d: '2099-01-10' }, base = { id: 'x', cats: ['sight'], sources: [], as_of: '2099-01-10' };
         return {
           redo: text(srcHTML({ ...base, sources: [src, src], visit: { sources: [{ ...src, d: '2099-01-12' }] } }), '.srcs'),
           home: text(srcHTML({ ...base, id: HOME, ratings: [{ site: 'a-site', name: '別名', url: 'https://example.com/r' }] }), '.srcs'),
@@ -160,7 +160,7 @@ async function transferPlan(browser, url) {
       if (id === 'view-list') r.layout = await page.evaluate(() => {  // 長的選項值、英文項目名稱、長網址：不擠成一字一行、不重疊、不撐寬卡片
         const box = document.createElement('div');
         box.className = 'mini';
-        box.innerHTML = '<div class="body">' + detailHTML({ id: 'x', name: 'x', sources: [], as_of: '2099-01-10', summary: '甲。',
+        box.innerHTML = '<div class="body">' + detailHTML({ id: 'x', name: 'x', cats: ['sight'], sources: [], as_of: '2099-01-10', summary: '甲。',
           season_notes: ['https://example.com/' + 'a'.repeat(120)],
           facts: [{ l: 'Snowboardpark', v: '9:00–16:00' }, { l: '營業', i: [['冬季（12–3 月）', '9:00–16:30（最後入場 16:00）']] }] }) + '</div>';
         document.getElementById('list').appendChild(box);
