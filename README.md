@@ -16,7 +16,7 @@ Seasoningway 能使 Claude Code 等 AI agent 幫你蒐集景點與住宿、編�
    安裝 https://github.com/tsunderink/seasoningway
    ```
 3. 依選項卡回答要不要安裝、安裝在哪裡，以及是否同意在 Project instructions 加一段指令。
-4. 安裝完成後就可以直接繼續用對話的方式來規劃行程了。
+4. 安裝完成後就可以用對話的方式來規劃行程了。
 
 ### Claude Code Cloud Session
 
@@ -26,7 +26,7 @@ Seasoningway 能使 Claude Code 等 AI agent 幫你蒐集景點與住宿、編�
    ```
    安裝 https://github.com/tsunderink/seasoningway
    ```
-4. Claude 會在這個 repository 安裝 Seasoningway，同時把它初始化成存放旅程資料的地方。安裝完成後就可以繼續用對話的方式來規劃行程了。
+4. Claude 會在這個 repository 安裝 Seasoningway，同時把它初始化成存放旅程資料的地方。安裝完成後就可以用對話的方式來規劃行程了。
 
 ## 使用
 
