@@ -84,10 +84,16 @@ def slug_argument(help_text: str, optional: bool = False) -> Callable[[argparse.
     return lambda p: p.add_argument("slug", nargs="?" if optional else None, help=help_text)
 
 
+def configure_render(p: argparse.ArgumentParser) -> None:
+    slug_argument("指定旅程代號，預設產生全部", optional=True)(p)
+    p.add_argument("--copy-to", type=Path, metavar="資料夾",
+                   help="地圖頁另外複製一份到 <資料夾>/<旅程>-map/，給只讀得到工作資料夾的發布工具用（不能是 project 資料夾或資料 repo 裡）")
+
+
 COMMANDS = (
     Command("status", "開場：列出旅程、下一步和要處理的問題，工作區乾淨時快轉同步", cmd_status),
     Command("render", "驗證資料再產生頁面到 out/；驗不過就不產出，逐項列出問題", cmd_render,
-            configure=slug_argument("指定旅程代號，預設產生全部", optional=True)),
+            configure=configure_render),
     Command("check", "驗證資料、引用與個資（CI 用）", cmd_check),
     Command("save", "驗證、commit、依 git.mode 同步；--check 只檢查不保存", cmd_save, configure=configure_save),
     Command("fetch", "抓要連網的快取（路線、底圖、地點 ID），寫進旅程的 cache/", cmd_fetch, Needs.CURRENT,
