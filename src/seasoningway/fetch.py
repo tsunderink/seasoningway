@@ -54,21 +54,23 @@ def prepare_basemap_tools(work: Path) -> None:
     node_modules = work / "node_modules"
     packages = [spec for name, spec in BASEMAP_NODE.items() if not (node_modules / name).is_dir()]
     node_path = os.pathsep.join([str(node_modules), *filter(None, [os.environ.get("NODE_PATH")])])
+    # 要找得到 Playwright，它的 Chromium 也要已下載：只裝了套件、下載瀏覽器時失敗的，下次要補下載
+    check = "process.exit(require('fs').existsSync(require('playwright').chromium.executablePath()) ? 0 : 1)"
     try:
-        has_playwright = subprocess.run(["node", "-e", "require('playwright')"], capture_output=True,
-                                        env={**os.environ, "NODE_PATH": node_path}).returncode == 0
+        has_browser = subprocess.run(["node", "-e", check], capture_output=True, cwd=work if work.is_dir() else None,
+                                     env={**os.environ, "NODE_PATH": node_path}).returncode == 0
     except FileNotFoundError:
         raise Problem("畫底圖需要 Node.js：請使用者安裝 Node.js 後再執行一次；畫不了就告訴使用者這頁沒有底圖") from None
-    if not has_playwright:
+    if not has_browser and not (node_modules / "playwright").is_dir():
         packages.append("playwright")
-    if not packages:
-        return
-    if npm is None:
-        raise Problem("畫底圖需要 npm（隨 Node.js 安裝）：請使用者安裝後再執行一次；畫不了就告訴使用者這頁沒有底圖")
-    work.mkdir(parents=True, exist_ok=True)
-    print(f"安裝畫底圖用的 Node 套件到 {work}：{' '.join(packages)}", flush=True)
-    subprocess.run([npm, "install", "--no-audit", "--no-fund", "--prefix", str(work), *packages], check=True)
-    if not has_playwright:
+    if packages:
+        if npm is None:
+            raise Problem("畫底圖需要 npm（隨 Node.js 安裝）：請使用者安裝後再執行一次；畫不了就告訴使用者這頁沒有底圖")
+        work.mkdir(parents=True, exist_ok=True)
+        print(f"安裝畫底圖用的 Node 套件到 {work}：{' '.join(packages)}", flush=True)
+        subprocess.run([npm, "install", "--no-audit", "--no-fund", "--prefix", str(work), *packages], check=True)
+    if not has_browser:
+        print("下載畫底圖用的無頭 Chromium", flush=True)
         subprocess.run(["node", str(node_modules / "playwright/cli.js"), "install", "chromium"], check=True)
 
 

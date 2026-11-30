@@ -249,6 +249,14 @@ class StageTwoTest(unittest.TestCase):
             with mock.patch("subprocess.run", side_effect=lambda cmd, **kw: calls.append(cmd) or mock.Mock(returncode=0)):
                 fetch.prepare_basemap_tools(work)
             self.assertEqual(len(calls), 1)
+            # 上次裝了 Playwright 套件、下載 Chromium 時失敗：這次不重裝套件，只補下載瀏覽器
+            (work / "node_modules/playwright").mkdir(parents=True)
+            calls.clear()
+            fetch.prepare_basemap_tools(work)
+            self.assertEqual(calls[0][:2], ["node", "-e"])
+            self.assertIn("executablePath", calls[0][2])
+            self.assertEqual(calls[1][1:], [str(work / "node_modules/playwright/cli.js"), "install", "chromium"])
+            self.assertEqual(len(calls), 2)
 
         with mock.patch("importlib.util.find_spec", return_value=object()), \
                 mock.patch("subprocess.run", side_effect=FileNotFoundError("node")):
