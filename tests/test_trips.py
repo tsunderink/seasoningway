@@ -420,6 +420,8 @@ class RepoTest(unittest.TestCase):
         self.assertEqual(checks.card_rules(ok, ("長輩",)), set())
         linked = {"detail": "先逛池子。再喝茶。比較見[筆記](research/" + "a" * 150 + ".md)。"}  # 只算看得到的連結文字
         self.assertEqual(checks.card_rules(linked, ()), set())
+        for place in ({"summary": "Claude Monet 晚年住的故居。"}, {"summary": "Yahoo!巨蛋旁的商場。"}, {"detail": "本殿（建於江戶時代。（現存）木造）的寺院。"}):
+            self.assertEqual(checks.card_rules(place, ("",)), set(), place)  # 人名、店名、巢狀括號、空的代稱都不算
         cases = {
             "prose": [{"summary": "庭園。有茶屋。"}, {"season": {"why": "值得；人少"}}, {"detail": "一。二。三。四。"}, {"detail": "字" * 161},
                       {"visit": {"note": "先逛池子。再喝茶。"}}, {"season": {"why": "字" * 51}}],

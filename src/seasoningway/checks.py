@@ -339,7 +339,8 @@ CARD_PROSE = {"season.why": (1, 50), "summary": (1, 60), "detail": (3, 160), "vi
 CARD_NOTES = (5, 40)  # season.notes 最多幾條、每條幾字
 CARD_FACT = {"label": 5, "value": 40, "name": 12, "item_value": 16, "note": 40}  # 實用資訊各欄最多幾字
 CARD_ASIDE = re.compile(r"[（(][^（）()]*[）)]|「[^「」]*」")  # 括號、引號裡的句號和分號不算
-CARD_PROCESS = re.compile(r"使用者|" + "|".join(ASSISTANTS) + r"|查詢於|搜尋摘要|二手轉述|沒有找到|[\w-]+\.(?:json|md)\b")
+# 助理名稱只在它當主詞做規劃的事時才算（「Claude 估計」），人名裡的同一個字（Claude Monet）不算
+CARD_PROCESS = re.compile(r"使用者|(?:" + "|".join(ASSISTANTS) + r")\s*(?:估|評估|推算|抓|查|找|認為|判斷|建議|排)|查詢於|搜尋摘要|二手轉述|沒有找到|[\w-]+\.(?:json|md)\b")
 CARD_LINK = re.compile(r"\[([^\]]*)\]\([^)\s]+\)")  # 卡片上只看得到連結文字：字數和用語都照連結文字算
 CARD_RULES = {  # 規則 → 提醒的說法；一趟旅程一條規則彙整成一行
     "prose": "的判斷、介紹或停留依據要改寫（各欄只寫規定的句數、不用分號串句、不超過上限）",
@@ -362,9 +363,11 @@ def card_rules(place: dict, roles: tuple[str, ...]) -> set[str]:
             continue
         text = CARD_LINK.sub(r"\1", text)
         shown.append(text)
-        plain = CARD_ASIDE.sub("", text)
+        plain = text
+        while (stripped := CARD_ASIDE.sub("", plain)) != plain:  # 巢狀的括號由內往外去掉
+            plain = stripped
         sentences, length = CARD_PROSE[key]
-        if len(text) > length or len([part for part in re.split(r"[。！？!?\n]", plain) if part.strip()]) > sentences or re.search("[；;]", plain):
+        if len(text) > length or len([part for part in re.split(r"[。！？\n]", plain) if part.strip()]) > sentences or re.search("[；;]", plain):
             hit.add("prose")
     notes = [CARD_LINK.sub(r"\1", note) for note in season.get("notes") or [] if isinstance(note, str)]
     shown += notes
@@ -385,7 +388,7 @@ def card_rules(place: dict, roles: tuple[str, ...]) -> set[str]:
             hit.add("facts")
     if any(CARD_PROCESS.search(text) for text in shown):
         hit.add("process")
-    if any(role in text for role in roles for text in sentences):
+    if any(role in text for role in roles if role.strip() for text in sentences):
         hit.add("roles")
     sources = [*(place.get("sources") or []), *(visit.get("sources") or [])]
     if any(isinstance(source, dict) and isinstance(source.get("title"), str) and re.search(r"查詢於|\d{4}-\d{2}-\d{2}", source["title"]) for source in sources):
