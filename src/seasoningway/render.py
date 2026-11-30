@@ -68,8 +68,10 @@ def copy_out(maps: list[str], out: Path, folder: Path) -> None:
             raise Problem(f"{dest} 已有其他檔案，不是之前複製的地圖頁：請使用者確認後移走，再執行一次")
         if dest.exists():
             shutil.rmtree(dest)
-        shutil.copytree(out / slug / "map", dest)
+        # 先放標記再複製：中途失敗留下的半份也有標記，下次照樣取代
+        dest.mkdir()
         (dest / COPY_MARK).write_text("render --copy-to 複製的地圖頁，下次 --copy-to 會整份取代；發布時不用這個檔\n", encoding="utf-8")
+        shutil.copytree(out / slug / "map", dest, dirs_exist_ok=True)
         print(f"地圖頁另存一份在 {dest}/，發布時用這份")
 
 

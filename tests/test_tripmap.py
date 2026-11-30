@@ -232,6 +232,13 @@ class MapTest(unittest.TestCase):
         with contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(cli.main(["render", self.slug, "--copy-to", str(work)], root=self.root, today=self.today), 0)
         self.assertFalse((copy / "old.txt").exists())  # 之前複製的整份換掉
+        with mock.patch("shutil.copytree", side_effect=OSError("磁碟已滿")), contextlib.redirect_stdout(io.StringIO()), \
+                contextlib.redirect_stderr(io.StringIO()):
+            self.assertNotEqual(cli.main(["render", self.slug, "--copy-to", str(work)], root=self.root, today=self.today), 0)
+        self.assertTrue((copy / ".seasoningway-copy").is_file())
+        with contextlib.redirect_stdout(io.StringIO()):  # 中途失敗留下的半份照樣能取代
+            self.assertEqual(cli.main(["render", self.slug, "--copy-to", str(work)], root=self.root, today=self.today), 0)
+        self.assertTrue((copy / "index.html").is_file())
         folder = base / "project-files"
         with mock.patch.dict(os.environ, {"SEASONINGWAY_PROJECT_FILES": str(folder)}):
             for bad in (folder / "pages", self.root / "pages"):
