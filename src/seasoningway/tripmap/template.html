@@ -114,6 +114,7 @@ main { padding: 0 12px 40px; display: grid; grid-template-columns: minmax(0, 1fr
 .list { display: grid; gap: 14px; padding-top: 12px; }
 .mapwrap { position: sticky; top: var(--tb, 84px); z-index: 900; margin: 0 -12px; background: var(--bg); }
 #map { height: 36vh; min-height: 200px; border-bottom: 1px solid var(--rule); background: var(--sea); }
+#map.no-base { background: var(--land); }  /* 沒有底圖：整片用陸地色，地點才不像在海上 */
 @media (min-width: 960px) {
   /* 桌面：地圖滿版貼齊篩選列和左緣、高度填滿畫面，清單欄寬度有上限 */
   main { padding: 0; grid-template-columns: minmax(0, 1fr) clamp(380px, 42vw, 620px); align-items: start; }
@@ -603,6 +604,7 @@ document.getElementById("asof").textContent = DATA.as_of;
 // 還沒畫底圖的地區（BASE.blank）：只有背景色、地區界線、路線與地點。線上圖磚接不了：artifact 不能讀外部圖片，
 // 直接打開檔案時沒有 Referer，OpenStreetMap 的圖磚伺服器會擋
 // 有路網（cache/roads.txt，BASE.roads）時路網也來自 OSM，出處照樣要看得到
+if (BASE.blank) document.getElementById("map").classList.add("no-base");
 if (BASE.blank) document.getElementById("base-credit").innerHTML = "這個地區還沒有底圖" + (BASE.roads ? '<span class="sep" aria-hidden="true">・</span>路網 <a href="https://www.openstreetmap.org/copyright">© OpenStreetMap 貢獻者</a>（ODbL）' : "");
 else document.getElementById("tiles-date").textContent = BASE.tiles.date;
 // 底圖兩層圖磚：外圍（拉遠看全程）上面疊細緻（景點所在的地區）

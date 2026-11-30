@@ -138,6 +138,7 @@ async function transferPlan(browser, url) {
     const text = sel => page.evaluate(s => (document.querySelector(s) || {}).textContent || '', sel);
     const r = { legend: await text('#legend'), title: await page.title(), credit: await text('#base-credit'),
       info: await text('.mapinfo button'), views: {} };
+    r.mapBg = await page.evaluate(() => getComputedStyle(document.getElementById('map')).backgroundColor);
     r.roadNodes = await page.evaluate(() => NET?.lat.length ?? 0);
     for (const id of ['view-list', 'view-hotels', 'view-days']) {
       await page.click('#' + id);
