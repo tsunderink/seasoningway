@@ -148,7 +148,7 @@ project 模式：
 
 | 狀態 | 處理 |
 |---|---|
-| `engine` 為 0.4.x：沒有 `sw.py`，留有呼叫全域 `seasoningway` 的 Claude、Codex hooks | 照 [README「建立資料 repo」](../README.md#建立資料-repo)執行即升級。`status` 判斷工作區是否乾淨時略過內容等於範本的未追蹤 `sw.py` 與 `.venv/` 下的未追蹤檔；遠端已追蹤 `sw.py` 時，`git fetch` 後先移開這個未追蹤的 `sw.py` 再快轉（Git 不覆蓋未追蹤的同名檔），快轉失敗就寫回。`upgrade` 刪除舊 hooks。全域安裝為 0.7.0 以後時，舊 hooks 以結束碼 2 失敗、Claude 的編輯被擋下，升級後解除 |
+| `engine` 為 0.4.x：沒有 `sw.py`，留有呼叫全域 `seasoningway` 的 Claude、Codex hooks | 照 [README「給 AI agent」](../README.md#給-ai-agent)執行即升級。`status` 判斷工作區是否乾淨時略過內容等於範本的未追蹤 `sw.py` 與 `.venv/` 下的未追蹤檔；遠端已追蹤 `sw.py` 時，`git fetch` 後先移開這個未追蹤的 `sw.py` 再快轉（Git 不覆蓋未追蹤的同名檔），快轉失敗就寫回。`upgrade` 刪除舊 hooks。全域安裝為 0.7.0 以後時，舊 hooks 以結束碼 2 失敗、Claude 的編輯被擋下，升級後解除 |
 | `sw.py` 為 0.5.0–0.6.0 的版本，且環境的代理阻擋 GitHub 頁面 | 該版查不到最新正式版，不會自動升級。執行一次 `SEASONINGWAY_INSTALL=https://github.com/tsunderink/seasoningway/releases/download/v<版本>/seasoningway.zip python3 sw.py status`，`<版本>` 填 0.7.0 以後的版本；升級後 `sw.py` 換成新版 |
 
 ## 8. 不採用

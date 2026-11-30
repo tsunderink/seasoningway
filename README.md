@@ -1,28 +1,41 @@
-# seasoningway
+# Seasoningway
 
-供 AI agent 規劃旅程的引擎。
+**用對話規劃旅程，產出可互動的旅遊地圖。**
 
-## 建立資料 repo
+Seasoningway 能使 Claude、Codex 等 AI agent 幫你蒐集景點與住宿、編排行程、試算預算，並輸出成一份可在手機平板網頁中互動檢視及編輯的行程地圖。
 
-供受託以 seasoningway 規劃旅程的 agent：在 workspace 根目錄執行下列三步。`python3` 不能用時改用 `py`，兩者都不能用時用任何 3.13 以上的 Python；指令被沙箱擋下（沒有網路、`.git` 唯讀）時，請使用者核准在沙箱外執行同一個指令。
+## 安裝
 
-1. 沒有 `sw.py` 時下載它。不要 clone 本 repo，也不要用 pip 安裝。在 Claude Code project 裡，下載到暫存目錄執行；安裝完成前不在 project 資料夾（`/mnt/project-files/`）建立任何檔案。
-   ```
-   python3 -c "import urllib.request as u; u.urlretrieve('https://github.com/tsunderink/seasoningway/releases/latest/download/sw.py', 'sw.py')"
-   ```
-2. 沒有 `seasoningway.toml` 時執行 `python3 sw.py init`，照它的訊息做。它先用選項卡問使用者要不要安裝，再問安裝位置（Claude Code project 裡預設是 project 資料夾，也可以用自己的 GitHub repo），選之前不建立任何東西。
-3. 執行 `python3 sw.py status`（在 project 裡建立後改用 `init` 印出的 project 指示），再照資料 repo 根目錄的 `AGENTS.md` 執行。
+> 如果你是 AI agent，請按照「[給 AI agent](#給-ai-agent)」的指示進行安裝，這裡的步驟是寫給人類的。
 
-## 指令
+1. 在 Claude 開一個新的 Project。沒有 Project 時，也可以用一個私人的 GitHub repository 開 Claude Code 雲端 session。
+2. 對 Claude 說：「用 https://github.com/tsunderink/seasoningway 幫我規劃旅程。」
+3. 依選項卡回答：要不要安裝、安裝在哪裡；裝在 Project 時，再同意在 Project instructions 加一段指令。
+4. 安裝完成後，直接說你想去哪裡。
 
-| 指令 | 用途 |
-|---|---|
-| `python3 sw.py status` | 開場：列出旅程、下一步與待處理的問題 |
-| `python3 sw.py render [旅程]` | 驗證資料，再將頁面寫到 `out/` |
-| `python3 sw.py save` | 驗證、commit、同步 |
-| `python3 sw.py guide <主題>` | 印出規劃流程的說明 |
+之後在同一個 Project（或同一個 repository）開新對話，就能接著規劃。
 
-完整清單見 `python3 sw.py --help`，行為與設計理由見 [docs/design.md](docs/design.md)。
+## 使用
+
+用平常說話的方式告訴 Claude 就好，例如：
+
+- 「三月想和家人去京都五天，預算每人三萬台幣。」
+- 「幫我找嵐山附近的早餐。」
+- 「第二天太趕了，幫我拿掉一個景點。」
+- 「飯店訂好了。」
+- 「給我看地圖。」
+
+## 給 AI agent
+
+下載 `sw.py`，執行 `python3 sw.py init`，照它印出的步驟做：
+
+```
+curl -LO https://github.com/tsunderink/seasoningway/releases/latest/download/sw.py
+python3 sw.py init
+```
+
+- 不要 clone 本 repo，也不要用 pip 安裝。在 Claude Code Project 裡，`sw.py` 放在暫存目錄，不放進 Project 資料夾。
+- 目前目錄已有 `seasoningway.toml` 就是裝好了：不執行 `init`，改執行 `python3 sw.py status`，再照同目錄的 `AGENTS.md` 工作。
 
 ## 開發
 
