@@ -228,6 +228,7 @@ class MapTest(unittest.TestCase):
                 self.assertEqual(r["errors"], [])
                 self.assertEqual(" ".join(r["credit"].split()), credit)
                 self.assertTrue(r["info"].startswith(info), r["info"])
+                self.assertEqual(r["mapBg"], "rgb(251, 250, 247)")  # 陸地色（--land），不是海的顏色
 
     def test_check_reports_malformed_basemap_cache(self):
         self.write_map_inputs()
