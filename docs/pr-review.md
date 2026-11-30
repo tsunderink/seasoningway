@@ -10,11 +10,7 @@
 
 ## 1. 程式碼審查
 
-派 subagent 執行內建的 `code-review` skill（不是其他同名的 skill），等級一律寫明（省略會沿用上次輸入的等級）。使用者指定的等級優先，否則：
-
-- `low`：只處理 #49 項目的清理 PR，改到核心程式也是。
-- `high`：改到核心程式：會寫入或推送資料 repo、掃個資、升級資料格式或發布的部分，即 `save.py`、`gitops.py`、`hooks.py`、`pii.py`、`adapters.py`、`status.py`、`migration.py`、`records.py`、`schemas/`、`templates/adapters/`、`.github/workflows/`、`action.yml`。
-- `medium`：其他 PR。
+派 subagent 執行內建的 `code-review` skill（不是其他同名的 skill），等級一律寫明（省略會沿用上次輸入的等級）。使用者指定的等級優先，否則只處理 #49 項目的清理 PR 用 `low`，其他 PR 用 `medium`。
 
 同一個 PR 的每一輪用同一個等級。下文的 `<等級>` 指這裡選定的等級。
 
