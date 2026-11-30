@@ -57,7 +57,7 @@ class ProjectFolderBase(DataRepoTest):
 
 
 class ProjectFolderTest(ProjectFolderBase):
-    def test_init_stops_and_points_to_the_right_route(self):
+    def test_init_creates_in_the_project_or_stops_without_a_place_to_save(self):
         result = self.cli("init")
         self.assertEqual(result.returncode, 1)
         self.assertIn("無處保存", result.stderr)
@@ -65,16 +65,14 @@ class ProjectFolderTest(ProjectFolderBase):
         self.assertFalse((self.root / "seasoningway.toml").exists())
 
         self.folder.mkdir()
+        fake_engine(self.clone)
+        output = self.ok(self.cli("init"))  # project 裡直接建立，不先問
+        self.assertIn("告知使用者", output)
+        self.assertTrue(self.bare.is_dir())
+        self.assertFalse((self.root / "seasoningway.toml").exists())
         result = self.cli("init")
         self.assertEqual(result.returncode, 1)
-        self.assertIn("先向使用者確認", result.stderr)
-        self.assertIn("init --project", result.stderr)
-        self.assertNotIn("--here", result.stderr)
-        self.ok(self.git("init", "--initial-branch=main"))
-        self.ok(self.git("remote", "add", "origin", str(self.root.parent / "elsewhere.git")))
-        self.assertIn("init --here", self.cli("init").stderr)
-        self.assertFalse((self.root / "seasoningway.toml").exists())
-        self.assertFalse((self.folder / "seasoningway").exists())
+        self.assertIn("已有旅程資料", result.stderr)
 
     def test_init_in_a_repo_with_origin_outside_a_project_keeps_the_github_route(self):
         self.ok(self.git("init", "--initial-branch=main"))
@@ -87,6 +85,7 @@ class ProjectFolderTest(ProjectFolderBase):
     def test_init_project_creates_shared_repo_clone_and_first_save(self):
         output = self.create_project()
         self.assertIn("Project settings", output)
+        self.assertIn("點開那個 thread", output)
         self.assertIn(f"python3 {self.folder.as_posix()}/seasoningway/sw.py status", output)
         self.assertEqual(self.remote("symbolic-ref", "HEAD").strip(), "refs/heads/main")
         self.assertEqual(self.remote("config", "core.logAllRefUpdates").strip(), "true")

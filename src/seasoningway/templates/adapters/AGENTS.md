@@ -11,7 +11,7 @@
 
 {{topics}}
 
-給使用者看的頁面用 `python3 sw.py render` 產生。產物在 `out/`，要修改時回到來源。要分享頁面時，有發布 artifact 的工具就發布，沒有就告知使用者這個環境不能分享。路線、底圖、地點 ID 快取用 `python3 sw.py fetch` 更新。每完成一件事就執行 `python3 sw.py save`。
+給使用者看的頁面用 `python3 sw.py render` 產生。產物在 `out/`，要修改時回到來源。給使用者看行程時，交出的是地圖頁 `out/<旅程>/map/`（含「我的行程」分頁）：有發布 artifact 的工具就照 `python3 sw.py guide plan-trip` 發布並附上連結，沒有就告知使用者這個環境不能發布頁面。`out/` 的 Markdown 是給 agent 的視圖，不附給使用者當成果，也不稱為行程頁。路線、底圖、地點 ID 快取用 `python3 sw.py fetch` 更新。每完成一件事就執行 `python3 sw.py save`。每次交出草案或成果，都在最後列出使用者接下來能做的具體下一步（例如要確認或修改的項目、產生頁面、該預訂的項目），不要停在成果本身。
 
 ## 事實來源
 
