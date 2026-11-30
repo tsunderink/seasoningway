@@ -47,7 +47,7 @@
 
 ## 3. 合併
 
-`git fetch origin`，確認 head 仍是最後一輪的 commit、PR 的 base 仍是該輪的分支，且該輪的程式碼審查沒有 `important`、安全審查沒有成立的問題（使用者判定不成立的都不計）、CI 通過；照 AGENTS.md 第 4 步合併，指定這個 commit。合併後把不修的項目加進 #49（第 1 節「判定」）。
+`git fetch origin`，確認 head 仍是最後一輪的 commit、PR 的 base 仍是該輪的分支，且該輪的程式碼審查沒有 `important`、安全審查沒有成立的問題（使用者判定不成立的都不計）、原本就有的硬性限制違反已有使用者的決定、CI 通過；照 AGENTS.md 第 4 步合併，指定這個 commit。合併後把不修的項目加進 #49（第 1 節「判定」）。
 
 - head 已變，或 PR 的 base 改為其他分支：開下一輪，範圍照第 1 節。base 分支有新 commit 不算。
 - CI 還在跑：訂閱 PR 的 CI 事件（例如 `subscribe_pr_activity`）後結束回合，事件喚醒後從本節開頭做；沒有事件可訂時，請使用者在 CI 完成後通知。不在回合內輪詢或等待。
