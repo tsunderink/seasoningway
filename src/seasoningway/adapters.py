@@ -435,7 +435,7 @@ def same_clone(dest: Path, url: str) -> bool:
 
 
 def remote_head(cwd: Path, remote: str, url: str) -> str:
-    """讀遠端的 HEAD；讀不到就請 agent 回到安裝選項卡。"""
+    """讀遠端的 HEAD；讀不到就請 agent 重新發第二張卡（安裝位置）。"""
     head = run_git(cwd, "ls-remote", "--symref", remote, "HEAD")
     if head.returncode:
         reason = (head.stderr.strip().splitlines() or ["git ls-remote 失敗"])[-1]

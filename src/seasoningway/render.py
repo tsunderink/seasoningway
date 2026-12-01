@@ -10,6 +10,7 @@ from uuid import uuid4
 
 from .checks import LINK_RE, inspect_data, print_issues
 from .common import OUT, Problem
+from .config import load_config
 from .tripmap import render as map_render
 from .files import replace_paths
 from .storage import shared_folder
@@ -96,9 +97,10 @@ def publish_files(folder: Path) -> str:
     return f"資料夾裡全部 {count} 個檔都要上傳{skip}，只傳 index.html 會沒有底圖和照片"
 
 
-def blank_basemap_notes(pages: dict) -> list[str]:
+def blank_basemap_notes(pages: dict, publish: bool = True) -> list[str]:
     """還沒畫底圖的地圖頁：render 照樣產生，但要讓 agent 知道去畫，或告訴使用者這頁沒有底圖。"""
-    return [f"trips/{slug} 的地圖頁沒有底圖：執行 `python3 sw.py fetch {slug} basemap` 畫好後重新 render 再發布；"
+    again = "重新 render 再發布" if publish else "重新 render"
+    return [f"trips/{slug} 的地圖頁沒有底圖：執行 `python3 sw.py fetch {slug} basemap` 畫好後{again}；"
             "畫不了時告訴使用者這頁沒有底圖和原因" for slug, page in pages.items() if page.base.get("blank")]
 
 
@@ -144,9 +146,10 @@ def cmd_render(args: argparse.Namespace, root: Path, today: date) -> int:
             updates[index] = out / index.name
         replace_paths(stage, updates)
     print(f"已產生 {OUT}/{args.slug or ''}")
+    publish = load_config(root, validate=False).publish != "none"
     for slug in maps:
-        print(f"地圖頁在 {OUT}/{slug}/map/，發布時{publish_files(out / slug / 'map')}")
+        print(f"地圖頁在 {OUT}/{slug}/map/" + (f"，發布時{publish_files(out / slug / 'map')}" if publish else ""))
     if copy_dir:
         copy_out(maps, out, copy_dir)
-    print_issues([], blank_basemap_notes({slug: report.maps[slug] for slug in maps}))
+    print_issues([], blank_basemap_notes({slug: report.maps[slug] for slug in maps}, publish))
     return 0

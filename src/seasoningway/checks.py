@@ -20,6 +20,7 @@ from .records import (STALE_DAYS, missing_dependency, record_kind, record_paths,
                       record_problems, ref_problems, stale_values)
 from .trips import Trip, load_trips, section_lines
 from .tripmap import build as map_build
+from .tripmap.data import drive_warnings
 from .tripmap.render import MapPage
 from .views import VIEW_SOURCES, trip_views
 
@@ -547,6 +548,7 @@ def inspect_data(root: Path, today: date) -> CheckReport:
         if not trip_problems and t.path not in bad and (t.path / "map/config.json").exists():
             try:
                 report.maps[t.slug] = map_build.load_page(t.path)
+                warnings += drive_warnings(report.maps[t.slug].trip)
             except Problem as error:
                 problems.extend(str(error).splitlines())
         report.pages[t.slug] = views

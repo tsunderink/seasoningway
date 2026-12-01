@@ -254,10 +254,13 @@ def main(args: list[str]) -> int:
         fail(f"需要 Python {MINIMUM[0]}.{MINIMUM[1]} 以上，目前是 {platform.python_version()}")
     if SHARED.is_dir() and not CONFIG.exists():
         return from_project(args)
-    if args == ["init"] and CONFIG.exists():
+    # 只攔 README 安裝步驟的 init：帶參數的（--here 補檔、--preview、--root 等）是 agent 明確選的，照常交給引擎。
+    # seasoningway.toml 壞了（沒有有效的 engine）也交給引擎，讓它說哪裡壞
+    if args == ["init"] and pinned() is not None:
         # 不交給引擎：資料 repo 指定的可能是還不會這樣回答的舊版；status 會順便升級
         print("這裡已經安裝了 Seasoningway，不需要重新安裝：告訴使用者已經裝好，"
-              "接著執行 python3 sw.py status，照 AGENTS.md 工作。")
+              "接著用執行這個指令的同一個 Python 執行 sw.py status（例如 python3 sw.py status），照 AGENTS.md 工作。"
+              "要補回被刪的轉接檔時改執行 sw.py init --here。")
         return 0
     source = wanted(args[0] if args else None)
     if source is None and not ENGINE.is_file():

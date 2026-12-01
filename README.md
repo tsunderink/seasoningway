@@ -40,14 +40,14 @@ Seasoningway 能使 Claude Code 等 AI agent 幫你蒐集景點與住宿、編�
 
 ## 給 AI agent
 
-下載 `sw.py`，執行 `python3 sw.py init`，照它印出的步驟做：
+下載 `sw.py`，執行 `python3 sw.py init`，照它印出的步驟做。在 Claude Code Project 裡，先切到暫存目錄再下載：`sw.py` 不放進 Project 資料夾。
 
 ```
 curl -LO https://github.com/tsunderink/seasoningway/releases/latest/download/sw.py
 python3 sw.py init
 ```
 
-- 不要 clone 本 repo，也不要用 pip 安裝。在 Claude Code Project 裡，`sw.py` 放在暫存目錄，不放進 Project 資料夾。
+- 不要 clone 本 repo，也不要用 pip 安裝。
 
 ## 開發
 

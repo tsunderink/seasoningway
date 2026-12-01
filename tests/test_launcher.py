@@ -148,6 +148,11 @@ class LauncherUnitTest(unittest.TestCase):
             self.assertEqual(self.sw.main(["init"]), 0)
         self.assertIn("已經安裝了 Seasoningway", out.getvalue())
         self.assertIn("python3 sw.py status", out.getvalue())
+        self.assertIn("init --here", out.getvalue())
+        # seasoningway.toml 壞了：交給引擎說明哪裡壞，不說已安裝
+        self.sw.CONFIG.write_text("engine = 1\n", encoding="utf-8")
+        with mock.patch.object(self.sw, "wanted", return_value=None), mock.patch.object(self.sw, "ENGINE", self.root / "none"):
+            self.assertIn("讀不到 seasoningway.toml 的 engine", self.fail_message(lambda: self.sw.main(["init"])))
 
     def test_requires_python_313(self):
         with mock.patch.object(sys, "version_info", (3, 12, 0)):

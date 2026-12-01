@@ -22,7 +22,7 @@ import urllib.request
 from pathlib import Path
 
 from ..common import Problem, real_date
-from .data import MapTrip
+from .data import MapTrip, drives
 
 NO_DRIVE = "map/config.json 沒有 drive：這趟旅程不開車，不用算開車路線"
 
@@ -52,9 +52,9 @@ class Drive:
     """地圖設定 drive 的時間參數。"""
 
     def __init__(self, cfg: dict):
-        d = cfg.get("drive")
-        if d is None:
+        if not drives(cfg):
             raise Problem(NO_DRIVE)
+        d = cfg["drive"]
         self.max_h = d["max_hours"]
         self.start, self.pickup = hours(d.get("day_start"), 9.0), hours(d.get("pickup_time"), hours(d.get("day_start"), 9.0))
         self.arrive_by = hours(d.get("arrive_by"), 24.0)

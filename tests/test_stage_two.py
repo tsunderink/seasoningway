@@ -3,6 +3,7 @@ import contextlib
 import io
 import json
 import shutil
+import subprocess
 import tempfile
 import unittest
 from datetime import date
@@ -231,36 +232,54 @@ class StageTwoTest(unittest.TestCase):
         npm = ["/bin/npm", "install", "--no-audit", "--no-fund", "--prefix", str(work)]
         chromium = ["node", str(node_modules / "playwright/cli.js"), "install", "chromium"]
 
-        def prepare(status, missing=()):
-            """status 是檢查 Playwright 的結束碼：0 能開瀏覽器、1 找不到套件、2 開不了瀏覽器。回傳檢查以外的指令。"""
-            calls = []
+        def is_check(cmd):
+            return cmd[0] == "node" and cmd[1].endswith("basemap_tiles_render.mjs") and cmd[2:] == ["--check"]
+
+        def prepare(*statuses, missing=()):
+            """statuses 是依序每次檢查 Playwright 的結束碼：0 能開瀏覽器、1 找不到套件、2 開不了瀏覽器。回傳檢查以外的指令。"""
+            calls, results = [], list(statuses)
 
             def run(cmd, **kwargs):
                 calls.append(cmd)
-                return mock.Mock(returncode=status if cmd[:2] == ["node", "-e"] else 0)
+                return mock.Mock(returncode=results.pop(0) if is_check(cmd) else 0, stderr="Missing libnss3.so\n")
 
             with mock.patch("importlib.util.find_spec", side_effect=lambda name: None if name in missing else object()), \
                     mock.patch("shutil.which", return_value="/bin/npm"), mock.patch("subprocess.run", side_effect=run), \
-                    contextlib.redirect_stdout(io.StringIO()):
+                    contextlib.redirect_stderr(io.StringIO()):
                 fetch.prepare_basemap_tools(work)
-            self.assertIn("chromium.launch()", next(c for c in calls if c[:2] == ["node", "-e"])[2])
-            return [c for c in calls if c[:2] != ["node", "-e"]]
+            self.assertEqual(results, [], "每次安裝後都再檢查一次")
+            return [c for c in calls if not is_check(c)]
 
-        calls = prepare(1, missing={"pmtiles"})  # 第一次：什麼都沒有
+        calls = prepare(1, 2, 0, missing={"pmtiles"})  # 第一次：什麼都沒有
         self.assertEqual(calls[0][1:], ["-m", "pip", "install", "--quiet", "pmtiles"])
         self.assertEqual(calls[1:], [npm + ["maplibre-gl@5", "@protomaps/basemaps@5", "playwright"], chromium])
         (node_modules / "maplibre-gl").mkdir(parents=True)
         (node_modules / "@protomaps/basemaps").mkdir(parents=True)
         self.assertEqual(prepare(0), [])  # 都有了、開得了瀏覽器：不安裝
-        self.assertEqual(prepare(2), [npm + ["playwright"], chromium])  # 全域的 Playwright 開不了瀏覽器：工作目錄裝一份再下載
+        self.assertEqual(prepare(2, 0), [npm + ["playwright"], chromium])  # 全域的 Playwright 開不了瀏覽器：工作目錄裝一份再下載
         (node_modules / "playwright").mkdir()
-        self.assertEqual(prepare(2), [chromium])  # 上次下載瀏覽器失敗：只補下載
-        self.assertEqual(prepare(1), [npm + ["playwright"], chromium])  # 工作目錄的 Playwright 不完整：重裝
+        self.assertEqual(prepare(2, 0), [chromium])  # 上次下載瀏覽器失敗：只補下載
+        (node_modules / "playwright/package.json").write_text("{}")
+        self.assertEqual(prepare(1, 0), [npm + ["playwright"]])  # 工作目錄的 Playwright 不完整：刪掉半套重裝
+        self.assertFalse((node_modules / "playwright").exists())
+        (node_modules / "playwright").mkdir()
+        with self.assertRaisesRegex(Problem, "仍開不了無頭 Chromium（Missing libnss3.so）"):
+            prepare(2, 2)  # 下載後仍開不了：附上檢查的錯誤
+
+        def fail(cmd, **kwargs):
+            if is_check(cmd):
+                return mock.Mock(returncode=0, stderr="")
+            raise subprocess.CalledProcessError(1, cmd)
+        with mock.patch("importlib.util.find_spec", return_value=None), mock.patch("subprocess.run", side_effect=fail), \
+                contextlib.redirect_stderr(io.StringIO()):
+            with self.assertRaisesRegex(Problem, "Python 套件失敗.*沒有底圖"):
+                fetch.prepare_basemap_tools(work)
 
         with mock.patch("importlib.util.find_spec", return_value=object()), \
                 mock.patch("subprocess.run", side_effect=FileNotFoundError("node")):
             with self.assertRaisesRegex(Problem, "需要 Node.js"):
                 fetch.prepare_basemap_tools(work)
+
 
 if __name__ == "__main__":
     unittest.main()

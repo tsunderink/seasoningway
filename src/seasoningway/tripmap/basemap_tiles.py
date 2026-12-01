@@ -299,10 +299,28 @@ def places(url, langs=()):
     print(len(rows), "個地名", {t: sum(r["t"] == t for r in rows) for t in (1, 2, 3, 4)})
 
 
+def render_script():
+    """basemap_tiles_render.mjs 的路徑（context manager）：畫圖和 fetch 的檢查都用它，找 playwright 的起點才相同。"""
+    return as_file(ASSETS / "basemap_tiles_render.mjs")
+
+
+def node_env(work_root):
+    """執行 basemap_tiles_render.mjs 的環境：先找工作資料夾的 node_modules，再找原本的 NODE_PATH。"""
+    paths = [str(Path(work_root) / "node_modules"), *filter(None, [os.environ.get("NODE_PATH")])]
+    return {**os.environ, "NODE_PATH": os.pathsep.join(paths)}
+
+
 def serve(work, node_modules, pmtiles_url):
     import requests
     from pmtiles.reader import Reader
     cache = work / "cache"; sess = requests.Session()
+    # 下載中斷留下的暫存檔（見 cached）：放了一小時以上的才清，免得刪到另一個同時在跑的抓取正在寫的
+    stale = datetime.datetime.now().timestamp() - 3600
+    for tmp in cache.rglob("*.tmp") if cache.is_dir() else ():
+        try:
+            if tmp.stat().st_mtime < stale: tmp.unlink()
+        except OSError:
+            pass
 
     @functools.lru_cache(maxsize=8192)
     def rng(off, ln):
@@ -426,12 +444,8 @@ def main(argv, *, output: Path | None = None):
     jobs.sort(key=lambda j: j["theme"])  # 同一種配色連著畫，不用一直重建地圖
     chunks.mkdir(exist_ok=True)
     (work / "jobs.json").write_text(json.dumps(jobs), newline="\n")
-    node_paths = [str(work_root / "node_modules")]
-    if os.environ.get("NODE_PATH"):
-        node_paths.append(os.environ["NODE_PATH"])
-    with as_file(ASSETS / "basemap_tiles_render.mjs") as script:
-        subprocess.run(["node", str(script), url, str(work / "jobs.json")], check=True,
-                       env={**os.environ, "NODE_PATH": os.pathsep.join(node_paths)})
+    with render_script() as script:
+        subprocess.run(["node", str(script), url, str(work / "jobs.json")], check=True, env=node_env(work_root))
     places(url, b.get("name_langs", ()))
     out = BASE_DIR / "tiles"
     if out.exists(): shutil.rmtree(out)

@@ -61,7 +61,7 @@ class ProjectFolderBase(DataRepoTest):
 
 class ProjectFolderTest(ProjectFolderBase):
     def test_init_shows_the_installer_and_creates_nothing_until_chosen(self):
-        output = self.ok(self.cli("init"))  # 沒有 project：只有 GitHub repo 與不安裝
+        output = self.ok(self.cli("init"))  # 沒有 project：只有 GitHub repository 與不安裝
         self.assertIn("問題：「要不要安裝 Seasoningway？」", output)  # 先問要不要安裝，再問位置
         self.assertIn("「安裝」，說明「接著選擇安裝位置。」：發第二張卡", output)
         self.assertIn("問題：「要把 Seasoningway 安裝至哪裡？」", output)
@@ -106,7 +106,7 @@ class ProjectFolderTest(ProjectFolderBase):
         output = self.ok(self.cli("init", "--project", "--preview"))
         self.assertIn("問題：「要在 Project 使用 Seasoningway，得在 Project instructions 裡加一段指示。你同意嗎？」", output)  # 第三張卡
         self.assertIn("附帶訊息：「安裝前還有最後一步。」", output)
-        self.assertIn("「同意」，說明「把該段指令加進 Project instructions，完成安裝。」", output)
+        self.assertIn("「同意」，說明「把該段指示加進 Project instructions，完成安裝。」", output)
         self.assertIn("「不同意，重新選擇安裝位置」", output)
         self.assertIn("先把下面的原文傳給主對話", output)  # 卡片比原文先到時主對話沒有原文
         self.assertIn("也不提議不安裝時改用其他方式規劃", output)

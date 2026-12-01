@@ -79,10 +79,44 @@ DECLINED = ("在 Project 的 thread 裡，告訴主對話：使用者選擇不�
 WHERE = "要把 Seasoningway 安裝至哪裡？"
 
 
+NUMERALS = "一二三四五六七八九"
+
+
 def card(n: int, message: str, question: str, options: list[tuple[str, str, str]]) -> str:
-    """一張選項卡的規格：options 是（標籤、卡上的說明、按了之後要做的事）。"""
+    """一張選項卡的規格（n 是 1 到 9）：options 是（標籤、卡上的說明、按了之後要做的事）。"""
+    if not 1 <= n <= len(NUMERALS):
+        raise ValueError(f"卡片編號只支援 1 到 {len(NUMERALS)}：{n}")
     lines = "\n".join(f"{i}. 「{label}」，說明「{note}」：{then}" for i, (label, note, then) in enumerate(options, 1))
-    return f"第{'一二三'[n - 1]}張卡。附帶訊息：「{message}」問題：「{question}」選項：\n{lines}\n"
+    return f"第{NUMERALS[n - 1]}張卡。附帶訊息：「{message}」問題：「{question}」選項：\n{lines}\n"
+
+
+# 發卡的做法：每張卡都照這個做。印出卡片的輸出都附上，agent 不必看過別的輸出才知道怎麼發
+CARD_RULES = ("用選項卡工具（例如 request_decision）發卡，附帶訊息放在發卡前的同一則訊息；"
+              "「」裡的文字照抄，不要截短、不另附說明；第一個選項是推薦的。"
+              "沒有選項卡工具時，單獨發一則訊息列出選項，等使用者回覆。")
+RELAY = ("在 Project 的 thread 裡，每發一張卡就把這張卡的編號和附帶訊息交給主對話（coordinator），請它用這個編號顯示同一張卡、"
+         "附帶訊息照抄，不另發新卡、不改寫成一句問句，也不轉達其他內容；使用者在哪邊按都算。"
+         "主對話仍另發了自己的卡時，請它把使用者的選擇轉回這個 thread。")
+
+
+def stop_installing() -> str:
+    return f"告訴使用者沒安裝就不能規劃，之後隨時再貼一次 Seasoningway 的網址就能重新安裝，然後停止規劃。{DECLINED}"
+
+
+def where_card(in_project: bool | None = None) -> str:
+    """第二張卡（安裝位置）的規格。"""
+    if in_project is None:
+        in_project = shared_folder().is_dir()
+    places = []
+    if in_project:
+        places.append(("Project", "旅程相關資料將會存在 Project 的內建資料夾呢。",
+                       f"執行 {RUN} init --project --preview，照它印出的步驟做（會再發第三張卡）"))
+    places.append(("GitHub repository", "旅程相關資料將會存在私人 GitHub repository，接著會問 repository 網址。",
+                   f"問 repo 網址，執行 {RUN} init --repo <網址>{' --preview' if in_project else ''}"
+                   f"{'，照它印出的步驟做（會再發第三張卡）' if in_project else ''}。"
+                   "使用者沒有 repo，或指令失敗（沒有權限、網址錯誤等），說明原因後重新發這張卡"))
+    places.append(("取消安裝", NOT_INSTALLED, stop_installing()))
+    return card(2, "請選擇 Seasoningway 要安裝在哪裡。", WHERE, places)
 
 
 # 換安裝位置（使用者決定：當作重新安裝）。引擎不搬移也不刪除舊資料，舊位置要讓使用者知道
@@ -97,29 +131,13 @@ def reinstall(in_project: bool = True) -> str:
 def installer() -> str:
     """還沒安裝時給 agent 的步驟：先問要不要安裝，再問安裝位置；使用者選之前不建立任何東西（使用者決定：像安裝程式）。"""
     in_project = shared_folder().is_dir()
-    stop = (f"告訴使用者沒安裝就不能規劃，之後隨時再貼一次 Seasoningway 的網址就能重新安裝，然後停止規劃。{DECLINED}")
-    places = []
-    if in_project:
-        places.append(("Project", "旅程相關資料將會存在 Project 的內建資料夾呢。",
-                       f"執行 {RUN} init --project --preview，照它印出的步驟做（會再發第三張卡）"))
-    places.append(("GitHub repository", "旅程相關資料將會存在私人 GitHub repository，接著會問 repository 網址。",
-                   f"問 repo 網址，執行 {RUN} init --repo <網址>{' --preview' if in_project else ''}"
-                   f"{'，照它印出的步驟做（會再發第三張卡）' if in_project else ''}。"
-                   "使用者沒有 repo，或指令失敗（沒有權限、網址錯誤等），說明原因後重新發這張卡"))
-    places.append(("取消安裝", NOT_INSTALLED, stop))
-    relay = ("在 Project 的 thread 裡，每發一張卡就把這張卡的編號和附帶訊息交給主對話（coordinator），請它用這個編號顯示同一張卡、"
-             "附帶訊息照抄，不另發新卡、不改寫成一句問句，也不轉達其他內容；使用者在哪邊按都算。"
-             "主對話仍另發了自己的卡時，請它把使用者的選擇轉回這個 thread。\n"
-             if in_project else "")
-    return ("還沒安裝 seasoningway，這次沒有建立任何東西。先停下，用選項卡工具（例如 request_decision）依序發下面的卡，"
-            "附帶訊息放在發卡前的同一則訊息；使用者選完之前不建立任何東西、不問旅程的問題、不開始規劃。"
-            "「」裡的文字照抄，不要截短、不另附說明；第一個選項是推薦的。"
-            "沒有選項卡工具時，單獨發一則訊息列出選項，等使用者回覆。\n"
+    return ("還沒安裝 seasoningway，這次沒有建立任何東西。先停下，依序發下面的卡；"
+            "使用者選完之前不建立任何東西、不問旅程的問題、不開始規劃。" + CARD_RULES + "\n"
             + card(1, "開始規劃前，請先決定要不要安裝 Seasoningway。", "要不要安裝 Seasoningway？",
                    [("安裝", "接著選擇安裝位置。", "發第二張卡"),
-                    ("不安裝", NOT_INSTALLED, stop)])
-            + card(2, "請選擇 Seasoningway 要安裝在哪裡。", WHERE, places)
-            + reinstall(in_project) + "\n" + relay + STYLE + "\n")
+                    ("不安裝", NOT_INSTALLED, stop_installing())])
+            + where_card(in_project)
+            + reinstall(in_project) + "\n" + (RELAY + "\n" if in_project else "") + STYLE + "\n")
 
 
 RELAY_PREFERENCE = ("幫我把下面這段加進 Project instructions：\n"
@@ -135,10 +153,10 @@ def paste_steps(check: str, command: str) -> str:
             "結果只有「安裝完成」和「沒安裝」兩種：\n"
             "1. 在 Project 的 thread 裡，先把下面的原文傳給主對話（coordinator），說明接著會發一張卡，"
             "使用者按「同意」後請它照第 3 步寫入；還不要寫。\n"
-            "2. 發卡（同前兩張卡的做法，主對話照抄附帶訊息、顯示同一張卡，不另外用自己的話發問，也不提議不安裝時改用其他方式規劃）：\n"
+            "2. 發下面的卡。" + CARD_RULES + RELAY + "主對話不另外用自己的話發問，也不提議不安裝時改用其他方式規劃。\n"
             + card(3, "安裝前還有最後一步。",
                    "要在 Project 使用 Seasoningway，得在 Project instructions 裡加一段指示。你同意嗎？",
-                   [("同意", "把該段指令加進 Project instructions，完成安裝。", "照第 3 步"),
+                   [("同意", "把該段指示加進 Project instructions，完成安裝。", "照第 3 步"),
                     ("不同意，重新選擇安裝位置", "不寫入任何東西，重新選擇安裝位置。",
                      f"沒有寫入、沒有建立任何東西。重新發第二張卡（「{WHERE}」），照使用者新的選擇做")])
             + "3. 使用者按「同意」：請主對話用修改 Project settings 的工具，把原文逐字加在現有 project 指示"
@@ -150,11 +168,14 @@ def paste_steps(check: str, command: str) -> str:
             f"{command}，安裝完成，然後才開始規劃。\n"
             "5. 寫入被擋下，或確認時找不到那一行：還沒安裝。請主對話在主對話給使用者一則可以直接複製的訊息："
             "「幫我把下面這段加進 Project instructions：」接原文，請他自己傳到主對話，不要叫他去 Project settings（手機版沒有這個欄位）；"
-            "thread 裡也給同一則。傳好、主對話寫入並貼出那一行後才安裝。\n"
+            "thread 裡也給同一則。傳好、主對話寫入並貼出那一行後才安裝。"
+            "沒有主對話可以轉交時（例如不在 Project 的 thread 裡），直接在對話裡給使用者同一則訊息，請他傳到 Project 的主對話，"
+            "等他轉貼回主對話貼出的那一行後才安裝。\n"
             "6. 已經執行了建立資料的指令，才得知其實沒有寫入：一樣算還沒安裝，照第 5 步請使用者補上；"
             "補上後沿用已建立的資料，不重建。\n"
             f"{reinstall()}\n"
-            "安裝完成之前不問旅程的問題、不開始規劃；主對話請你先繼續也一樣等。\n" + STYLE + "\n")
+            "第二張卡的規格（重新發時用）：\n" + where_card(True)
+            + "安裝完成之前不問旅程的問題、不開始規劃；主對話請你先繼續也一樣等。\n" + STYLE + "\n")
 
 
 def init_route(has_origin: bool) -> str | None:
@@ -164,7 +185,8 @@ def init_route(has_origin: bool) -> str | None:
             return (f"這個 project 已有旅程資料，不必再建立：執行 {folder_launcher()} status，"
                     f"之後在 ~/{CLONE}/ 照其 AGENTS.md 工作。project 指示要你改用 GitHub repository 時（換過安裝位置），"
                     f"照 project 指示做，這份是舊資料、不要用；使用者要換回這裡，執行 {RUN} init --project --preview 照它的步驟做。使用者要改存到 GitHub repository 時，當作重新安裝："
-                    f"執行 {RUN} init --repo <網址> --preview 照它的步驟做，並告訴使用者舊資料留在 {data_git()}，不會搬移或刪除")
+                    f"執行 {RUN} init --repo <網址> --preview 照它的步驟做，並告訴使用者舊資料留在 {data_git()}，不會搬移或刪除。"
+                    "要問使用者換到哪裡時發第二張卡。" + CARD_RULES + RELAY + "\n" + where_card(True))
         return (f"這個對話在 Claude Code project 裡，卻要在目前目錄或 --root 指定的目錄建立，不確定旅程資料要存哪裡。"
                 f"預設存在 project 資料夾：執行 {RUN} init --project --preview，照它印出的步驟做；"
                 f"使用者明確要用那個目錄時才執行 {RUN} init --here。"

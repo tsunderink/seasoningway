@@ -17,11 +17,11 @@ from datetime import date
 from importlib.resources import as_file, files
 from pathlib import Path
 
-from fixture_project import seed_project
+from fixture_project import make_symlink, seed_project
 from seasoningway import checks, cli, common, records
 from seasoningway import render as render_cmd
 from seasoningway.tripmap import basemap_tiles, plan_drive, render, roads
-from seasoningway.tripmap.data import MapTrip, links, map_query, page_data, visit_text
+from seasoningway.tripmap.data import MapTrip, drive_warnings, links, map_query, page_data, visit_text
 
 CONFIG = {
     "title": "測試地圖 /*__DATA__*/null", "short_title": "測試", "storage_prefix": "test", "home": "station",
@@ -278,6 +278,17 @@ class MapTest(unittest.TestCase):
         with contextlib.redirect_stdout(io.StringIO()) as out:
             self.assertEqual(cli.main(["render", self.slug], root=self.root, today=self.today), 0)
         self.assertIn(f"地圖頁在 out/{self.slug}/map/，發布時上傳 index.html", out.getvalue())
+        # publish.target = "none"：不發布，不提要上傳哪些檔
+        toml = self.root / "seasoningway.toml"
+        text = toml.read_text(encoding="utf-8")
+        self.assertIn('target = "artifact"', text)
+        toml.write_text(text.replace('target = "artifact"', 'target = "none"'), encoding="utf-8")
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(cli.main(["render", self.slug], root=self.root, today=self.today), 0)
+        self.assertIn(f"地圖頁在 out/{self.slug}/map/\n", out.getvalue())
+        self.assertNotIn("發布", out.getvalue())
+        self.assertEqual(render_cmd.blank_basemap_notes({"x": mock.Mock(base={"blank": True})}, publish=False),
+                         ["trips/x 的地圖頁沒有底圖：執行 `python3 sw.py fetch x basemap` 畫好後重新 render；畫不了時告訴使用者這頁沒有底圖和原因"])
 
     def test_render_copy_to_puts_the_map_where_the_publish_tool_reads(self):
         """--copy-to：地圖頁另存到工作資料夾；不能指向 project 資料夾或資料 repo 裡，不覆蓋別的檔案。"""
@@ -367,6 +378,20 @@ class MapTest(unittest.TestCase):
         self.assertIn("這趟旅程不開車", err.getvalue())
         with self.assertRaisesRegex(common.Problem, "這趟旅程不開車"):
             roads.main([str(self.trip), str(self.trip / "missing.pbf")])
+        for kind in (["drive", "--plan", "missing.json"], ["roads", "--pbf", "missing.pbf"]):  # 先說不開車，不先要輸入檔
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()) as err:
+                self.assertEqual(cli.main(["fetch", self.slug, *kind], root=self.root, today=self.today), 1)
+            self.assertIn("這趟旅程不開車", err.getvalue())
+        # check 提醒被略過的開車設定：自訂的頁尾說明、租車點
+        trip = types.SimpleNamespace(dir=self.trip, config={"texts": {"drive_note": "開車…"}},
+                                     places=[{"id": "car-a", "rental": "pickup"}, {"id": "temple"}])
+        self.assertEqual(len(drive_warnings(trip)), 2)
+        self.assertIn("car-a", drive_warnings(trip)[1])
+        self.assertEqual(drive_warnings(types.SimpleNamespace(dir=self.trip, config={**trip.config, "drive": {}}, places=trip.places)), [])
+        make_symlink(self, self.trip / "cache/roads.txt", self.trip / "missing.txt")  # 不開車時連結也不擋 render
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(cli.main(["render", self.slug], root=self.root, today=self.today), 0)
+        (self.trip / "cache/roads.txt").unlink()
         roads.write_bin({1: (35.0, 135.0), 2: (35.0, 135.01)}, [(1, 2, 5, False, False, 1.0, [])], self.trip / "cache/roads.txt")
         self.write("cache/roads.json", {"asof": "2099-01-01", "snap": {}})  # 以前開車時抓的路網：不內嵌、不列出處
         self.assertIsNone(page_data(MapTrip(self.trip))["roads"])
@@ -392,6 +417,8 @@ class MapTest(unittest.TestCase):
                 self.assertIn("temple 名稱", r["views"]["view-days"])
                 for word in ("開車", "沒租車", "⚠️"):
                     self.assertNotIn(word, shown)
+                self.assertNotIn("這天路線", r["legend"])  # 不畫路線，圖例也不列
+                self.assertIn("高速公路", r["legend"])
 
     def test_page_reads_cache_and_renders(self):
         self.write_map_inputs()
@@ -480,9 +507,9 @@ class MapTest(unittest.TestCase):
         self.assertEqual(at, sorted(at), before)  # 沒寫 book_on 的最前面，看需要排最後；和左欄重複的日期拿掉
         for word in ("不用了", "機票", "2098"):
             self.assertNotIn(word, before)
-        self.assertEqual(cards["2098-11-01"]["late"], [])  # 看需要的過了 book_on 也不警示
+        self.assertEqual(cards["2098-11-01"]["late"], [])
         self.assertIn("明天出發", cards["2098-12-31"]["text"])
-        self.assertEqual(cards["2098-12-31"]["late"], ["已過 12/1（一）"])
+        self.assertEqual(cards["2098-12-31"]["late"], ["已過 12/1（一）"])  # 看需要的過了 book_on 也不警示
         during = " ".join(cards["2099-01-02"]["text"].split())
         self.assertIn("今天・第 2 天，1/2（五）", during)
         self.assertIn("第一站temple 名稱", during)
@@ -507,6 +534,11 @@ class MapTest(unittest.TestCase):
         self.assertEqual({k: look["townReloaded"][k] for k in keys if k not in ("modes", "loNote")}, {k: town[k] for k in town if k not in ("modes", "loNote")})
         self.assertEqual({k: look["standard"][k] for k in keys}, {"dark": True, "attr": None, "saved": None, "tpl": None, "savedTpl": None,
                                                                  "fonts": ["font-town"], "modes": True, "loNote": False})
+        self.assertEqual(look["popup"], "dialog")
+        self.assertFalse(look["tabbedOut"]["open"])
+        self.assertFalse(look["escOnButton"]["open"])
+        self.assertEqual((look["synced"]["attr"], look["synced"]["dark"]), ("light", False))  # 其他分頁改了跟著換
+        self.assertEqual((look["blocked"]["attr"], look["blocked"]["tpl"], look["blocked"]["dark"]), ("dark", None, True))
         saved = result["desktop"]["saved"]
         self.assertEqual(saved["local"], {"stops": [], "stays": []})
         self.assertEqual(saved["remote"], {"stops": [], "stays": [["0", "inn"]]})

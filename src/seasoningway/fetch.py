@@ -1,7 +1,7 @@
 """更新一趟旅程需要連網或另外取得的快取。"""
 import argparse
 import importlib.util
-import os
+import json
 import shutil
 import subprocess
 import sys
@@ -12,6 +12,7 @@ from tempfile import TemporaryDirectory
 from .common import Problem
 from .files import replace_paths
 from .tripmap import place_ids, plan_drive, roads
+from .tripmap.data import drives
 from .trips import load_trip
 
 def configure_fetch(parser: argparse.ArgumentParser) -> None:
@@ -44,37 +45,68 @@ BASEMAP_NODE = {"maplibre-gl": "maplibre-gl@5", "@protomaps/basemaps": "@protoma
 
 def prepare_basemap_tools(work: Path) -> None:
     """裝好畫底圖的工具：Python 套件裝進執行引擎的環境，Node 套件裝進工作目錄。
-    已經有的不重裝；Playwright 有全域可用、開得了瀏覽器的（例如雲端環境預先裝好的）就用那份，不另外下載瀏覽器。"""
+    已經有的不重裝；Playwright 有全域可用、開得了瀏覽器的（例如雲端環境預先裝好的）就用那份，不另外下載瀏覽器。
+    安裝的輸出導到 stderr，不混進引擎的 stdout。"""
     missing = [package for module, package in BASEMAP_PYTHON.items() if importlib.util.find_spec(module) is None]
     if missing:
-        print(f"安裝畫底圖用的 Python 套件：{' '.join(missing)}", flush=True)
-        subprocess.run([sys.executable, "-m", "pip", "install", "--quiet", *missing], check=True)
+        print(f"安裝畫底圖用的 Python 套件：{' '.join(missing)}", file=sys.stderr, flush=True)
+        install([sys.executable, "-m", "pip", "install", "--quiet", *missing], "Python 套件")
         importlib.invalidate_caches()
     npm = shutil.which("npm")
     node_modules = work / "node_modules"
     packages = [spec for name, spec in BASEMAP_NODE.items() if not (node_modules / name).is_dir()]
-    node_path = os.pathsep.join([str(node_modules), *filter(None, [os.environ.get("NODE_PATH")])])
-    # 實際開關一次瀏覽器：找不到 Playwright（或套件壞了）結束碼 1，要（重）裝套件；開不了瀏覽器結束碼 2，要下載 Chromium。
-    # 只看資料夾或瀏覽器檔案在不在不夠：npm 中斷留下的半套、只下載了一半的瀏覽器都會被當成已裝好
-    check = ("let p; try { p = require('playwright'); } catch { process.exit(1); }"
-             " p.chromium.launch().then(b => b.close()).then(() => process.exit(0), () => process.exit(2));")
-    try:
-        status = subprocess.run(["node", "-e", check], capture_output=True, cwd=work if work.is_dir() else None,
-                                env={**os.environ, "NODE_PATH": node_path}).returncode
-    except FileNotFoundError:
-        raise Problem("畫底圖需要 Node.js：請使用者安裝 Node.js 後再執行一次；畫不了就告訴使用者這頁沒有底圖") from None
+    status, error = check_browser(work)
     # 開不了瀏覽器、用的又是全域的 Playwright 時，也在工作目錄裝一份：之後的下載和畫圖都用這份（NODE_PATH 先找工作目錄）
     if status not in (0, 2) or (status == 2 and not (node_modules / "playwright").is_dir()):
+        # 中斷留下的半套 npm 會當成已裝而不重裝：先刪掉再裝
+        for name in ("playwright", "playwright-core"):
+            shutil.rmtree(node_modules / name, ignore_errors=True)
         packages.append("playwright")
     if packages:
         if npm is None:
             raise Problem("畫底圖需要 npm（隨 Node.js 安裝）：請使用者安裝後再執行一次；畫不了就告訴使用者這頁沒有底圖")
         work.mkdir(parents=True, exist_ok=True)
-        print(f"安裝畫底圖用的 Node 套件到 {work}：{' '.join(packages)}", flush=True)
-        subprocess.run([npm, "install", "--no-audit", "--no-fund", "--prefix", str(work), *packages], check=True)
+        print(f"安裝畫底圖用的 Node 套件到 {work}：{' '.join(packages)}", file=sys.stderr, flush=True)
+        install([npm, "install", "--no-audit", "--no-fund", "--prefix", str(work), *packages], "Node 套件")
+        if status not in (0, 2):
+            status, error = check_browser(work)
+    if status == 2:
+        print("下載畫底圖用的無頭 Chromium", file=sys.stderr, flush=True)
+        install(["node", str(node_modules / "playwright/cli.js"), "install", "chromium"], "無頭 Chromium")
+        status, error = check_browser(work)
     if status != 0:
-        print("下載畫底圖用的無頭 Chromium", flush=True)
-        subprocess.run(["node", str(node_modules / "playwright/cli.js"), "install", "chromium"], check=True)
+        detail = error.strip().splitlines()[-1:] or ["沒有錯誤輸出"]
+        raise Problem(f"裝好畫底圖的工具後仍開不了無頭 Chromium（{detail[0]}）：可能缺系統函式庫；"
+                      "畫不了就告訴使用者這頁沒有底圖和原因")
+
+
+def install(command: list[str], what: str) -> None:
+    try:
+        output = sys.stderr.fileno()
+    except (AttributeError, OSError, ValueError):  # stderr 被換成沒有檔案描述子的物件（例如測試）
+        output = None
+    try:
+        subprocess.run(command, check=True, stdout=output)
+    except subprocess.CalledProcessError as error:
+        raise Problem(f"安裝畫底圖用的{what}失敗（結束碼 {error.returncode}）：可能沒有網路或環境不允許安裝；"
+                      "畫不了就告訴使用者這頁沒有底圖和原因") from None
+
+
+def check_browser(work: Path) -> tuple[int, str]:
+    """實際開關一次瀏覽器，找套件的方式、啟動參數都和畫圖時相同（basemap_tiles_render.mjs --check）。
+    回傳結束碼與錯誤輸出：0 可用；1 找不到 Playwright（或套件壞了），要（重）裝套件；2 開不了瀏覽器，要下載 Chromium。
+    只看資料夾或瀏覽器檔案在不在不夠：npm 中斷留下的半套、只下載了一半的瀏覽器都會被當成已裝好。"""
+    from .tripmap.basemap_tiles import node_env, render_script
+
+    try:
+        with render_script() as script:
+            done = subprocess.run(["node", str(script), "--check"], capture_output=True, text=True,
+                                  env=node_env(work), timeout=120)
+    except FileNotFoundError:
+        raise Problem("畫底圖需要 Node.js：請使用者安裝 Node.js 後再執行一次；畫不了就告訴使用者這頁沒有底圖") from None
+    except subprocess.TimeoutExpired:
+        return 2, "開瀏覽器超過 120 秒"
+    return done.returncode, done.stderr
 
 
 def source_file(path: Path) -> Path:
@@ -103,6 +135,14 @@ def cmd_fetch(args: argparse.Namespace, root: Path, today: date) -> int:
         raise Problem("旅程及快取目錄必須在資料 repo 內")
     if not (trip.path / "map/config.json").is_file():
         raise Problem(f"trips/{trip.slug}/map/config.json：抓取快取前需要地圖設定")
+
+    if args.kind in ("drive", "roads"):  # 不開車的旅程先說不開車，不先要使用者準備行程或 PBF 檔
+        try:
+            config = json.loads((trip.path / "map/config.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError) as error:
+            raise Problem(f"trips/{trip.slug}/map/config.json 讀不到（{error}）") from None
+        if isinstance(config, dict) and not drives(config):
+            raise Problem(plan_drive.NO_DRIVE if args.kind == "drive" else roads.NO_ROADS)
 
     with TemporaryDirectory(prefix=".fetch-", dir=trip.path) as directory:
         stage = Path(directory)
