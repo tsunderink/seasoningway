@@ -6,16 +6,12 @@
 <script src="/node_modules/@protomaps/basemaps/dist/basemaps.js"></script>
 <script>
 const O = location.origin;
-// 配色：陸地、海、文字沿用地圖頁原本的顏色；高速公路橘、國道淺黃（參考 Google 地圖），鐵路灰。海的顏色要和 template.html 的 --sea 一樣（全是海的圖磚不存檔，直接露出地圖背景）
+// 配色：只畫淺色（深色由地圖頁換色，對照表是 template.html 的 DARK_PAIRS，改這裡的顏色要一起改）。陸地、海、文字沿用地圖頁原本的顏色；高速公路橘、國道淺黃（參考 Google 地圖），鐵路灰。海的顏色要和 template.html 的 --sea 一樣（全是海的圖磚不存檔，直接露出地圖背景）
 const PAL = {
   light: { flavor: "light", bg: "#d3e1eb", earth: "#f5f3ee", wood: "#e6ecdc", park: "#e1ead8", farm: "#f2f1e8", urban: "#ebe8e2", water: "#d3e1eb",
     hwCase: "#d29a4e", hw: "#f4c57a", majCase: "#d9c48c", maj: "#fdf3cf", sec: "#ffffff", secCase: "#dcd6cb",
     rail: "#8d96a3", shin: "#6f7c8e", label: "#3b4048", halo: "#ffffff", town: "#5d636b", waterLabel: "#6b8aa3", shield: "#7a6f62",
     shadow: "#7a7362", highlight: "#ffffff", accent: "#9a917e", shOp: 0.3 },
-  dark: { flavor: "dark", bg: "#0e1b25", earth: "#1e2833", wood: "#1d2a2e", park: "#1d2a2e", farm: "#212b35", urban: "#262f39", water: "#0e1b25",
-    hwCase: "#4a3a24", hw: "#a07a45", majCase: "#2b333c", maj: "#6b6656", sec: "#3c4652", secCase: "#262e37",
-    rail: "#6d7887", shin: "#8d99a9", label: "#d3dae2", halo: "#0f141a", town: "#aab4bf", waterLabel: "#5f7d95", shield: "#aab4bf",
-    shadow: "#000000", highlight: "#53606e", accent: "#0a0f14", shOp: 0.35 },
 };
 const zi = (...p) => ["interpolate", ["linear"], ["zoom"], ...p];
 function buildStyle(theme) {
@@ -38,18 +34,22 @@ function buildStyle(theme) {
     layout: { "line-join": "round", "line-cap": "round" }, paint: Object.assign({ "line-color": color, "line-width": width }, extra || {}) });
   const rail = (id, kind, color, width, dash, minzoom) => ({ id, type: "line", source: "rail", filter: ["==", "kind", kind], minzoom,
     paint: { "line-color": color, "line-width": width, "line-dasharray": dash } });
+  // 線寬：z9 以前照原本的，放大到街道層級（補細節，MapLibre 縮放 11–14）時加粗，小路（minor_road）從 12 起才畫
+  const minF = ["==", "kind", "minor_road"];
   const roads = [
-    line("sec_case", ["all", secF, notT], P.secCase, zi(7, 0, 8, 1.6, 9, 2.4), { "line-opacity": zi(7, 0, 7.5, 1) }),
-    line("sec", ["all", secF], P.sec, zi(7, 0, 8, 0.8, 9, 1.3), { "line-opacity": zi(7, 0, 7.5, 1) }),
-    line("maj_case", ["all", majF, notT], P.majCase, zi(5, 0, 6, 1.0, 7, 1.6, 8, 2.6, 9, 3.4)),
-    line("maj", ["all", majF], P.maj, zi(5, 0, 6, 0.5, 7, 0.9, 8, 1.5, 9, 2.0)),
-    rail("rail_other", "other", P.rail, zi(6, 0.4, 9, 0.9), [3, 2], 6.5),
-    rail("rail_jr", "jr", P.rail, zi(5, 0.5, 9, 1.1), [1], 5),
-    rail("rail_shin", "shinkansen", P.shin, zi(4, 0.7, 9, 1.6), [1], 3),
-    line("hw_case_t", ["all", hw, isT], P.hwCase, zi(3, 0.4, 6, 1.6, 8, 3.0, 9, 3.8), { "line-opacity": 0.4 }),
-    line("hw_t", ["all", hw, isT], P.hw, zi(3, 0, 5, 0.6, 6, 0.9, 8, 1.8, 9, 2.3), { "line-opacity": 0.5 }),
-    line("hw_case", ["all", hw, notT], P.hwCase, zi(3, 0.4, 6, 1.6, 8, 3.0, 9, 3.8)),
-    line("hw", ["all", hw, notT], P.hw, zi(3, 0, 5, 0.6, 6, 0.9, 8, 1.8, 9, 2.3)),
+    line("min_case", ["all", minF, notT], P.secCase, zi(11.5, 0, 12.5, 1.6, 14, 3.4), { "line-opacity": zi(11.5, 0, 12, 1) }),
+    line("min", ["all", minF], P.sec, zi(11.5, 0, 12.5, 0.8, 14, 2.2), { "line-opacity": zi(11.5, 0, 12, 1) }),
+    line("sec_case", ["all", secF, notT], P.secCase, zi(7, 0, 8, 1.6, 9, 2.4, 14, 4.6), { "line-opacity": zi(7, 0, 7.5, 1) }),
+    line("sec", ["all", secF], P.sec, zi(7, 0, 8, 0.8, 9, 1.3, 14, 3.2), { "line-opacity": zi(7, 0, 7.5, 1) }),
+    line("maj_case", ["all", majF, notT], P.majCase, zi(5, 0, 6, 1.0, 7, 1.6, 8, 2.6, 9, 3.4, 14, 6)),
+    line("maj", ["all", majF], P.maj, zi(5, 0, 6, 0.5, 7, 0.9, 8, 1.5, 9, 2.0, 14, 4.4)),
+    rail("rail_other", "other", P.rail, zi(6, 0.4, 9, 0.9, 14, 2), [3, 2], 6.5),
+    rail("rail_jr", "jr", P.rail, zi(5, 0.5, 9, 1.1, 14, 2.4), [1], 5),
+    rail("rail_shin", "shinkansen", P.shin, zi(4, 0.7, 9, 1.6, 14, 3), [1], 3),
+    line("hw_case_t", ["all", hw, isT], P.hwCase, zi(3, 0.4, 6, 1.6, 8, 3.0, 9, 3.8, 14, 7), { "line-opacity": 0.4 }),
+    line("hw_t", ["all", hw, isT], P.hw, zi(3, 0, 5, 0.6, 6, 0.9, 8, 1.8, 9, 2.3, 14, 5), { "line-opacity": 0.5 }),
+    line("hw_case", ["all", hw, notT], P.hwCase, zi(3, 0.4, 6, 1.6, 8, 3.0, 9, 3.8, 14, 7)),
+    line("hw", ["all", hw, notT], P.hw, zi(3, 0, 5, 0.6, 6, 0.9, 8, 1.8, 9, 2.3, 14, 5)),
   ];
   const hill = { id: "hillshade", type: "hillshade", source: "dem", paint: { "hillshade-shadow-color": P.shadow, "hillshade-highlight-color": P.highlight,
     "hillshade-accent-color": P.accent, "hillshade-exaggeration": P.shOp, "hillshade-illumination-direction": 315 } };
@@ -59,7 +59,8 @@ function buildStyle(theme) {
   L.splice(ip, 0, ...roads);
   return { version: 8, glyphs: O + "/fonts/{fontstack}/{range}.pbf", sprite: O + "/sprites/v4/" + P.flavor,
     sources: { protomaps: { type: "vector", tiles: [O + "/vt/{z}/{x}/{y}.mvt"], maxzoom: 15 },
-      dem: { type: "raster-dem", tiles: [O + "/dem/{z}/{x}/{y}.png"], encoding: "terrarium", tileSize: 256, maxzoom: 12 },
+      // 山影：每張 256px 的地形圖磚當成 512px 用（解析度低一級，看起來差不多），無頭 Chromium 用 CPU 算山影的量少四倍，低縮放每塊快兩倍以上
+      dem: { type: "raster-dem", tiles: [O + "/dem/{z}/{x}/{y}.png"], encoding: "terrarium", tileSize: 512, maxzoom: 12 },
       rail: { type: "geojson", data: O + "/rail.geojson" } },
     layers: L };
 }

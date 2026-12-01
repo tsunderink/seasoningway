@@ -15,6 +15,8 @@ from seasoningway import cli, config, fetch, records
 from seasoningway.common import Problem
 from seasoningway.tripmap import basemap_tiles, place_ids, plan_drive, roads
 
+CHECK_HOSTS = basemap_tiles.check_hosts  # setUp 把它換成不連網的假函式，測它本身時用原本的
+
 TODAY = date(2098, 11, 17)
 SLUG = "2099-01-example-city"
 DEMO = Path(__file__).with_name("fixtures") / "demo"
@@ -27,6 +29,7 @@ class StageTwoTest(unittest.TestCase):
         shutil.copytree(DEMO, self.root, ignore=shutil.ignore_patterns("out"))
         self.trip = self.root / "trips" / SLUG
         self.cache = self.trip / "cache"
+        self.hosts = self.enterContext(mock.patch.object(basemap_tiles, "check_hosts"))  # 不連網
 
     def run_cli(self, *args, expect=0):
         out, err = io.StringIO(), io.StringIO()
@@ -182,7 +185,7 @@ class StageTwoTest(unittest.TestCase):
         before = self.write("cache/base/tiles.json", "old tiles")
 
         def produce(argv, *, output):
-            self.assertEqual(argv[2:], ["--rail", str(rail), "--date", "20981116"])
+            self.assertEqual(argv[2:], ["--rail", str(rail), "--date", "20981116", "--minutes", "30"])
             output.mkdir()
             (output / "tiles.json").write_text("new tiles", encoding="utf-8")
             return 0
@@ -211,7 +214,7 @@ class StageTwoTest(unittest.TestCase):
         (work / "node_modules/@protomaps/basemaps").mkdir(parents=True)
 
         def produce(argv, *, output):
-            self.assertEqual(argv[2:], [])
+            self.assertEqual(argv[2:], ["--minutes", "30"])
             output.mkdir()
             (output / "tiles.json").write_text("{}", encoding="utf-8")
             (output / "places.json").write_text("[]", encoding="utf-8")
@@ -224,6 +227,39 @@ class StageTwoTest(unittest.TestCase):
         with mock.patch.object(basemap_tiles, "main", produce), mock.patch.object(fetch, "prepare_basemap_tools") as prepare:
             self.run_cli("fetch", SLUG, "basemap")  # 不給 --work：用使用者家目錄下的快取，不放進資料 repo
         prepare.assert_called_once_with(fetch.BASEMAP_WORK.expanduser().resolve())
+
+    def test_fetch_basemap_detail_and_time_limit_reach_the_drawing_tool(self):
+        """--detail、--minutes 傳給底圖工具；開畫前先檢查網域，連不上就不裝工具、不畫。"""
+        self.map_settings()
+        seen = []
+
+        def produce(argv, *, output):
+            seen.append(argv[2:])
+            output.mkdir()
+            for name in ("tiles.json", "places.json"):
+                (output / name).write_text("{}", encoding="utf-8")
+            return 0
+
+        with mock.patch.object(basemap_tiles, "main", produce), mock.patch.object(fetch, "prepare_basemap_tools") as prepare:
+            self.run_cli("fetch", SLUG, "basemap", "--detail", "--minutes", "12.5")
+            self.assertEqual(seen, [["--detail", "--minutes", "12.5"]])
+            self.assertIn("--minutes 要大於 0", self.run_cli("fetch", SLUG, "basemap", "--minutes", "0", expect=1))
+            self.hosts.side_effect = Problem("連不上 build.protomaps.com")
+            self.assertIn("連不上 build.protomaps.com", self.run_cli("fetch", SLUG, "basemap", expect=1))
+        self.assertEqual(prepare.call_count, 1)
+
+    def test_check_hosts_lists_every_blocked_host_at_once(self):
+        """被網路設定擋下（連不上伺服器）的網域一次列出；伺服器回錯誤狀態碼也算連得到。"""
+        import urllib.error
+
+        def urlopen(request, timeout):
+            if "a.example" in request.full_url:
+                raise urllib.error.HTTPError(request.full_url, 403, "Forbidden", {}, None)
+            raise urllib.error.URLError("Tunnel connection failed: 403 Forbidden")
+        with mock.patch("urllib.request.urlopen", urlopen), self.assertRaises(Problem) as caught:
+            CHECK_HOSTS({"a.example": "https://a.example/", "b.example": "https://b.example/", "c.example": "https://c.example/"})
+        self.assertIn("連不上 b.example、c.example", str(caught.exception))
+        self.assertNotIn("a.example", str(caught.exception))
 
     def test_fetch_basemap_installs_missing_tools(self):
         """缺的底圖工具自動安裝：Python 套件裝進執行引擎的環境，Node 套件裝進工作目錄；已有、能用的不重裝。"""

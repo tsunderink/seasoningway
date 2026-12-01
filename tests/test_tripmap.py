@@ -201,6 +201,21 @@ class MapTest(unittest.TestCase):
                                            "ranges": {"7": [0, 1, 0, 1], "8": [0, 1, 0, 1]}})
         self.write("cache/base/places.json", [])
 
+    def test_detail_zooms_reach_the_page(self):
+        """補細節的縮放（只畫了景點附近）：detail_min 傳給頁面；無效的值擋下。"""
+        self.write_map_inputs()
+        tiles = {"date": "20990101", "fine_min": 8, "atlas": 4, "have": {}, "ranges": {"7": [0, 1, 0, 1], "8": [0, 1, 0, 1], "9": [0, 3, 0, 3]}}
+        for detail, ok in ((9, True), (8, False), (12, False), ("9", False)):
+            with self.subTest(detail):
+                self.write("cache/base/tiles.json", {**tiles, "detail_min": detail})
+                with contextlib.redirect_stdout(io.StringIO()) as out:
+                    self.assertEqual(cli.main(["render", self.slug], root=self.root, today=self.today), 0 if ok else 1, out.getvalue())
+                if ok:
+                    page = (self.root / "out" / self.slug / "map/index.html").read_text(encoding="utf-8")
+                    self.assertIn('"detail_min":9', page)
+                else:
+                    self.assertIn("detail_min 無效", out.getvalue())
+
     def test_render_explains_missing_map_inputs(self):
         self.write("cache/base/tiles.json", {})
         with contextlib.redirect_stdout(io.StringIO()) as out:
@@ -428,6 +443,9 @@ class MapTest(unittest.TestCase):
         images = self.trip / "cache/base/tiles/light/8"
         images.mkdir(parents=True)
         (images / "0-0.webp").write_bytes(b"test tiles")
+        old_dark = self.trip / "cache/base/tiles/dark/8"  # 以前畫的深色圖磚：深色改由頁面換色，不發布
+        old_dark.mkdir(parents=True)
+        (old_dark / "0-0.webp").write_bytes(b"old dark")
         self.write("cache/roads.json", {"asof": "2099-01-01", "snap": {}})
         road_data = "test road network </script>"
         (self.trip / "cache/roads.txt").write_text(road_data + "\n", encoding="utf-8")
@@ -436,6 +454,7 @@ class MapTest(unittest.TestCase):
         out = self.root / "out" / self.slug / "map"
         self.assertFalse((out / "roads.txt").exists())
         self.assertEqual((out / "base/tiles/light/8/0-0.webp").read_bytes(), b"test tiles")
+        self.assertFalse((out / "base/tiles/dark").exists())
         self.assertFalse((self.trip / "map/index.html").exists())
         page = (out / "index.html").read_text(encoding="utf-8")
         self.assertEqual(json.loads(re.search(r"^const ROAD_DATA = (.*);$", page, re.MULTILINE).group(1)), road_data)

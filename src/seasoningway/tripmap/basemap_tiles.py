@@ -9,17 +9,23 @@
   工作資料夾裡 npm i maplibre-gl@5 @protomaps/basemaps@5
   pip install pmtiles shapely mapbox-vector-tile requests pillow numpy
 直接執行：
-  python3 -m seasoningway.tripmap.basemap_tiles trips/<旅程> <工作資料夾> [--rail <N02-24_RailroadSection.geojson>] [--date <Protomaps 建置日期 YYYYMMDD>]
-輸出 cache/base/tiles/{light,dark}/{z}/{ax}-{ay}.webp（每張是 4×4 個圖磚拼成的大圖）、cache/base/tiles.json（範圍、有哪些大圖、資料日期）
+  python3 -m seasoningway.tripmap.basemap_tiles trips/<旅程> <工作資料夾> [--rail <N02-24_RailroadSection.geojson>] [--date <Protomaps 建置日期 YYYYMMDD>] [--detail] [--minutes <分鐘>]
+輸出 cache/base/tiles/light/{z}/{ax}-{ay}.webp（每張是 4×4 個圖磚拼成的大圖）、cache/base/tiles.json（範圍、有哪些大圖、資料日期）
 和 cache/base/places.json（地名：圖磚裡不畫字，地圖頁照分級另外畫），render.py 會讀這兩個 json。
+
+分兩階段，使用者幾分鐘內就看得到底圖：
+  初版（不加 --detail）：外圍和細緻兩層，細緻的最大縮放由引擎從高往低選，塊數不超過 QUICK_CHUNKS（一兩分鐘畫完）。
+  補細節（--detail）：再往上加縮放（多畫小路、線加粗），只畫景點周圍 DETAIL_KM 公里，加到 DETAIL_MAX 或大圖檔數到 FILE_BUDGET 為止；
+  超過 --minutes 就先停，把畫好的部分切成大圖輸出，再執行一次接著畫（畫過的塊圖不重畫）。
+大圖檔數不管縮放是不是手寫的，開畫前一律檢查。只畫淺色：深色由地圖頁用濾鏡調色。
 
 做法：本機開一個伺服器，把遠端 PMTiles（range 讀取）、地形圖磚、字型快取到工作資料夾；
 basemap_tiles_render.mjs 用無頭 Chromium 打開 basemap_tiles.html（配色、圖層在那裡改），一次畫一大塊（6×6 張加四周 256px），
-再切成 512px 的圖磚（螢幕上顯示成 256px，iPad、手機上字才清楚），每 4×4 張拼成一張大圖：artifact 一個版本最多 512 個檔，一張一檔放不下。
-大圖右邊、下面多留 4px 鄰居的內容，地圖頁每張圖磚多蓋 0.6px 時才有東西可蓋（分數縮放時圖磚之間不露縫）。全是海的大圖不存，地圖頁直接露出背景色。
-外圍（拉遠看全程用）預設 z4–z7，細緻（景點所在的地區）z8–z10；放大超過細緻的最大縮放時，地圖頁拿最大的那層放大顯示。"""
-import argparse, datetime, hashlib
-import functools, gzip, json, math, os, shutil, subprocess, sys, threading
+依 CPU 核心數開幾個程序一起畫，再切成 512px 的圖磚（螢幕上顯示成 256px，iPad、手機上字才清楚），每 4×4 張拼成一張大圖：
+artifact 一個版本最多 512 個檔，一張一檔放不下。
+大圖右邊、下面多留 4px 鄰居的內容，地圖頁每張圖磚多蓋 0.6px 時才有東西可蓋（分數縮放時圖磚之間不露縫）。全是海的大圖不存，地圖頁直接露出背景色。"""
+import argparse, datetime, hashlib, time
+import functools, gzip, json, math, os, shutil, subprocess, sys, threading, urllib.request
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from importlib.resources import as_file, files
 from pathlib import Path
@@ -31,13 +37,22 @@ from .data import MapTrip
 from .render import blank_bounds
 
 ASSETS = files(__package__)    # basemap_tiles.html、basemap_tiles_render.mjs
-MAP = BASE_DIR = WIDE = FINE = ZOOMS = None  # main() 依地圖設定填：旅程的 map/、外圍和細緻的範圍 [基準縮放, x 起, x 迄, y 起, y 迄]、各自的縮放
+MAP = BASE_DIR = WIDE = FINE = None  # main() 依地圖設定填：旅程的 map/、外圍和細緻的範圍 [基準縮放, x 起, x 迄, y 起, y 迄]
 N, MG = 6, 256                  # 一塊 6×6 張，四周多畫 256px（邊上的字和線才不會被切掉）
-THEMES = ("light", "dark")
+THEMES = ("light",)             # 只畫淺色；深色由地圖頁用濾鏡調色（時間和檔數都少一半）
 A, APRON = 4, 4                 # 大圖：4×4 張圖磚，右邊、下面多 4px
 RAIL_Z, RAIL_MAX = 11, 4000     # 鐵路取自 z11 的圖磚（更小的縮放沒有鐵路）；細緻範圍超過這麼多張就不抓
-FILE_BUDGET = 300               # 自動選細緻縮放時，大圖檔數（兩種配色合計）的上限：artifact 一版 512 個檔，留給照片和頁面
-SEA = {"light": (211, 225, 235), "dark": (14, 27, 37)}  # 和 basemap_tiles.html、template.html 的海色一樣
+FILE_BUDGET = 300               # 大圖檔數的上限：artifact 一版 512 個檔，留給照片和頁面
+QUICK_CHUNKS = 30               # 初版最多畫幾塊：一塊約 3–7 秒，幾個程序一起畫，一兩分鐘內畫完
+FINE_MAX = 12                   # 初版細緻範圍（整個矩形都畫）最大到這個縮放，再上去只畫景點附近（--detail）
+DETAIL_MAX, DETAIL_KM = 15, 1.5  # 補細節：最大縮放（Protomaps 向量圖磚到 z15）、景點周圍幾公里
+SECONDS = 10                    # 估時間用：一個程序畫一塊約幾秒（低縮放的塊較慢，街道層級約 5 秒）
+QUALITY = 65                    # WebP 品質：比 78 小約兩成，看不出差別
+SEA = {"light": (211, 225, 235)}  # 和 basemap_tiles.html、template.html 的海色一樣
+# 畫底圖要連的網域和用來檢查的網址：開畫前一次檢查，被擋的一次列出來
+HOSTS = {"build.protomaps.com": "https://build.protomaps.com/",
+         "protomaps.github.io": "https://protomaps.github.io/basemaps-assets/sprites/v4/light.json",
+         "s3.amazonaws.com": "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/0/0/0.png"}
 
 
 def tile_range(base, z):
@@ -72,30 +87,117 @@ def auto_ranges(spots, wide_z=6, fine_z=8):
     return cover(b["wide"], wide_z), cover(b["fine"], fine_z)
 
 
-def atlas_files(base, zooms):
-    """這個範圍在這些縮放最多存幾張大圖（兩種配色合計；全是海的不存，實際可能更少）。"""
-    n = 0
-    for z in zooms:
-        x0, x1, y0, y1 = tile_range(base, z)
-        n += ((x1 - x0) // A + 1) * ((y1 - y0) // A + 1)
-    return n * len(THEMES)
+def chunk_of(rng, x, y):
+    """圖磚 (x, y) 畫在哪一塊（回傳塊左上角的圖磚）：塊從範圍左上角每 N 張一格；
+    範圍外多一張（大圖右、下的鄰邊）算進最後一塊，塊四周多畫的 256px 涵蓋得到。
 
-
-def auto_fine_zooms(wide, fine, wide_zooms, lo=8, hi=10):
-    """細緻縮放沒寫時：最大取到 z10，檔數超過 FILE_BUDGET 就少一層（範圍很大的旅程）。
-
-    >>> auto_fine_zooms((6, 31, 33, 21, 23), (8, 129, 131, 87, 91), range(4, 8))
-    [8, 10]
-    >>> auto_fine_zooms((6, 0, 5, 0, 5), (8, 0, 12, 0, 12), range(4, 8))
-    [8, 9]
+    >>> chunk_of((10, 21, 0, 5), 10, 0), chunk_of((10, 21, 0, 5), 16, 5), chunk_of((10, 21, 0, 5), 22, 6)
+    ((10, 0), (16, 0), (16, 0))
     """
-    count = lambda: atlas_files(wide, wide_zooms) + atlas_files(fine, range(lo, hi + 1))
-    while hi > lo and count() > FILE_BUDGET:
-        hi -= 1
-    if count() > FILE_BUDGET:
-        print(f"提醒：細緻縮放降到 z{lo}–z{hi} 仍可能有 {count()} 張大圖，超過 {FILE_BUDGET} 張的預算；"
-              "發布時檔案可能太多，可以在地圖設定的 basemap 寫小一點的 wide、fine 範圍", file=sys.stderr)
-    return [lo, hi]
+    x0, x1, y0, y1 = rng
+    return x0 + min((x - x0) // N, (x1 - x0) // N) * N, y0 + min((y - y0) // N, (y1 - y0) // N) * N
+
+
+def all_atlases(rng):
+    """範圍裡全部的大圖 (ax, ay)。"""
+    x0, x1, y0, y1 = rng
+    return [(ax, ay) for ax in range((x1 - x0) // A + 1) for ay in range((y1 - y0) // A + 1)]
+
+
+def atlas_chunks(rng, ax, ay):
+    """切出這張大圖要用到的塊（含右、下鄰邊那一張圖磚）。
+
+    >>> sorted(atlas_chunks((0, 11, 0, 3), 0, 0)), sorted(atlas_chunks((0, 11, 0, 3), 1, 0))
+    ([(0, 0)], [(0, 0), (6, 0)])
+    """
+    x0, x1, y0, y1 = rng
+    xs = range(x0 + ax * A, min(x0 + ax * A + A, x1 + 1) + 1)
+    ys = range(y0 + ay * A, min(y0 + ay * A + A, y1 + 1) + 1)
+    return {chunk_of(rng, x, y) for x in xs for y in ys}
+
+
+def near_atlases(rng, z, spots, km=DETAIL_KM):
+    """景點周圍 km 公里內的大圖：補細節只畫這些。spots 是 (經度, 緯度)。
+
+    >>> near_atlases((0, 2 ** 15 - 1, 0, 2 ** 15 - 1), 15, [(0.0, 0.0)], km=0.1)
+    [(4095, 4095), (4095, 4096), (4096, 4095), (4096, 4096)]
+    """
+    x0, x1, y0, y1 = rng
+    out = set()
+    for lon, lat in spots:
+        dlat = km / 111.32; dlon = dlat / max(math.cos(math.radians(lat)), 0.01)
+        tx0, ty0 = lonlat_tile(lon - dlon, lat + dlat, z); tx1, ty1 = lonlat_tile(lon + dlon, lat - dlat, z)
+        for x in range(max(tx0, x0), min(tx1, x1) + 1):
+            for y in range(max(ty0, y0), min(ty1, y1) + 1):
+                out.add(((x - x0) // A, (y - y0) // A))
+    return sorted(out)
+
+
+def zoom_chunks(rng, atlases):
+    return set().union(*(atlas_chunks(rng, ax, ay) for ax, ay in atlases)) if atlases else set()
+
+
+def plan_zooms(basemap, wide, fine, spots, detail=False):
+    """每個縮放要畫哪些大圖：回傳 ({縮放: (範圍, [(ax, ay), …])}, 細緻的最小縮放, 補細節的最小縮放或 None)。
+    縮放不寫死：初版細緻的最大縮放從 FINE_MAX 往下試，取塊數不超過 QUICK_CHUNKS、大圖不超過 FILE_BUDGET 的最高那層；
+    --detail 時再往上加，只畫景點附近，加到 DETAIL_MAX 或大圖到 FILE_BUDGET 為止。
+    手寫的縮放照用，但大圖超過 FILE_BUDGET 就擋下（發布時放不下）。
+
+    >>> tohoku = ((7, 109, 117, 45, 52), (9, 451, 458, 190, 203))
+    >>> plan, fz, dz = plan_zooms({}, *tohoku, [(140.9, 38.3)]); sorted(plan), fz, dz
+    ([4, 5, 6, 7, 8, 9, 10], 8, None)
+    >>> city = ((6, 49, 51, 31, 32), (8, 201, 202, 126, 127))
+    >>> plan, fz, dz = plan_zooms({}, *city, [(103.85, 1.29)]); max(plan), fz, dz
+    (11, 8, None)
+    >>> plan, fz, dz = plan_zooms({}, *city, [(103.85, 1.29)], detail=True); max(plan), dz, len(plan[15][1])
+    (15, 12, 2)
+    >>> plan_zooms({"fine_zooms": [8, 14]}, *city, [(103.85, 1.29)])
+    Traceback (most recent call last):
+    ...
+    seasoningway.common.Problem: 地圖設定的 basemap 指定的縮放要 1371 張大圖，超過 300 張的上限（發布時放不下）：拿掉 fine_zooms 讓引擎自己選，要街道層級的細節改用 --detail
+    """
+    wz = basemap.get("wide_zooms", [4, 7])
+    plan = {z: (tile_range(wide, z), all_atlases(tile_range(wide, z))) for z in range(wz[0], wz[1] + 1)}
+    files = lambda p: sum(len(a) for _, a in p.values())
+    chunks = lambda p: sum(len(zoom_chunks(r, a)) for r, a in p.values())
+    fine_plan = lambda lo, hi: {z: (tile_range(fine, z), all_atlases(tile_range(fine, z))) for z in range(lo, hi + 1)}
+    lo = wz[1] + 1
+    if "fine_zooms" in basemap:
+        lo, hi = basemap["fine_zooms"]
+        plan |= fine_plan(lo, hi)
+        if files(plan) > FILE_BUDGET:
+            raise Problem(f"地圖設定的 basemap 指定的縮放要 {files(plan)} 張大圖，超過 {FILE_BUDGET} 張的上限（發布時放不下）："
+                          "拿掉 fine_zooms 讓引擎自己選，要街道層級的細節改用 --detail")
+    else:
+        hi = max(lo, FINE_MAX)
+        while hi > lo and (chunks(plan | fine_plan(lo, hi)) > QUICK_CHUNKS or files(plan | fine_plan(lo, hi)) > FILE_BUDGET):
+            hi -= 1
+        plan |= fine_plan(lo, hi)
+        if files(plan) > FILE_BUDGET:
+            print(f"提醒：細緻縮放降到 z{lo}–z{hi} 仍有 {files(plan)} 張大圖，超過 {FILE_BUDGET} 張的上限；"
+                  "發布時檔案可能太多，可以在地圖設定的 basemap 寫小一點的 wide、fine 範圍", file=sys.stderr)
+    detail_min = None
+    if detail:
+        for z in range(hi + 1, DETAIL_MAX + 1):
+            rng = tile_range(fine, z); near = near_atlases(rng, z, spots)
+            if files(plan) + len(near) > FILE_BUDGET: break
+            plan[z] = (rng, near); detail_min = detail_min or z
+    return plan, lo, detail_min
+
+
+def check_hosts(hosts=HOSTS):
+    """開畫前一次檢查要連的網域：連得到伺服器（不管回什麼狀態碼）就算通；被網路設定擋下、連不上的一次列出來。"""
+    blocked = []
+    for host, url in hosts.items():
+        try:
+            urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "seasoningway", "Range": "bytes=0-0"}), timeout=20).close()
+        except urllib.error.HTTPError:
+            pass
+        except (urllib.error.URLError, OSError):
+            blocked.append(host)
+    if blocked:
+        raise Problem(f"連不上 {'、'.join(blocked)}：畫底圖要連這些網域。雲端環境請使用者把它們一次加進網路的允許清單，"
+                      "其他環境確認網路後再執行一次")
 
 
 def latest_build(today=None):
@@ -225,24 +327,15 @@ def place_name(p, langs=(), at=None):
     return name or None
 
 
-def fine_zoom_range(basemap, wide, fine, wide_zooms):
-    """細緻縮放 [最小, 最大]：設定寫了就用；沒寫時，範圍是手寫的固定 [8, 10]，照地點算的才依檔數降低。
-
-    >>> big = ((6, 0, 5, 0, 5), (8, 0, 12, 0, 12), range(4, 8))
-    >>> fine_zoom_range({}, *big), fine_zoom_range({"wide": [], "fine": []}, *big), fine_zoom_range({"fine_zooms": [8, 11]}, *big)
-    ([8, 9], [8, 10], [8, 11])
-    """
-    return basemap.get("fine_zooms") or ([8, 10] if "fine" in basemap else auto_fine_zooms(wide, fine, wide_zooms))
-
-
 def chunk_dir(work, rail_data: bytes):
-    """塊圖的資料夾。畫過的塊圖不重畫（中斷後接著跑）；鐵路畫在塊圖裡，鐵路變了（範圍變大、改給 --rail）就換一個資料夾重畫。
+    """塊圖的資料夾。畫過的塊圖不重畫（中斷後接著跑）；鐵路和配色、圖層畫在塊圖裡，
+    鐵路變了（範圍變大、改給 --rail）或 basemap_tiles.html 改了，就換一個資料夾重畫。
 
     >>> a, b = chunk_dir(Path("w"), b"rail 1"), chunk_dir(Path("w"), b"rail 2")
     >>> a == chunk_dir(Path("w"), b"rail 1"), a != b, a.parent == Path("w"), a.name.startswith("chunks-")
     (True, True, True, True)
     """
-    return work / ("chunks-" + hashlib.sha1(rail_data).hexdigest()[:12])
+    return work / ("chunks-" + hashlib.sha1(rail_data + (ASSETS / "basemap_tiles.html").read_bytes()).hexdigest()[:12])
 
 
 def same_place(out, name, lon, lat):
@@ -395,8 +488,56 @@ def serve(work, node_modules, pmtiles_url):
     return f"http://127.0.0.1:{srv.server_address[1]}"
 
 
+def pick_build(work_root, trip_name, today=None):
+    """沒指定建置日期時：這趟旅程畫到一半的那個建置還在就接著用（塊圖不用重畫），否則用最近的。"""
+    import requests
+    if work_root.is_dir():
+        started = sorted((d.name for d in work_root.iterdir() if len(d.name) == 8 and d.name.isdigit() and (d / trip_name / "jobs.json").is_file()), reverse=True)
+        for build in started[:1]:
+            try:
+                if requests.get(f"https://build.protomaps.com/{build}.pmtiles", headers={"Range": "bytes=0-15"}, timeout=20).status_code == 206:
+                    return build
+            except requests.RequestException:
+                pass
+    return latest_build(today)
+
+
+def workers(n_jobs, cpus=None):
+    """同時開幾個畫圖程序：留一個核心給本機伺服器和切圖，最多 4 個（每個無頭 Chromium 約佔幾百 MB 記憶體）。
+
+    >>> workers(100, 4), workers(100, 1), workers(2, 8), workers(0, 8)
+    (3, 1, 2, 1)
+    """
+    return max(1, min((cpus or os.cpu_count() or 1) - 1, 4, n_jobs))
+
+
+def run_jobs(jobs, url, work, work_root, deadline):
+    """把還沒畫的塊分給幾個程序一起畫；過了 deadline（time.monotonic）就停下，畫好的塊圖留著，下次接著畫。
+    回傳是不是因為時間到才停。"""
+    todo = [j for j in jobs if not Path(j["out"]).exists()]
+    if not todo: return False
+    n = workers(len(todo))
+    lists = [todo[i::n] for i in range(n)]  # 交錯分配：每個程序都先畫前面（初版、低縮放）的塊
+    procs = []
+    with render_script() as script:
+        for i, part in enumerate(lists):
+            f = work / f"jobs-{i}.json"; f.write_text(json.dumps(part), newline="\n")
+            procs.append(subprocess.Popen(["node", str(script), url, str(f)], env=node_env(work_root)))
+        stopped = False
+        while any(p.poll() is None for p in procs):
+            if time.monotonic() > deadline:
+                stopped = True
+                for p in procs: p.terminate()
+                for p in procs: p.wait()
+                break
+            time.sleep(1)
+    if not stopped and any(p.returncode for p in procs):
+        raise subprocess.CalledProcessError(next(p.returncode for p in procs if p.returncode), "basemap_tiles_render.mjs")
+    return stopped
+
+
 def main(argv, *, output: Path | None = None):
-    global MAP, BASE_DIR, WIDE, FINE, ZOOMS
+    global MAP, BASE_DIR, WIDE, FINE
     import numpy as np
     from PIL import Image
     parser = argparse.ArgumentParser(prog="basemap_tiles", description="畫地圖頁的底圖圖磚")
@@ -404,95 +545,106 @@ def main(argv, *, output: Path | None = None):
     parser.add_argument("work", type=Path, help="已安裝 Node 底圖套件的工作資料夾")
     parser.add_argument("--rail", help="國土數值情報 N02 鐵路 GeoJSON（日本）；沒給就取 OpenStreetMap 的鐵路")
     parser.add_argument("--date", help="Protomaps 建置日期 YYYYMMDD；沒給就用最近的")
+    parser.add_argument("--detail", action="store_true", help="在景點附近補到街道層級")
+    parser.add_argument("--minutes", type=float, default=30, help="最多畫幾分鐘，時間到先輸出畫好的部分")
     args = parser.parse_args(argv)
+    start = time.monotonic()
     t = MapTrip(args.trip)
     b = t.config.get("basemap", {})
     if ("wide" in b) != ("fine" in b):
         raise Problem("地圖設定的 basemap：wide、fine 要一起寫，或都不寫（照地點自動算）")
+    spots = [(p["location"]["lon"], p["location"]["lat"]) for p in t.places]
     if "wide" in b:
         WIDE, FINE = tuple(b["wide"]), tuple(b["fine"])
     else:
         if not t.places:
             raise Problem("畫底圖需要至少一個地點，或在地圖設定的 basemap 寫 wide、fine")
         WIDE, FINE = auto_ranges([p["location"] for p in t.places])
+    plan, fine_min, detail_min = plan_zooms(b, WIDE, FINE, spots, args.detail)
     MAP = t.map
     BASE_DIR = output if output is not None else t.cache / "base"
     BASE_DIR.mkdir(parents=True, exist_ok=True)
-    wz = b.get("wide_zooms", [4, 7])
-    fz = fine_zoom_range(b, WIDE, FINE, range(wz[0], wz[1] + 1))
-    ZOOMS = {"wide": range(wz[0], wz[1] + 1), "fine": range(fz[0], fz[1] + 1)}
     work_root = args.work.resolve()
-    build = args.date or latest_build()
+    build = args.date or pick_build(work_root, t.dir.name)
     work = work_root / build / t.dir.name
     work.mkdir(parents=True, exist_ok=True)
-    print(f"外圍 {WIDE} z{wz[0]}–{wz[1]}，細緻 {FINE} z{fz[0]}–{fz[1]}，Protomaps {build}")
+    zs = sorted(plan)
+    print(f"外圍 {WIDE} z{zs[0]}–{fine_min - 1}，細緻 {FINE} z{fine_min}–{(detail_min or zs[-1] + 1) - 1}"
+          + (f"，景點附近 z{detail_min}–{zs[-1]}" if detail_min else "") + f"，Protomaps {build}")
     url = serve(work, work_root / "node_modules", f"https://build.protomaps.com/{build}.pmtiles")
     if args.rail: rail(args.rail, work / "rail.geojson")
     else: rail_from_tiles(url, work / "rail.geojson")
     chunks = chunk_dir(work, (work / "rail.geojson").read_bytes())
-    jobs = []
-    for part, zs in ZOOMS.items():
-        for z in zs:
-            x0, x1, y0, y1 = tile_range(WIDE if part == "wide" else FINE, z)
-            for cx in range(x0, x1 + 1, N):
-                for cy in range(y0, y1 + 1, N):
-                    ws = 256 * 2 ** z; px, py = (cx + N / 2) * 256, (cy + N / 2) * 256
-                    lon, lat = px / ws * 360 - 180, math.degrees(math.atan(math.sinh(math.pi * (1 - 2 * py / ws))))
-                    for th in THEMES:
-                        out = chunks / f"{th}-{z}-{cx}-{cy}.png"
-                        jobs.append({"theme": th, "z": z, "lon": lon, "lat": lat, "size": N * 256 + 2 * MG, "out": str(out)})
-    jobs.sort(key=lambda j: j["theme"])  # 同一種配色連著畫，不用一直重建地圖
     chunks.mkdir(exist_ok=True)
-    (work / "jobs.json").write_text(json.dumps(jobs), newline="\n")
-    with render_script() as script:
-        subprocess.run(["node", str(script), url, str(work / "jobs.json")], check=True, env=node_env(work_root))
+    jobs = []
+    for z in zs:  # 由低到高：時間到停下時，先畫好的是初版和低縮放
+        rng, atlases = plan[z]
+        for cx, cy in sorted(zoom_chunks(rng, atlases)):
+            ws = 256 * 2 ** z; px, py = (cx + N / 2) * 256, (cy + N / 2) * 256
+            lon, lat = px / ws * 360 - 180, math.degrees(math.atan(math.sinh(math.pi * (1 - 2 * py / ws))))
+            for th in THEMES:
+                jobs.append({"theme": th, "z": z, "lon": lon, "lat": lat, "size": N * 256 + 2 * MG, "out": str(chunks / f"{th}-{z}-{cx}-{cy}.png")})
+    (work / "jobs.json").write_text(json.dumps(jobs), newline="\n")  # pick_build 靠它認出畫到一半的建置
+    todo = sum(not Path(j["out"]).exists() for j in jobs)
+    n = workers(todo)
+    files = sum(len(a) for _, a in plan.values())
+    print(f"要畫 {len(jobs)} 塊（還沒畫 {todo} 塊），{n} 個程序約 {math.ceil(todo * SECONDS / n / 60)} 分鐘"
+          f"（第一次畫這個地區要先下載地圖資料，多約 2 分鐘）；大圖最多 {files} 張", flush=True)
+    stopped = run_jobs(jobs, url, work, work_root, start + args.minutes * 60)
+    done = lambda z, a: all((chunks / f"{THEMES[0]}-{z}-{cx}-{cy}.png").exists() for cx, cy in atlas_chunks(plan[z][0], *a))
+    if any(not done(z, a) for z in zs if not detail_min or z < detail_min for a in plan[z][1]):
+        raise Problem(f"超過 {args.minutes:g} 分鐘，初版還沒畫完：再執行一次同樣的指令會接著畫（畫好的部分會沿用）")
     places(url, b.get("name_langs", ()))
     out = BASE_DIR / "tiles"
     if out.exists(): shutil.rmtree(out)
     out.mkdir(parents=True)
-    have, total = {}, 0
-    for part, zs in ZOOMS.items():
-        for z in zs:
-            x0, x1, y0, y1 = tile_range(WIDE if part == "wide" else FINE, z)
-            cache = {}
+    have, ranges, total, missing = {}, {}, 0, 0
+    for z in zs:
+        rng, atlases = plan[z]
+        x0, x1, y0, y1 = rng
+        cache = {}
 
-            def tile(th, x, y):
-                """從畫好的大塊切出一張 512px 圖磚；範圍外（最多多一張，在大塊的四周）照樣切得到，再外面回傳 None。"""
-                if not (x0 <= x <= x1 + 1 and y0 <= y <= y1 + 1): return None
-                cx = x0 + min((x - x0) // N, (x1 - x0) // N) * N; cy = y0 + min((y - y0) // N, (y1 - y0) // N) * N
-                k = (th, cx, cy)
-                if k not in cache:
-                    if len(cache) > 6: cache.clear()
-                    cache[k] = Image.open(chunks / f"{th}-{z}-{cx}-{cy}.png").convert("RGB")
-                bx = ((MG + (x - cx) * 256) * 2, (MG + (y - cy) * 256) * 2)
-                return cache[k].crop(bx + (bx[0] + 512, bx[1] + 512))
+        def tile(th, x, y):
+            """從畫好的大塊切出一張 512px 圖磚；範圍外（最多多一張，在大塊的四周）照樣切得到，再外面回傳 None。"""
+            if not (x0 <= x <= x1 + 1 and y0 <= y <= y1 + 1): return None
+            cx, cy = chunk_of(rng, x, y)
+            k = (th, cx, cy)
+            if k not in cache:
+                if len(cache) > 6: cache.clear()
+                cache[k] = Image.open(chunks / f"{th}-{z}-{cx}-{cy}.png").convert("RGB")
+            bx = ((MG + (x - cx) * 256) * 2, (MG + (y - cy) * 256) * 2)
+            return cache[k].crop(bx + (bx[0] + 512, bx[1] + 512))
 
-            for ax in range((x1 - x0) // A + 1):
-                for ay in range((y1 - y0) // A + 1):
-                    ims = {}
-                    for th in THEMES:
-                        im = Image.new("RGB", (A * 512 + APRON, A * 512 + APRON), SEA[th])
-                        for i in range(A + 1):
-                            for j in range(A + 1):
-                                t = tile(th, x0 + ax * A + i, y0 + ay * A + j)
-                                if t is not None: im.paste(t.crop((0, 0, 512 if i < A else APRON, 512 if j < A else APRON)), (i * 512, j * 512))
-                        ims[th] = im
-                    if all(np.ptp(np.asarray(im).reshape(-1, 3), axis=0).max() <= 3 for im in ims.values()): continue  # 全是海
-                    for th, im in ims.items():
-                        f = out / th / str(z) / f"{ax}-{ay}.webp"; f.parent.mkdir(parents=True, exist_ok=True)
-                        im.save(f, "WEBP", quality=78, method=6); total += f.stat().st_size
-                    have.setdefault(str(z), []).append(f"{ax}/{ay}")
-    ranges = {}
-    for part, zs in ZOOMS.items():
-        for z in zs: ranges[str(z)] = tile_range(WIDE if part == "wide" else FINE, z)
-    meta = {"source": f"Protomaps {build}", "date": f"{build[:4]}-{build[4:6]}-{build[6:]}", "fine_min": min(ZOOMS["fine"]),
+        for ax, ay in atlases:
+            if not done(z, (ax, ay)): missing += 1; continue
+            ims = {}
+            for th in THEMES:
+                im = Image.new("RGB", (A * 512 + APRON, A * 512 + APRON), SEA[th])
+                for i in range(A + 1):
+                    for j in range(A + 1):
+                        t = tile(th, x0 + ax * A + i, y0 + ay * A + j)
+                        if t is not None: im.paste(t.crop((0, 0, 512 if i < A else APRON, 512 if j < A else APRON)), (i * 512, j * 512))
+                ims[th] = im
+            if all(np.ptp(np.asarray(im).reshape(-1, 3), axis=0).max() <= 3 for im in ims.values()): continue  # 全是海
+            for th, im in ims.items():
+                f = out / th / str(z) / f"{ax}-{ay}.webp"; f.parent.mkdir(parents=True, exist_ok=True)
+                im.save(f, "WEBP", quality=QUALITY, method=6); total += f.stat().st_size
+            have.setdefault(str(z), []).append(f"{ax}/{ay}")
+        if not detail_min or z < detail_min or str(z) in have:
+            ranges[str(z)] = rng
+    meta = {"source": f"Protomaps {build}", "date": f"{build[:4]}-{build[4:6]}-{build[6:]}", "fine_min": fine_min,
             "atlas": A, "ranges": ranges, "have": {z: sorted(v) for z, v in have.items()}}
+    if detail_min and str(detail_min) in ranges:
+        meta["detail_min"] = detail_min
+        ranges.update({str(z): plan[z][0] for z in range(detail_min, max(map(int, ranges)) + 1)})  # 中間沒畫好的縮放也要有範圍，頁面才往下層找
     (BASE_DIR / "tiles.json").write_text(json.dumps(meta, separators=(",", ":")), encoding="utf-8", newline="\n")
-    for old in work.iterdir():  # 鐵路變了之前的塊圖（和舊版的 chunks/）用不到了
+    for old in work.iterdir():  # 鐵路或配色變了之前的塊圖（和舊版的 chunks/）用不到了
         if old.is_dir() and old != chunks and (old.name == "chunks" or old.name.startswith("chunks-")):
             shutil.rmtree(old, ignore_errors=True)
     n = sum(len(v) for v in have.values())
-    print(f"{n} 張大圖 × {len(THEMES)} 種配色，共 {total / 1e6:.1f} MB")
+    print(f"{n} 張大圖，共 {total / 1e6:.1f} MB")
+    if missing:
+        print(f"景點附近的細節還有 {missing} 張大圖沒畫完（超過 {args.minutes:g} 分鐘先停）：先用這份發布，再執行一次同樣的指令接著畫")
     return 0
 
 
