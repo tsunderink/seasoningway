@@ -706,7 +706,6 @@ class BasemapToolTest(unittest.TestCase):
         with mock.patch.dict(sys.modules, {"requests": fake}):
             self.assertEqual(basemap_tiles.latest_build(date(2099, 1, 15)), "20990113")
 
-    @unittest.skipUnless(importlib.util.find_spec("mapbox_vector_tile"), "沒有 mapbox-vector-tile（準備底圖時才裝）")
     @unittest.skipUnless(importlib.util.find_spec("mapbox_vector_tile") and importlib.util.find_spec("PIL"), "沒有底圖工具的套件")
     def test_preview_ignores_the_tiles_near_spots(self):
         """預覽圖只用外圍、細緻兩組：景點附近那組只有幾塊，拿它的縮放畫的話其他地方都是海。"""
@@ -720,6 +719,7 @@ class BasemapToolTest(unittest.TestCase):
         r, g, b = image.getpixel((image.width // 2, image.height // 2))
         self.assertGreater(r, 235)  # 陸地色（海的紅色只有 211）
 
+    @unittest.skipUnless(importlib.util.find_spec("mapbox_vector_tile"), "沒有 mapbox-vector-tile（準備底圖時才裝）")
     def test_slim_keeps_only_what_the_page_draws(self):
         import gzip
         import mapbox_vector_tile
