@@ -11,7 +11,7 @@ from pathlib import PurePosixPath
 
 from ..common import Problem
 
-from .data import MapTrip
+from .data import MapTrip, drives
 
 ASSETS = files(__package__)
 
@@ -71,12 +71,12 @@ def load_page(t: MapTrip, data: dict) -> MapPage:
     required = () if blank else base_files
     missing = [p.relative_to(t.dir).as_posix() for p in required if not p.is_file()]
     roads_path = t.cache / "roads.txt"
-    if roads_path.is_symlink():
+    # 不開車的旅程（設定沒有 drive）不內嵌路網、不列路網出處，以前抓過的快取（連結也一樣）不讀也不檢查
+    drive = drives(t.config)
+    if drive and roads_path.is_symlink():
         raise Problem(f"{where}：cache/roads.txt 不能是檔案連結")
-    # 不開車的旅程（設定沒有 drive）不內嵌路網、不列路網出處，以前抓過的快取也不用
-    drives = "drive" in t.config
-    has_road_data = drives and roads_path.is_file()
-    has_road_metadata = drives and (t.cache / "roads.json").is_file()
+    has_road_data = drive and roads_path.is_file()
+    has_road_metadata = drive and (t.cache / "roads.json").is_file()
     if has_road_data != has_road_metadata:
         missing.append("cache/roads.txt" if has_road_metadata else "cache/roads.json")
     if missing:

@@ -133,7 +133,11 @@ async function headerCards(browser, url) {
     const r = await page.evaluate(() => ({ text: document.getElementById('summary').textContent, hidden: document.getElementById('summary').hidden,
       late: Array.from(document.querySelectorAll('#summary .late'), e => e.textContent) }));
     const go = page.getByRole('button', { name: '看今天的行程' });
-    if (await go.count()) { await go.click(); r.activeDay = await page.evaluate(() => activeDay); }
+    if (await go.count()) { await go.click(); Object.assign(r, await page.evaluate(() => ({ activeDay, focused: document.activeElement.id }))); }
+    if (today === '2098-12-31') {  // 開著過夜：回到頁面時重算
+      await page.clock.setFixedTime(new Date('2099-01-02T08:00:00'));
+      r.nextDay = await page.evaluate(() => { document.dispatchEvent(new Event('visibilitychange')); return document.getElementById('summary').textContent; });
+    }
     out[today] = r;
     await ctx.close();
   }
@@ -174,6 +178,27 @@ async function appearance(browser, url) {
     await btn.click();
     await page.getByRole('radio', { name: '標準' }).click();
     r.standard = await state();
+    r.popup = await btn.getAttribute('aria-haspopup');
+    await page.focus('#maptoggle');  // 用 Tab 移出選單就關
+    r.tabbedOut = await state();
+    await btn.click();
+    await btn.focus();
+    await page.keyboard.press('Escape');  // 焦點在按鈕上也能用 Esc 關
+    r.escOnButton = await state();
+    const other = await ctx.newPage();  // 另一個分頁改了外觀：這頁跟著換
+    await other.goto(url, { waitUntil: 'domcontentloaded' });
+    await other.getByRole('button', { name: '外觀' }).click();
+    await other.getByRole('radio', { name: '淺色' }).click();
+    await page.waitForFunction(() => document.documentElement.getAttribute('data-sw-theme') === 'light', null, { timeout: 5000 }).catch(() => {});
+    r.synced = await state();
+    await other.close();
+    // 瀏覽器不讓網頁存資料：選深色、換版型再選回標準，仍是這次選的深色
+    await page.evaluate(() => { Storage.prototype.setItem = Storage.prototype.removeItem = () => { throw new Error('blocked'); }; });
+    await btn.click();
+    await page.getByRole('radio', { name: '深色' }).click();
+    await page.getByRole('radio', { name: '彩色索引' }).click();
+    await page.getByRole('radio', { name: '標準' }).click();
+    r.blocked = await state();
     return r;
   } finally {
     await ctx.close();

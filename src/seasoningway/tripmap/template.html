@@ -8,8 +8,10 @@
 // 使用者在「外觀」選的版型和淺色／深色（每台裝置一個，所有旅程共用）：畫面出來前就套用，不先閃一下別的配色
 // 版型只有淺色：選了就固定淺色、不動存著的深淺設定；標題字體選了才載入，用標準版型的人不多下載
 const SW_TEMPLATES = { town: "Zen+Kaku+Gothic+New:wght@400;700;900", index: "Zen+Maru+Gothic:wght@400;700;900" };
+// 深淺設定也記在變數裡：瀏覽器不讓網頁存資料時，選回標準版型仍恢復這次選的深淺
+let swTheme = null; try { swTheme = localStorage.getItem("seasoningway-theme"); } catch (e) {}
 function swTemplate(t) {
-  const r = document.documentElement, f = Object.hasOwn(SW_TEMPLATES, t) ? SW_TEMPLATES[t] : null;
+  const r = document.documentElement, f = Object.prototype.hasOwnProperty.call(SW_TEMPLATES, t) ? SW_TEMPLATES[t] : null;
   if (f) {
     r.setAttribute("data-template", t); r.setAttribute("data-sw-theme", "light");
     if (!document.getElementById("font-" + t)) { const l = document.createElement("link"); l.id = "font-" + t; l.rel = "stylesheet";
@@ -17,11 +19,10 @@ function swTemplate(t) {
     return;
   }
   r.removeAttribute("data-template");
-  let m = null; try { m = localStorage.getItem("seasoningway-theme"); } catch (e) {}
-  if (m === "light" || m === "dark") r.setAttribute("data-sw-theme", m); else r.removeAttribute("data-sw-theme");
+  if (swTheme === "light" || swTheme === "dark") r.setAttribute("data-sw-theme", swTheme); else r.removeAttribute("data-sw-theme");
 }
 let swSaved = null; try { swSaved = localStorage.getItem("seasoningway-template"); } catch (e) {}
-swTemplate(swSaved);
+try { swTemplate(swSaved); } catch (e) {}  // 出錯也要讓頁面照常顯示（用預設的標準版型）
 </script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -79,7 +80,7 @@ a { color: var(--accent); }
 a:focus-visible, button:focus-visible, select:focus-visible, [tabindex]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 header.top { padding: 20px 20px 12px; max-width: 1400px; margin: 0 auto; display: grid; gap: 10px; position: relative; }
 h1 { padding-right: 96px; font-family: var(--font-display); font-size: 26px; line-height: 1.3; margin: 0; text-wrap: balance; }
-.lede { margin: 0; color: var(--muted); }  /* 和下面的統計卡同寬，不限行長（只佔左半邊看起來像被切掉） */
+.lede { margin: 0; color: var(--muted); }  /* 和下面的頁首卡片同寬，不限行長（只佔左半邊看起來像被切掉） */
 /* 外觀：頁首右上角（頂端列在手機上已經放不下）；選單只有跟隨系統／淺色／深色 */
 .appear-btn { position: absolute; top: 18px; right: 20px; display: inline-flex; align-items: center; gap: 6px; font: inherit; font-size: 14px; font-weight: 500; color: var(--ink); background: var(--seg-track); border: 0; border-radius: 10px; padding: 0 12px; min-height: 36px; cursor: pointer; }
 .appear-btn .ic { width: 16px; height: 16px; }
@@ -559,8 +560,10 @@ path.dayline.dim { stroke-opacity: .55; }  /* 其他天淡一點但看得到全�
 .appear-pop { max-height: calc(100vh - 80px); overflow: auto; }
 .appear-pop h2 + .tpl-list { margin-top: -2px; }
 .tpl-list { display: grid; gap: 8px; }
-.tpl { display: grid; grid-template-columns: 64px 1fr; gap: 10px; align-items: center; text-align: left; font: inherit; color: inherit; background: none; border: 1px solid var(--rule); border-radius: 10px; padding: 6px; cursor: pointer; }
-.tpl[aria-checked="true"] { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.tpl { position: relative; display: grid; grid-template-columns: 64px 1fr; gap: 10px; align-items: center; text-align: left; font: inherit; color: inherit; background: none; border: 1px solid var(--rule); border-radius: 10px; padding: 6px 32px 6px 6px; cursor: pointer; }
+/* 選中的版型：加粗外框、底色和勾號；介面色和框線同色的版型（例如都是黑色）也分得出來 */
+.tpl[aria-checked="true"] { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); background: var(--seg-track); }
+.tpl[aria-checked="true"]::after { content: "✓"; position: absolute; top: 50%; right: 12px; translate: 0 -50%; font-weight: 700; color: var(--accent); }
 .tpl i { display: block; height: 40px; border-radius: 6px; border: 1px solid var(--rule); }
 .tpl b { display: block; font-size: 15px; }
 .tpl small { display: block; color: var(--muted); font-size: 12px; line-height: 1.4; }
@@ -617,10 +620,9 @@ path.dayline.dim { stroke-opacity: .55; }  /* 其他天淡一點但看得到全�
 }
 [data-template="index"] h1 { font-family: var(--font-display); font-weight: 900; font-size: clamp(28px, 4vw, 42px); letter-spacing: .02em; }
 [data-template="index"] header.top { border-bottom: 1px solid var(--rule); }
-[data-template="index"] .summary { gap: 0; border: 1px solid var(--rule); }
-[data-template="index"] .sc { border: 0; border-radius: 0; }
-[data-template="index"] .sc + .sc { border-left: 1px solid var(--rule); }
-@media (max-width: 640px) { [data-template="index"] .sc + .sc { border-left: 0; border-top: 1px solid var(--rule); } }
+/* 卡片之間的分隔線：每張卡片在左邊和上面畫一條，外框外的被裁掉；不論換不換行，兩張之間都剛好一條 */
+[data-template="index"] .summary { gap: 0; border: 1px solid var(--rule); overflow: hidden; }
+[data-template="index"] .sc { border: 0; border-radius: 0; box-shadow: -1px 0 0 var(--rule), 0 -1px 0 var(--rule); }
 [data-template="index"] .sc.when { background: var(--d5); }
 [data-template="index"] .sc.when h2, [data-template="index"] .sc.when .sub { color: #212121; }
 [data-template="index"] .sc .big, [data-template="index"] .day-title, [data-template="index"] .day-bar .pt { font-family: var(--font-display); font-weight: 900; }
@@ -673,7 +675,7 @@ path.dayline.dim { stroke-opacity: .55; }  /* 其他天淡一點但看得到全�
 <body>
 <header class="top">
   <h1><!--__HEADING__--></h1>
-  <button type="button" class="appear-btn" id="appear-btn" aria-haspopup="true" aria-expanded="false" aria-controls="appear-pop"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor"/></svg><span class="lbl">外觀</span></button>
+  <button type="button" class="appear-btn" id="appear-btn" aria-haspopup="dialog" aria-expanded="false" aria-controls="appear-pop"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor"/></svg><span class="lbl">外觀</span></button>
   <div class="appear-pop" id="appear-pop" role="dialog" aria-labelledby="appear-title" hidden>
     <h2 id="appear-title">外觀</h2>
     <div class="seg" role="radiogroup" aria-labelledby="appear-title">
@@ -688,7 +690,7 @@ path.dayline.dim { stroke-opacity: .55; }  /* 其他天淡一點但看得到全�
       <button type="button" class="tpl" role="radio" data-tpl="town" aria-labelledby="tpl-town" aria-describedby="tpl-town-d"><i aria-hidden="true" style="background: linear-gradient(90deg, #d9e9da 50%, #f3fbf8 50%)"></i><span><b id="tpl-town">小鎮插畫</b><small id="tpl-town-d">黑色線稿卡片、薄荷綠底</small></span></button>
       <button type="button" class="tpl" role="radio" data-tpl="index" aria-labelledby="tpl-index" aria-describedby="tpl-index-d"><i aria-hidden="true" style="background: linear-gradient(90deg, #fe766b 25%, #fd9b23 25% 50%, #47c1d3 50% 75%, #af8ec8 75%)"></i><span><b id="tpl-index">彩色索引</b><small id="tpl-index-d">白底格線、每天一種顏色的分頁</small></span></button>
     </div>
-    <p>只存在這台裝置，所有旅程共用。</p>
+    <p>記在這台裝置的瀏覽器裡，不會同步到其他裝置。</p>
   </div>
   <p class="lede"><!--__DATES__-->從「景點清單」「住宿清單」把想去的地方拖進日期，在「我的行程」排出每一天。</p>
   <div class="summary" id="summary"></div>
@@ -1581,16 +1583,18 @@ function whenCard(today) {
     (first ? '<small style="margin:0 6px 0 0">第一站</small>' + esc(short(byId[first])) : "還沒排景點") + '</b><p class="sub">' + esc(sub) + "</p>" +
     '<button type="button" class="chipbtn go" data-act="today" data-day="' + i + '">看今天的行程</button></section>';
 }
-// 還沒訂的（bookings.json 的待訂、看需要）；使用日已過的不列，全部訂好就不顯示
+// 還沒訂的（bookings.json 的待訂、看需要）；使用日（跨好幾天的看最後一天）已過的不列，全部訂好就不顯示
 function todoCard(today) {
-  const items = TRIP.todo.filter(b => !b.d || b.d >= today);
+  const items = TRIP.todo.filter(b => !b.d || (b.e || b.d) >= today);
   if (!items.length) return "";
   const must = items.filter(b => b.k === "待訂").length;
   const row = b => {
     const late = b.k === "待訂" && b.b && b.b < today;
-    const by = b.k !== "待訂" ? "看需要" : b.b ? (late ? "已過 " + mdOf(b.b) : mdOf(b.b) + "前") : "盡早";
-    // 待訂的建議預訂時間裡和左欄重複的日期拿掉（看需要的左欄不寫日期，照留），其他日期寫成 11/20
-    const when = b.w ? b.w.replace(new RegExp("^" + (b.k === "待訂" && b.b || "_") + "\\s*前?[，、；]?\\s*"), "").replace(/\b(\d{4})-(\d\d)-(\d\d)\b/g, (m, y, mo, d) => Number(mo) + "/" + Number(d)) : "";
+    // 左欄是打算訂的那天；book_on 也可以是開賣日，所以只有 when 以「<book_on> 前」開頭時左欄才寫「前」。
+    // 待訂的建議預訂時間裡和左欄重複的開頭日期拿掉（看需要的左欄不寫日期，照留），其他日期寫成 11/20
+    const lead = b.k === "待訂" && b.b && b.w ? b.w.match(new RegExp("^" + b.b + "\\s*(前?)[，、；]?\\s*")) : null;
+    const by = b.k !== "待訂" ? "看需要" : b.b ? (late ? "已過 " + mdOf(b.b) : mdOf(b.b) + (lead && lead[1] ? "前" : "")) : "盡早";
+    const when = b.w ? b.w.slice(lead ? lead[0].length : 0).replace(/\b(\d{4})-(\d\d)-(\d\d)\b/g, (m, y, mo, d) => Number(mo) + "/" + Number(d)) : "";
     const why = [when,
       b.p ? (b.pu ? '<a href="' + esc(b.pu) + '" target="_blank" rel="noopener">' + esc(b.p) + " ↗</a>" : esc(b.p)) : ""];
     const w = [why[0] ? esc(why[0]) : "", why[1]].filter(Boolean).join("・");
@@ -1599,12 +1603,17 @@ function todoCard(today) {
   return '<section class="sc"><h2>下一個要做的事' + (must ? "・還有 " + must + " 件要訂" : "") + '</h2><ul class="todo">' +
     items.map(row).join("") + "</ul></section>";
 }
+let summaryDay = "";
 function summaryUI() {
-  const today = isoOf(new Date()), el = document.getElementById("summary");
+  const today = summaryDay = isoOf(new Date()), el = document.getElementById("summary");
   el.innerHTML = whenCard(today) + todoCard(today);
   el.hidden = !el.innerHTML;
-  const go = el.querySelector('[data-act="today"]'); if (go) go.addEventListener("click", () => gotoDay(Number(go.dataset.day)));
+  // 跳過去會重畫頁首，按鈕不見了：焦點移到那天的標題，不掉到 body
+  const go = el.querySelector('[data-act="today"]'); if (go) go.addEventListener("click", () => { const i = Number(go.dataset.day); gotoDay(i);
+    const h = document.getElementById("dayhead-" + i); if (h) h.focus({ preventScroll: true }); });
 }
+// 頁面開著過夜：回到頁面時日期變了就重算頁首卡片
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && PI && isoOf(new Date()) !== summaryDay) summaryUI(); });
 // 地圖：每天一段線（前一晚住的地方 → 景點 → 今晚住，路網載入後沿路畫，之前和接不上路網的段落是直線）、排進行程的景點（編號）、住宿、還沒排的點（類別符號；我的行程不畫）
 function renderMap() {
   dayLayers.flat().forEach(l => l && l.remove()); if (pinLayer) pinLayer.remove(); marks.forEach(mk => mk.lm && mk.lm.remove());
@@ -1642,7 +1651,7 @@ function render() {
 function renderPlan() {
   const list = document.getElementById("list"), sights = DATA.spots.filter(s => s.id !== HOME && !isLodging(s)), allN = sights.length;
   let html = '<header class="day-head lv-head" id="planhead"><div class="dn">我的行程</div><h2 class="day-title">' + esc(DAYS[0].date) + "–" + esc(DAYS[LAST].date) + "・" + DAYS.length + " 天</h2>" +
-    '<div class="day-meta">共 ' + PI.n + " 個景點・住宿已定 " + PI.stays + " / " + LAST + " 晚" + (DRIVES ? "・開車合計約 " + PI.h + " 小時（粗估）" : "") + (PI.over ? '・<span class="warn">⚠️ ' + PI.over + " 天超過 " + DATA.max_h + " 小時</span>" : "") + "</div>" +
+    '<div class="day-meta">共 ' + PI.n + " 個景點・住宿已定 " + PI.stays + " / " + LAST + " 晚" + (DRIVES ? "・開車合計約 " + PI.h + " 小時（粗估）" : "") + (DRIVES && PI.over ? '・<span class="warn">⚠️ ' + PI.over + " 天超過 " + DATA.max_h + " 小時</span>" : "") + "</div>" +
     '<p class="day-note">到「景點清單」按住每列左邊的 ⠿ 拖到下面的日期，或按 ＋ 選日期；住宿到「住宿清單」選。這裡按住 ⠿ 可以調整順序、移到別天，拖到「今晚住哪」就是住宿；按 ⋯ 可以上下移、移除，或跳到它在景點清單的位置。</p>' +
     '<div class="lv-actions"><button type="button" class="chipbtn" data-act="copy-plan">複製行程文字</button>' +
     '<button type="button" class="chipbtn" data-act="export-plan">匯出行程</button><button type="button" class="chipbtn" data-act="import-plan">匯入行程</button>' +
@@ -2314,7 +2323,8 @@ function legend() {
     '<div class="lg-row"><span><i class="lg-num">1</i>排進行程的景點（數字＝順序，顏色＝推薦度）</span></div>' +
     (view === "days" ? "" : '<div class="lg-row"><span><i class="lg-sdot"></i>還沒排的景點（點一下排進行程）</span><span><i class="lg-near">' + icon("onsen") + '</i>放大地圖後換成類別符號（擠在一起的先是小點，放到最大會挪到旁邊、用細線連回實際位置）</span></div>') +
     '<div class="lg-row"><span><i class="lg-stay">' + icon("base") + '</i>住宿・旅館（起＝' + esc(short(byId[HOME])) + '）</span><span><i class="lg-starred">★</i>已加星號</span></div>' +
-    '<div class="lg-row"><span><i class="lg-line"></i>這天路線</span><span><i class="lg-line dim"></i>其他天</span><span><i class="lg-road"></i>高速公路</span><span><i class="lg-nat"></i>國道</span><span><i class="lg-rail"></i>鐵路</span></div>';
+    // 不開車的旅程不畫路線，只留底圖上的道路、鐵路
+    '<div class="lg-row">' + (DRIVES ? '<span><i class="lg-line"></i>這天路線</span><span><i class="lg-line dim"></i>其他天</span>' : "") + '<span><i class="lg-road"></i>高速公路</span><span><i class="lg-nat"></i>國道</span><span><i class="lg-rail"></i>鐵路</span></div>';
 }
 
 document.getElementById("list").addEventListener("click", e => {
@@ -2363,7 +2373,8 @@ drawBase(); filters(); legend(); render(); fitAll(); setTb(); loadRoads();
 const rerender = () => { drawBase(); legend(); render(); };
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change", rerender);
 new MutationObserver(rerender).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme", "data-sw-theme", "data-template"] });
-// 外觀：版型和跟隨系統／淺色／深色，存在 localStorage seasoningway-template、seasoningway-theme（不加旅程前綴：每台裝置一個設定）
+// 外觀：版型和跟隨系統／淺色／深色，存在 localStorage seasoningway-template、seasoningway-theme（不加旅程前綴；每個網域一份）。
+// 「跟隨系統」在 claude.ai 裡先看檢視器的 data-theme（檢視器預設也跟隨系統），刻意不改名，見 docs/tripmap-ui.md
 {
   const btn = document.getElementById("appear-btn"), pop = document.getElementById("appear-pop"), root = document.documentElement, loNote = document.getElementById("lo-note");
   const groups = [...pop.querySelectorAll('[role="radiogroup"]')].map(g => [...g.querySelectorAll('[role="radio"]')]);
@@ -2375,6 +2386,7 @@ new MutationObserver(rerender).observe(document.documentElement, { attributes: t
     if (open) { sync(); groups.flat().find(b => b.tabIndex === 0 && b.offsetParent).focus(); } };
   const pick = b => {
     if (b.dataset.mode !== undefined) { const m = b.dataset.mode;
+      swTheme = m === "auto" ? null : m;
       if (m === "auto") root.removeAttribute("data-sw-theme"); else root.setAttribute("data-sw-theme", m);
       try { if (m === "auto") localStorage.removeItem("seasoningway-theme"); else localStorage.setItem("seasoningway-theme", m); } catch (e) {}
     } else { const t = b.dataset.tpl;
@@ -2389,8 +2401,18 @@ new MutationObserver(rerender).observe(document.documentElement, { attributes: t
     b.addEventListener("keydown", e => { const d = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
       if (d) { e.preventDefault(); pick(g[(i + d + g.length) % g.length]); } });
   }));
-  pop.addEventListener("keydown", e => { if (e.key === "Escape") { show(false); btn.focus(); } });
-  document.addEventListener("pointerdown", e => { if (!pop.hidden && !pop.contains(e.target) && !btn.contains(e.target)) show(false); });
+  // Esc 掛在 document：焦點在按鈕上時也關得掉
+  document.addEventListener("keydown", e => { if (e.key === "Escape" && !pop.hidden) { show(false); btn.focus(); } });
+  // 用 Tab 移出選單（焦點不在選單或按鈕上）就關
+  pop.addEventListener("focusout", e => { if (e.relatedTarget && !pop.contains(e.relatedTarget) && !btn.contains(e.relatedTarget)) show(false); });
+  // passive：iPad 上非 passive 的 pointerdown 會讓捲動先等網頁回應（見拖曳把手那段）
+  document.addEventListener("pointerdown", e => { if (!pop.hidden && !pop.contains(e.target) && !btn.contains(e.target)) show(false); }, { passive: true });
+  // 同一個瀏覽器的其他分頁改了外觀：跟著換
+  addEventListener("storage", e => {
+    if (e.key !== null && e.key !== "seasoningway-theme" && e.key !== "seasoningway-template") return;
+    let t = null; try { swTheme = localStorage.getItem("seasoningway-theme"); t = localStorage.getItem("seasoningway-template"); } catch (err) { return; }
+    swTemplate(t); map.invalidateSize(); sync();
+  });
   sync();
 }
 </script>

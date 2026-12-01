@@ -44,7 +44,7 @@ AGENTS.md 等轉接檔     由 init、upgrade 產生（adapters.md）
 | 沒有 project 資料夾，目前目錄是有 `origin` 的 Git repo | 照舊在目前目錄建立（repo 模式） |
 | 都沒有 | 不建立，印出前兩張選項卡的步驟，安裝位置只有「GitHub repository」（推薦）與「取消安裝」；`--here` 才在目前目錄建立只存在本機的資料 |
 
-`--project` 的 `data.git` 先建在暫存名稱再改名，兩個對話同時建立時晚的一方停下。`--repo <網址>` 只接受 https、http、ssh、file 網址、scp 寫法與本機路徑（相對路徑照目前目錄解讀），帳號欄只接受 ssh 的 `git`；把 repo clone 到 `~/<repo 名稱>/`（和 project 的 clone 同名時加 `-repo`；只接受空目錄，可以有 `.venv/`；已是同一個網址的資料 repo 時沿用），預設分支（遠端沒回傳時以 HEAD 的 commit 對照分支推出）是 `main` 或 repo 是空的時 `git.mode = "main"`，否則 `branch`；保存並推送第一個 commit。讀不到 repo 或建立失敗時清掉 clone 的內容，請 agent 回到安裝選項卡；網址含帳號或 token 時拒絕。repo 已有 `seasoningway.toml` 時不重建。在 project 裡時，`--repo <網址> --preview` 先檢查讀得到 repo，再印出 repo 版的 project 指示（`templates/project-instructions-repo.md`）；project 資料夾已有 `data.git` 時先說明舊資料留在那裡。`--preview` 先做建立前的檢查（`--project` 與建立時相同；`--repo` 檢查網址、clone 位置、Git 作者並確認讀得到 repo，預設分支到建立時才檢查），減少確認加入後建立失敗；`--repo --preview` 只在 project 裡可用。在 project 裡 `init --repo` 建立後也印出 project 指示，供還沒加入時補上。
+`--project` 的 `data.git` 先建在暫存名稱再改名，兩個對話同時建立時晚的一方停下。`--repo <網址>` 只接受 https、http、ssh、file 網址、scp 寫法與本機路徑（相對路徑照目前目錄解讀），帳號欄只接受 ssh 的 `git`；把 repo clone 到 `~/<repo 名稱>/`（和 project 的 clone 同名時加 `-repo`；只接受空目錄，可以有 `.venv/`；已是同一個網址的資料 repo 時沿用），預設分支（遠端沒回傳時以 HEAD 的 commit 對照分支推出）是 `main` 或 repo 是空的時 `git.mode = "main"`，否則 `branch`；保存並推送第一個 commit。讀不到 repo 或建立失敗時清掉 clone 的內容，請 agent 重新發第二張卡（安裝位置）；網址含帳號或 token 時拒絕。repo 已有 `seasoningway.toml` 時不重建。在 project 裡時，`--repo <網址> --preview` 先檢查讀得到 repo，再印出 repo 版的 project 指示（`templates/project-instructions-repo.md`）；project 資料夾已有 `data.git` 時先說明舊資料留在那裡。`--preview` 先做建立前的檢查（`--project` 與建立時相同；`--repo` 檢查網址、clone 位置、Git 作者並確認讀得到 repo，預設分支到建立時才檢查），減少確認加入後建立失敗；`--repo --preview` 只在 project 裡可用。在 project 裡 `init --repo` 建立後也印出 project 指示，供還沒加入時補上。
 
 目前目錄已有 `seasoningway.toml` 時不判斷環境，照舊重寫轉接檔。
 
@@ -95,9 +95,11 @@ project 模式：
 | `published <旅程> <版本>` | 發布後記錄來源與快取的雜湊，首次加 `--slug` |
 | `migrate` | 將資料升級到這版引擎的格式（第 7 節） |
 | `guide <主題>` | 印出規劃流程說明（`guides/`）；不需要資料 repo |
-| `init` | 依環境建立資料 repo（[資料存放](#資料存放)）。`--project` 建在 project 資料夾，`--repo <網址>` 建在使用者的 GitHub repository，`--here` 建在目前目錄；`--preview` 只檢查並印出 project 指示與加入步驟。在引擎原始碼內（含子目錄）拒絕在目前目錄建立；目錄下有引擎的 clone 時提醒刪除。已有 `seasoningway.toml` 時補上缺的檔案並更新轉接檔，告知已安裝、改執行 `status`，不問是否覆蓋；經 `sw.py` 執行、不帶參數的 `init` 由啟動器攔下，只告知已安裝（[adapters.md](adapters.md#swpy)），要補檔時用 `init --here` |
+| `init` | 依環境建立資料 repo（[資料存放](#資料存放)）。`--project` 建在 project 資料夾，`--repo <網址>` 建在使用者的 GitHub repository，`--here` 建在目前目錄；`--preview` 只檢查並印出 project 指示與加入步驟。在引擎原始碼內（含子目錄）拒絕在目前目錄建立；目錄下有引擎的 clone 時提醒刪除。已有 `seasoningway.toml` 時補上缺的檔案並更新轉接檔，告知已安裝、改執行 `status`，不問是否覆蓋；經 `sw.py` 執行時見 [adapters.md](adapters.md#swpy)，要補檔時用 `init --here` |
 | `upgrade` | 換引擎版本後重寫轉接檔、更新 `engine`、執行 `migrate`；不保存 |
 | `hook git <事件>` | 供 git hooks 呼叫。`pre-commit`：拒絕 `out/` 的產物，對索引快照執行 `check`；`pre-push`：掃描待推送 commit 新增的行與訊息中的個資 |
+
+`fetch basemap` 缺套件時自動安裝畫底圖的工具（Python 的 `pmtiles` 等、Node 的 MapLibre、Playwright 與無頭 Chromium；清單見 `fetch.BASEMAP_PYTHON`、`BASEMAP_NODE`），不列為引擎的依賴：只有畫底圖用到，Chromium 約 150 MB，Playwright 的瀏覽器要另外下載，列為依賴會讓每個 session 安裝引擎都變慢。使用者不操作終端機（第 1 節），所以由引擎代裝，不請使用者自己裝；裝不了時引擎請 agent 告訴使用者這頁沒有底圖和原因。
 
 ### `save`
 
@@ -172,4 +174,4 @@ project 模式：
 | 把 git 存進 artifact（bundle、isomorphic-git） | 每個 session 都要讓整份歷史以 base64 經過 agent 的 context，仍無法恢復 git hooks 關卡 |
 | 備份、匯出、GitHub 第二遠端 | 使用者決定不要 |
 | push 後重讀遠端確認 commit 還在 | 每個容器的資料夾有自己的快取，寫完重讀多半讀到自己剛寫的版本，檢查永遠通過；等多久才夠沒有保證。改用 `sessions/*` |
-| 把 project 外做的工作事後併入 | 沒有可靠的識別方式；`init` 在沒有資料夾也沒有 `origin` 時不建立、只印出安裝選項卡的步驟，在 project 外討論的內容整理成文字貼進 project 的對話 |
+| 把 project 外做的工作事後併入 | 沒有可靠的識別方式；`init` 在沒有資料夾也沒有 `origin` 時不建立、只印出發安裝選項卡（要不要安裝、裝在哪裡）的步驟，在 project 外討論的內容整理成文字貼進 project 的對話 |

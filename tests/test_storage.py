@@ -61,7 +61,7 @@ class ProjectFolderBase(DataRepoTest):
 
 class ProjectFolderTest(ProjectFolderBase):
     def test_init_shows_the_installer_and_creates_nothing_until_chosen(self):
-        output = self.ok(self.cli("init"))  # 沒有 project：只有 GitHub repo 與不安裝
+        output = self.ok(self.cli("init"))  # 沒有 project：只有 GitHub repository 與不安裝
         self.assertIn("問題：「要不要安裝 Seasoningway？」", output)  # 先問要不要安裝，再問位置
         self.assertIn("「安裝」，說明「接著選擇安裝位置。」：發第二張卡", output)
         self.assertIn("問題：「要把 Seasoningway 安裝至哪裡？」", output)
@@ -100,19 +100,33 @@ class ProjectFolderTest(ProjectFolderBase):
         result = self.cli("init")
         self.assertEqual(result.returncode, 1)
         self.assertIn("已有旅程資料", result.stderr)
+        # 已有 data.git 的路徑沒經過前兩張卡：換位置時要用的第二張卡和發卡規則都附上
+        self.assertIn(storage.where_card(True), result.stderr)
+        self.assertIn(storage.CARD_RULES, result.stderr)
+        self.assertIn(storage.RELAY, result.stderr)
+
+    def test_card_numbers(self):
+        self.assertTrue(storage.card(9, "訊息", "問題", []).startswith("第九張卡"))
+        for n in (0, 10):
+            with self.assertRaises(ValueError):
+                storage.card(n, "訊息", "問題", [])
 
     def test_init_preview_prints_the_paste_steps_and_creates_nothing(self):
         self.folder.mkdir()
         output = self.ok(self.cli("init", "--project", "--preview"))
         self.assertIn("問題：「要在 Project 使用 Seasoningway，得在 Project instructions 裡加一段指示。你同意嗎？」", output)  # 第三張卡
         self.assertIn("附帶訊息：「安裝前還有最後一步。」", output)
-        self.assertIn("「同意」，說明「把該段指令加進 Project instructions，完成安裝。」", output)
+        self.assertIn("「同意」，說明「把該段指示加進 Project instructions，完成安裝。」", output)
         self.assertIn("「不同意，重新選擇安裝位置」", output)
         self.assertIn("先把下面的原文傳給主對話", output)  # 卡片比原文先到時主對話沒有原文
         self.assertIn("也不提議不安裝時改用其他方式規劃", output)
         self.assertIn("等修改工具回傳結果後才回覆", output)  # 主對話沒拿到結果就回報完成
         self.assertIn("只說「完成」而沒有貼出那一行時", output)
         self.assertIn("不要叫他去 Project settings", output)  # 手機版沒有這個欄位
+        self.assertIn("沒有主對話可以轉交時", output)
+        self.assertIn(storage.CARD_RULES, output)  # 直接跑 --preview 的 agent 沒看過前兩張卡的規則
+        self.assertIn(storage.RELAY, output)
+        self.assertIn("第二張卡的規格（重新發時用）：\n" + storage.where_card(True), output)
         self.assertIn("補上後沿用已建立的資料", output)
         self.assertIn("「幫我把下面這段加進 Project instructions：」", output)  # 寫入被擋時的備案
         self.assertIn(f"python3 {self.folder.as_posix()}/seasoningway/sw.py status`", output)  # 確認用的文字

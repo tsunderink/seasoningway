@@ -20,6 +20,26 @@ STRAIGHT_NOTE = "開車時數以直線距離粗估" + DRIVE_NOTE_REST
 NO_DRIVE_NOTE = "推薦度是 Claude 的評估；停留時間由誰定寫在各張卡片上。"
 
 
+def drives(config: dict) -> bool:
+    """這趟開不開車：地圖設定有 drive 就開（schema 擋掉 null 和空物件）。data、render、fetch 都用這個判斷。"""
+    return "drive" in config
+
+
+def drive_warnings(t: "MapTrip") -> list[str]:
+    """不開車的旅程裡和開車有關、但被略過的設定（check 提醒）。"""
+    if drives(t.config):
+        return []
+    where = f"trips/{t.dir.name}/map/config.json"
+    warnings = []
+    if "drive_note" in t.config.get("texts", {}):
+        warnings.append(f"{where}：沒有 drive（不開車），頁尾仍用自訂的 texts.drive_note；內容提到開車就改寫或刪掉")
+    rentals = sorted(p["id"] for p in t.places if "rental" in p)
+    if rentals:
+        warnings.append(f"{where}：沒有 drive，地圖頁當成不開車的旅程，租車點（{'、'.join(rentals)}）不算開車；"
+                        "要開車就加上 drive，不開車就拿掉這些地點的 rental")
+    return warnings
+
+
 def load_json(path: Path):
     return json.loads(path.read_text(encoding="utf-8"))
 
@@ -190,11 +210,11 @@ def booked_places(items: list[dict]) -> dict[str, list[dict]]:
 
 def todo_bookings(items: list[dict]) -> list[dict]:
     """還沒訂的項目，頁首「下一個要做的事」用，照 bookings.md 待訂清單的順序（沒寫 book_on 的最前面），「看需要」排在後面：
-    i＝項目、k＝狀態、d＝使用的第一天（過了就不顯示）、b＝打算哪天訂、w＝建議預訂時間、p／pu＝平台。"""
+    i＝項目、k＝狀態、d＝使用的第一天、e＝最後一天（跨好幾天的；過了就不顯示）、b＝打算哪天訂、w＝建議預訂時間、p／pu＝平台。"""
     out = []
     for status in ("待訂", "看需要"):
         for b in sorted((b for b in items if b["status"] == status), key=lambda b: b.get("book_on", "")):
-            out.append({"i": b["item"], "k": status, **{short: b[key] for short, key in (("d", "date"), ("b", "book_on"), ("w", "when")) if key in b},
+            out.append({"i": b["item"], "k": status, **{short: b[key] for short, key in (("d", "date"), ("e", "end_date"), ("b", "book_on"), ("w", "when")) if key in b},
                         **platform(b)})
     return out
 
@@ -204,7 +224,7 @@ def page_data(t: MapTrip) -> dict:
     cfg = t.config
     place_ids = t.optional("place_ids.json", {"ids": {}}, cached=True)["ids"]
     photos = t.optional("photos.json", {})
-    drive = cfg.get("drive")  # 沒有就是不開車的旅程：路網快取留著也不用
+    drive = cfg["drive"] if drives(cfg) else None  # 不開車的旅程：路網快取留著也不用
     roads = t.optional("roads.json", cached=True) if drive else None
     known = {c["id"] for c in cfg["categories"]}
     unknown = sorted({c for p in t.places for c in p["categories"]} - known)

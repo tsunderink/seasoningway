@@ -27,7 +27,9 @@ from datetime import date, timedelta
 from pathlib import Path
 
 from ..common import Problem
-from .data import MapTrip
+from .data import MapTrip, drives
+
+NO_ROADS = "map/config.json 沒有 drive：這趟旅程不開車，不用抓路網"
 
 sys.setrecursionlimit(100000)
 
@@ -444,8 +446,8 @@ def main(argv, *, output: Path | None = None):
     if len(argv) < 2:
         print(__doc__); return 1
     t = MapTrip(Path(argv[0]))
-    if "drive" not in t.config:
-        raise Problem("map/config.json 沒有 drive：這趟旅程不開車，不用抓路網")
+    if not drives(t.config):
+        raise Problem(NO_ROADS)
     argv = argv[1:]
     out = output if output is not None else t.cache
     out.mkdir(parents=True, exist_ok=True)
@@ -489,4 +491,8 @@ def main(argv, *, output: Path | None = None):
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    try:
+        sys.exit(main(sys.argv[1:]))
+    except Problem as error:  # 例如不開車的旅程：照 sw.py 的方式印訊息，不印 traceback
+        print(f"錯誤：{error}", file=sys.stderr)
+        sys.exit(1)
