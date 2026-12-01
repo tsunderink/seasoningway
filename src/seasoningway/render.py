@@ -33,7 +33,7 @@ def view_links(text: str, slug: str) -> str:
 
 def copy_map_assets(trip: Path, out: Path) -> None:
     for source, relative in (
-        (trip / "cache/base/tiles", "base/tiles"),
+        (trip / "cache/base/tiles/light", "base/tiles/light"),  # 只有淺色：深色由頁面調色
         (trip / "map/photos", "photos"),
     ):
         if not source.resolve().is_relative_to(trip):

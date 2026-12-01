@@ -27,7 +27,10 @@ def configure_fetch(parser: argparse.ArgumentParser) -> None:
     base.add_argument("--rail", type=Path, help="國土數值情報 N02 鐵路 GeoJSON（日本）；沒給就取 OpenStreetMap 的鐵路")
     base.add_argument("--work", type=Path, default=BASEMAP_WORK,
                       help=f"放底圖工具與下載快取的工作目錄，缺的工具會自動裝進去（預設 {BASEMAP_WORK}）")
-    base.add_argument("--date", help="Protomaps 建置日期（YYYYMMDD）；沒給就用最近的")
+    base.add_argument("--date", help="Protomaps 建置日期（YYYYMMDD）；沒給就接著用畫到一半的那個，或最近的")
+    base.add_argument("--detail", action="store_true", help="在景點附近補到街道層級（先不加這個畫初版、發布，再加這個補）")
+    base.add_argument("--minutes", type=float, default=30,
+                      help="最多畫幾分鐘（預設 30），時間到先輸出畫好的部分；再執行一次接著畫")
     place = kinds.add_parser("place-ids", help="查 Google 地圖的 Place ID")
     selection = place.add_mutually_exclusive_group()
     selection.add_argument("--ids", nargs="+", help="只查指定的地點")
@@ -164,12 +167,17 @@ def cmd_fetch(args: argparse.Namespace, root: Path, today: date) -> int:
             elif args.kind == "basemap":
                 rail = source_file(args.rail) if args.rail else None
                 build = check_date(args.date, compact=True)
+                if args.minutes <= 0:
+                    raise Problem("--minutes 要大於 0")
                 work = args.work.expanduser().resolve()
-                prepare_basemap_tools(work)
                 from .tripmap import basemap_tiles
 
+                basemap_tiles.check_hosts()
+                prepare_basemap_tools(work)
+
                 output = stage / "base"
-                argv = [str(trip.path), str(work)] + (["--rail", str(rail)] if rail else []) + (["--date", build] if build else [])
+                argv = [str(trip.path), str(work)] + (["--rail", str(rail)] if rail else []) + (["--date", build] if build else []) \
+                    + (["--detail"] if args.detail else []) + ["--minutes", f"{args.minutes:g}"]
                 code = basemap_tiles.main(argv, output=output)
                 if code:
                     raise Problem(f"底圖工具結束碼 {code}")

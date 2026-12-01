@@ -206,7 +206,7 @@ async function appearance(browser, url) {
   }
 }
 
-// 看過的照片存在瀏覽器：再開一次頁面不再下載；換掉的照片、別的旅程的檔案在整理時各自處理。
+// 看過的照片和底圖大圖存在瀏覽器：再開一次頁面不再下載；這一版不用的會被整理掉，別的旅程的檔案不動。
 // 照片要用 fetch 取得，file:// 不行，所以用假的 http 網址提供整個資料夾
 async function photoCache(browser, file) {
   const dir = path.dirname(file), served = [];
@@ -223,12 +223,13 @@ async function photoCache(browser, file) {
       await page.goto('http://page.test/index.html', { waitUntil: 'domcontentloaded' });
       await page.evaluate(() => { const card = document.getElementById('card-temple'); fillMini(card); card.open = true; });
       await page.waitForFunction(() => document.querySelector('#card-temple img')?.src.startsWith('blob:'), null, { timeout: 5000 }).catch(() => {});
-      return page.evaluate(() => document.querySelector('#card-temple img')?.src.slice(0, 5));
+      const tile = await page.evaluate(() => loadAtlas('base/tiles/light/8/0-0.webp', 'test').then(img => img && img.src.slice(0, 5)));
+      return [await page.evaluate(() => document.querySelector('#card-temple img')?.src.slice(0, 5)), tile];
     };
-    const photos = () => served.filter(p => p.startsWith('/photos/')).length;
-    const r = { first: await open(), firstDownloads: photos() };
+    const count = dir => served.filter(p => p.startsWith(dir)).length;
+    const r = { first: await open(), firstDownloads: [count('/photos/'), count('/base/')] };
     r.second = await open();
-    r.secondDownloads = photos() - r.firstDownloads;
+    r.secondDownloads = [count('/photos/') - r.firstDownloads[0], count('/base/') - r.firstDownloads[1]];
     r.keys = await page.evaluate(async () => {
       const stale = DATA.page.storage + ':photos/old.webp#0', other = 'other-trip:photos/a.webp#0';
       await fileStore('readwrite', s => { s.put(new Blob(['x']), stale); return s.put(new Blob(['x']), other); });
