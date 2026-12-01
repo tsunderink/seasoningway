@@ -90,6 +90,7 @@ project 模式：
 | `save [-m 說明]` | 驗證、commit、同步，見下 |
 | `save --check` | 唯讀。回報未通過的驗證、未保存的改動、未 push 的 commit、缺少的 Git 作者 |
 | `fetch <旅程> <種類>` | 取得需連網的資料並寫入 `cache/`，種類見 [tripmap.md](tripmap.md#指令) |
+| `photos <旅程>` | 把地圖頁的照片縮成 WebP，見 [tripmap.md](tripmap.md#指令) |
 | `new <旅程代號>` | 從範本建立旅程 |
 | `budget <旅程>` | 計算並印出預算合計；預算頁由 `render` 產生 |
 | `published <旅程> <版本>` | 發布後記錄來源與快取的雜湊，首次加 `--slug` |
@@ -99,7 +100,7 @@ project 模式：
 | `upgrade` | 換引擎版本後重寫轉接檔、更新 `engine`、執行 `migrate`；不保存 |
 | `hook git <事件>` | 供 git hooks 呼叫。`pre-commit`：拒絕 `out/` 的產物，對索引快照執行 `check`；`pre-push`：掃描待推送 commit 新增的行與訊息中的個資 |
 
-`fetch basemap` 缺套件時自動安裝畫底圖的工具（Python 的 `pmtiles` 等、Node 的 MapLibre、Playwright 與無頭 Chromium；清單見 `fetch.BASEMAP_PYTHON`、`BASEMAP_NODE`），不列為引擎的依賴：只有畫底圖用到，Chromium 約 150 MB，Playwright 的瀏覽器要另外下載，列為依賴會讓每個 session 安裝引擎都變慢。使用者不操作終端機（第 1 節），所以由引擎代裝，不請使用者自己裝；裝不了時引擎請 agent 告訴使用者這頁沒有底圖和原因。
+`fetch basemap` 缺套件時自動安裝畫底圖的工具（Python 的 `pmtiles` 等、Node 的 MapLibre、Playwright 與無頭 Chromium；清單見 `fetch.BASEMAP_PYTHON`、`BASEMAP_NODE`），不列為引擎的依賴：只有畫底圖用到，Chromium 約 150 MB，Playwright 的瀏覽器要另外下載，列為依賴會讓每個 session 安裝引擎都變慢。使用者不操作終端機（第 1 節），所以由引擎代裝，不請使用者自己裝；裝不了時引擎請 agent 告訴使用者這頁沒有底圖和原因。`photos` 缺 Pillow 時同樣自動安裝，不列為依賴：只有縮照片用到；縮不了時頁面照用原檔，只是較耗流量。
 
 ### `save`
 

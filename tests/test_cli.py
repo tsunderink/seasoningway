@@ -101,7 +101,7 @@ class CliTest(unittest.TestCase):
         self.assertEqual(cli.BY_NAME["init"].needs, cli.Needs.HERE)
         self.assertEqual({c.name for c in cli.COMMANDS if c.needs is cli.Needs.NOTHING}, {"guide", "hook"})
         self.assertEqual({c.name for c in cli.COMMANDS if c.needs is cli.Needs.CURRENT},
-                         {"new", "budget", "published", "fetch"})
+                         {"new", "budget", "published", "fetch", "photos"})
 
     def test_root_resolution_follows_the_declaration(self):
         empty = Path(self.enterContext(tempfile.TemporaryDirectory()))

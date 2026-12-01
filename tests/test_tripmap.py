@@ -35,6 +35,8 @@ CONFIG = {
 }
 
 
+PNG = bytes.fromhex("89504e470d0a1a0a0000000d4948445200000001000000010806000000"
+                    "1f15c4890000000d49444154789c6360000002000154a24f5d0000000049454e44ae426082")  # 1×1 的 PNG
 INJECTED = "摘要 A&B </script><script>document.title='INJECTED'</script> /*__BASE__*/null"  # 抄自網頁的文字不能跳出 <script>、不能被當成佔位符
 
 
@@ -293,6 +295,25 @@ class MapTest(unittest.TestCase):
         self.assertEqual(render_cmd.blank_basemap_notes({"x": mock.Mock(base={"blank": True})}, publish=False),
                          ["trips/x 的地圖頁沒有底圖：執行 `python3 sw.py fetch x basemap` 畫好後重新 render；畫不了時告訴使用者這頁沒有底圖和原因"])
 
+    def test_render_reminds_to_shrink_photos(self):
+        """還沒縮的照片（不是 WebP）：render 照樣產生，提醒執行 photos；頁面資料帶照片內容的雜湊，瀏覽器靠它認出換過的照片。"""
+        self.write_map_inputs()
+        (self.trip / "map/photos").mkdir()
+        (self.trip / "map/photos/temple.jpg").write_bytes(b"jpeg")
+        self.write("map/photos.json", {"temple": {"file": "photos/temple.jpg"}})
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(cli.main(["render", self.slug], root=self.root, today=self.today), 0)
+        self.assertIn(f"trips/{self.slug} 的地圖頁有 1 張照片還沒縮小：執行 `python3 sw.py photos {self.slug}`", out.getvalue())
+        page = (self.root / "out" / self.slug / "map/index.html").read_text(encoding="utf-8")
+        data = json.loads(re.search(r"^const DATA = (.*);$", page, re.MULTILINE).group(1))
+        photo = next(s["photo"] for s in data["spots"] if s["id"] == "temple")
+        self.assertEqual(photo, {"file": "photos/temple.jpg", "v": "41e5787e9f28"})
+        (self.trip / "map/photos/temple.webp").write_bytes(b"webp")
+        self.write("map/photos.json", {"temple": {"file": "photos/temple.webp"}})
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(cli.main(["render", self.slug], root=self.root, today=self.today), 0)
+        self.assertNotIn("還沒縮小", out.getvalue())
+
     def test_render_copy_to_puts_the_map_where_the_publish_tool_reads(self):
         """--copy-to：地圖頁另存到工作資料夾；不能指向 project 資料夾或資料 repo 裡，不覆蓋別的檔案。"""
         base = Path(tempfile.mkdtemp())
@@ -446,6 +467,17 @@ class MapTest(unittest.TestCase):
         self.assertIn('<a href="https://example.com/rail">測試&lt;資料&gt;</a>', page)
         template = files("seasoningway.tripmap").joinpath("template.html").read_text(encoding="utf-8")
         self.assertEqual(page.count("</script>"), template.count("</script>"))  # 地點的文字沒有跳出 script
+        # 標題字體只要頁面用得到的字，每組不超過 FONT_CHUNK 個字（太多時 Google Fonts 會給整套）；內文用裝置的字體，不下載
+        chunks = json.loads(re.search(r"^const SW_FONT_TEXT = (.*);$", page, re.MULTILINE).group(1))
+        text = "".join(chunks)
+        self.assertTrue(all(len(c) <= render.FONT_CHUNK for c in chunks))
+        for ch in "測試地圖名稱縣第天住AZ09":  # 標題、地點名稱、地名、模板固定的字、ASCII
+            self.assertIn(ch, text)
+        self.assertNotIn("★", text)  # 符號由下一個字體補上
+        self.assertNotIn("Noto+Sans+TC", page)
+        links = re.findall(r'<link href="(https://fonts\.googleapis\.com/css2\?family=Noto\+Serif[^"]*)"', page)
+        self.assertEqual(len(links), len(chunks))
+        self.assertIn("&amp;text=%", links[0])
         base = json.loads(re.search(r"const BASE = (\{.*?\});", page).group(1))
         for key in ("fine", "wide"):  # 底圖範圍四捨五入過：Windows 和 Linux 的數學函式庫最後一位可能不同
             for v in base[key].values():
@@ -460,6 +492,10 @@ class MapTest(unittest.TestCase):
         edges = [(1, 2, 5, False, False, 1.0, [])]
         roads.write_bin(coordinates, edges, self.trip / "cache/roads.txt")
         self.write("cache/roads.json", {"asof": "2099-01-01", "snap": {}})
+        (self.trip / "map/photos").mkdir()
+        (self.trip / "map/photos/temple.webp").write_bytes(PNG)  # 瀏覽器照內容判斷格式
+        self.write("map/photos.json", {"temple": {"file": "photos/temple.webp", "title": "t", "artist": "a", "license": "CC0",
+                                                   "page": "https://commons.wikimedia.org/wiki/File:t"}})
         with contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(cli.main(["render", self.slug], root=self.root, today=self.today), 0)
         result = browse(self.root / "out" / self.slug / "map/index.html")
@@ -537,16 +573,19 @@ class MapTest(unittest.TestCase):
         self.assertEqual({k: look["auto"][k] for k in ("dark", "attr", "saved")}, {"dark": True, "attr": None, "saved": None})
         self.assertEqual(look["system"]["fonts"], [])  # 標準版型不載入版型字體
         keys = ("dark", "attr", "saved", "tpl", "savedTpl", "fonts", "modes", "loNote")
-        town = {"dark": False, "attr": "light", "saved": None, "tpl": "town", "savedTpl": "town", "fonts": ["font-town"], "modes": False, "loNote": True}
+        town = {"dark": False, "attr": "light", "saved": None, "tpl": "town", "savedTpl": "town", "fonts": ["font-town-0"], "modes": False, "loNote": True}
         self.assertEqual({k: look["town"][k] for k in keys}, town)
         self.assertEqual({k: look["townReloaded"][k] for k in keys if k not in ("modes", "loNote")}, {k: town[k] for k in town if k not in ("modes", "loNote")})
         self.assertEqual({k: look["standard"][k] for k in keys}, {"dark": True, "attr": None, "saved": None, "tpl": None, "savedTpl": None,
-                                                                 "fonts": ["font-town"], "modes": True, "loNote": False})
+                                                                 "fonts": ["font-town-0"], "modes": True, "loNote": False})
         self.assertEqual(look["popup"], "dialog")
         self.assertFalse(look["tabbedOut"]["open"])
         self.assertFalse(look["escOnButton"]["open"])
         self.assertEqual((look["synced"]["attr"], look["synced"]["dark"]), ("light", False))  # 其他分頁改了跟著換
         self.assertEqual((look["blocked"]["attr"], look["blocked"]["tpl"], look["blocked"]["dark"]), ("dark", None, True))
+        photos = result["phone"]["photos"]  # 看過的照片存在瀏覽器，第二次打開不再下載；整理時只刪這趟旅程用不到的
+        self.assertEqual((photos["first"], photos["firstDownloads"], photos["second"], photos["secondDownloads"]), ("blob:", 1, "blob:", 0))
+        self.assertEqual(photos["keys"], ["other-trip:photos/a.webp", "test:photos/temple.webp"])
         saved = result["desktop"]["saved"]
         self.assertEqual(saved["local"], {"stops": [], "stays": []})
         self.assertEqual(saved["remote"], {"stops": [], "stays": [["0", "inn"]]})

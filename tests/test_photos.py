@@ -1,0 +1,95 @@
+"""photos：把地圖頁的照片縮成 WebP。"""
+import contextlib
+import importlib.util
+import io
+import json
+import tempfile
+import unittest
+from datetime import date
+from pathlib import Path
+from unittest import mock
+
+from fixture_project import seed_project
+from seasoningway import cli, photos
+
+HAS_PIL = importlib.util.find_spec("PIL") is not None
+SLUG = "2099-01-test"
+
+
+def image(width: int, height: int, fmt: str) -> bytes:
+    from PIL import Image
+
+    out = io.BytesIO()
+    Image.new("RGB", (width, height), (200, 120, 40)).save(out, fmt)
+    return out.getvalue()
+
+
+class PhotosTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name).resolve()
+        self.today = date(2098, 11, 1)
+        seed_project(self.root)
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(cli.main(["new", SLUG, "--currency", "TWD"], root=self.root, today=self.today), 0)
+        self.map = self.root / "trips" / SLUG / "map"
+        (self.map / "photos").mkdir(parents=True)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def run_photos(self) -> str:
+        with contextlib.redirect_stdout(io.StringIO()) as out, mock.patch.object(photos, "prepare_pillow"):
+            self.assertEqual(cli.main(["photos", SLUG], root=self.root, today=self.today), 0)
+        return out.getvalue()
+
+    def refused(self, message: str) -> None:
+        with mock.patch.object(photos, "prepare_pillow"), contextlib.redirect_stderr(io.StringIO()) as err:
+            self.assertEqual(cli.main(["photos", SLUG], root=self.root, today=self.today), 1)
+        self.assertIn(message, err.getvalue())
+
+    def write_list(self, entries: dict) -> None:
+        (self.map / "photos.json").write_text(json.dumps(entries, ensure_ascii=False), encoding="utf-8")
+
+    def test_needs_shrinking(self):
+        self.assertTrue(photos.needs_shrinking("photos/a.jpg"))
+        self.assertFalse(photos.needs_shrinking("photos/a.WEBP"))
+
+    @unittest.skipUnless(HAS_PIL, "沒有 Pillow")
+    def test_shrinks_to_webp_and_updates_the_list(self):
+        from PIL import Image
+
+        (self.map / "photos/big.jpg").write_bytes(image(1200, 800, "JPEG"))
+        small = image(400, 300, "WEBP")
+        (self.map / "photos/small.webp").write_bytes(small)
+        (self.map / "photos/unused.png").write_bytes(b"x")  # photos.json 沒列的檔不動
+        self.write_list({"a": {"file": "photos/big.jpg", "license": "CC0"}, "b": {"file": "photos/small.webp"}})
+        out = self.run_photos()
+        self.assertIn("已把 1 張照片縮成 640 px 寬的 WebP", out)
+        listed = json.loads((self.map / "photos.json").read_text(encoding="utf-8"))
+        self.assertEqual(listed, {"a": {"file": "photos/big.webp", "license": "CC0"}, "b": {"file": "photos/small.webp"}})
+        self.assertEqual(sorted(p.name for p in (self.map / "photos").iterdir()), ["big.webp", "small.webp", "unused.png"])
+        with Image.open(self.map / "photos/big.webp") as shrunk:
+            self.assertEqual((shrunk.format, shrunk.size), ("WEBP", (640, 427)))
+        self.assertEqual((self.map / "photos/small.webp").read_bytes(), small)  # 夠小的 WebP 不重新壓縮
+        self.assertEqual(self.run_photos(), "照片都已縮成 WebP，不用再縮\n")
+
+    @unittest.skipUnless(HAS_PIL, "沒有 Pillow")
+    def test_refuses_names_that_collide_after_conversion(self):
+        (self.map / "photos/a.jpg").write_bytes(image(10, 10, "JPEG"))
+        (self.map / "photos/a.png").write_bytes(image(10, 10, "PNG"))
+        self.write_list({"x": {"file": "photos/a.jpg"}, "y": {"file": "photos/a.png"}})
+        self.refused("轉成 WebP 後同名")
+        self.assertTrue((self.map / "photos/a.jpg").is_file())  # 失敗時不改動任何檔
+
+    def test_rejects_paths_outside_the_photos_folder(self):
+        self.write_list({"x": {"file": "../secret.jpg"}})
+        self.refused("要指向 photos/ 裡的檔案")
+
+    def test_trip_without_photos(self):
+        (self.map / "photos").rmdir()
+        self.refused("沒有照片")
+
+
+if __name__ == "__main__":
+    unittest.main()

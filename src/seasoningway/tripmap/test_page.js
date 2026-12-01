@@ -2,6 +2,7 @@
 // 桌面與手機檢查初始行程、三個分頁、一張展開的卡片和地圖收合，桌面再檢查已存行程與資料庫同步的優先順序、頁首卡片隨日期的變化。
 // 判斷對不對由 test_tripmap.py 做。Leaflet 用和頁面 CDN 相同的版本，由本機套件提供。
 const { pathToFileURL } = require('node:url');
+const path = require('node:path');
 let chromium;
 try { ({ chromium } = require('playwright')); } catch (e) { skip('沒有 Node 的 playwright 套件'); }
 let leaflet;
@@ -205,6 +206,42 @@ async function appearance(browser, url) {
   }
 }
 
+// 看過的照片存在瀏覽器：再開一次頁面不再下載；換掉的照片、別的旅程的檔案在整理時各自處理。
+// 照片要用 fetch 取得，file:// 不行，所以用假的 http 網址提供整個資料夾
+async function photoCache(browser, file) {
+  const dir = path.dirname(file), served = [];
+  const ctx = await browser.newContext({ viewport: SIZES.phone });
+  try {
+    await routeLeaflet(ctx);
+    await ctx.route('http://page.test/**', route => {
+      const p = decodeURIComponent(new URL(route.request().url()).pathname);
+      served.push(p);
+      return route.fulfill({ path: path.join(dir, p) });
+    });
+    const page = await ctx.newPage();
+    const open = async () => {
+      await page.goto('http://page.test/index.html', { waitUntil: 'domcontentloaded' });
+      await page.evaluate(() => { const card = document.getElementById('card-temple'); fillMini(card); card.open = true; });
+      await page.waitForFunction(() => document.querySelector('#card-temple img')?.src.startsWith('blob:'), null, { timeout: 5000 }).catch(() => {});
+      return page.evaluate(() => document.querySelector('#card-temple img')?.src.slice(0, 5));
+    };
+    const photos = () => served.filter(p => p.startsWith('/photos/')).length;
+    const r = { first: await open(), firstDownloads: photos() };
+    r.second = await open();
+    r.secondDownloads = photos() - r.firstDownloads;
+    r.keys = await page.evaluate(async () => {
+      const stale = DATA.page.storage + ':photos/old.webp#0', other = 'other-trip:photos/a.webp#0';
+      await fileStore('readwrite', s => { s.put(new Blob(['x']), stale); return s.put(new Blob(['x']), other); });
+      pruneFiles();
+      await new Promise(res => setTimeout(res, 300));
+      return (await fileStore('readonly', s => s.getAllKeys())).map(k => k.replace(/#.*/, '')).sort();
+    });
+    return r;
+  } finally {
+    await ctx.close();
+  }
+}
+
 (async () => {
   const browser = await launch();
   const url = pathToFileURL(process.argv[2]).href;
@@ -270,6 +307,7 @@ async function appearance(browser, url) {
   out.desktop.transfer = await transferPlan(browser, url);
   out.desktop.cards = await headerCards(browser, url);
   out.phone.appearance = await appearance(browser, url);
+  out.phone.photos = await photoCache(browser, process.argv[2]);
   await browser.close();
   console.log(JSON.stringify(out));
 })().catch(e => { console.log(JSON.stringify({ error: String(e) })); process.exit(1); });

@@ -1,9 +1,11 @@
 """把頁面資料（data.page_data）、行政區界（map/regions.json）、底圖圖磚清單（cache/base/）合成 index.html。"""
 import datetime
+import hashlib
 import html
 import json
 import math
 import re
+import urllib.parse
 from dataclasses import dataclass
 
 from importlib.resources import files
@@ -46,6 +48,28 @@ def script_json(value, compact: bool = False) -> str:
     """放進 inline <script> 的 JSON。< > & 轉成 \\u 跳脫：地點的文字可能抄自網頁，含 </script> 會跳出 script 執行。"""
     text = json.dumps(value, ensure_ascii=False, separators=(",", ":") if compact else None)
     return text.replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026")
+
+
+# 標題字體：只向 Google Fonts 要頁面用得到的字（text= 參數），整套中文字體每種粗細都有一兩 MB。
+# text= 的字太多（約 850 字以上）時 Google Fonts 不理會，照樣給整套：每 FONT_CHUNK 個字分成一個請求
+DISPLAY_FONT = "Noto+Serif+TC:wght@600;700"
+FONT_CHUNK = 600
+COMMENT_RE = re.compile(r"/\*.*?\*/|<!--.*?-->|(?<!:)//[^\n]*", re.S)
+
+
+def display_text(template: str, texts: list[str]) -> list[str]:
+    """標題字體會用到的字，每 FONT_CHUNK 個一組：模板裡固定的字（例如「第」「天」「住」）、texts（標題、地點名稱、地名）裡的
+    中日文字與全形標點，加上 ASCII 可印字元。沒涵蓋到的字（例如符號）由下一個字體補上，不會缺字，只是字形不同。"""
+    texts = [COMMENT_RE.sub("", template), *texts]
+    cjk = lambda c: "\u3000" <= c <= "\u9fff" or "\uf900" <= c <= "\uffef" or "\U00020000" <= c <= "\U0003ffff"
+    chars = "".join(sorted({c for text in texts for c in text if cjk(c)} | {chr(c) for c in range(0x21, 0x7f)}))
+    return [chars[i:i + FONT_CHUNK] for i in range(0, len(chars), FONT_CHUNK)]
+
+
+def display_font_links(chunks: list[str]) -> str:
+    return "\n".join(f'<link href="{html.escape(href)}" rel="stylesheet">' for href in (
+        f"https://fonts.googleapis.com/css2?family={DISPLAY_FONT}&text={urllib.parse.quote(text, safe='')}&display=swap"
+        for text in chunks))
 
 
 @dataclass
@@ -147,6 +171,8 @@ def finish(t: MapTrip, data: dict, geo: dict, labels: list[dict], base: dict, ro
             if (not path.parts or path.parts[0] != "photos" or ".." in path.parts or "\\" in relative
                     or not (t.map / relative).is_file()):
                 raise Problem(f"{where}：{spot['id']} 的照片要指向 map/photos/ 的檔案")
+            # 內容的雜湊：頁面把看過的照片存在瀏覽器，換了照片（檔名相同）時靠它認出舊的那張
+            spot["photo"] = {**photo, "v": hashlib.sha256((t.map / relative).read_bytes()).hexdigest()[:12]}
     road_data = roads_path.read_text(encoding="utf-8").strip() if has_road_data else None
     return MapPage(t, data, geo, labels, base, road_data)
 
@@ -177,6 +203,9 @@ def render(page: MapPage) -> str:
     slots |= {"/*__DATA__*/null": script_json(data), "/*__GEO__*/null": script_json(geo, compact=True),
               "/*__LABELS__*/null": script_json(labels), "/*__BASE__*/null": script_json(base, compact=True),
               "/*__ROADS__*/null": script_json(page.road_data)}
-    # 一次換完：分次 replace 的話，前面塞進去的文字裡如果有後面的佔位符，也會被換掉
     page = (ASSETS / "template.html").read_text(encoding="utf-8")
+    font_text = display_text(page, [cfg["title"], cfg.get("heading", ""), cfg["short_title"],
+                                     *(s["name"] for s in data["spots"]), *(l["zh"] for l in labels)])
+    slots |= {"<!--__DISPLAY_FONT__-->": display_font_links(font_text), "/*__FONT_TEXT__*/[]": script_json(font_text, compact=True)}
+    # 一次換完：分次 replace 的話，前面塞進去的文字裡如果有後面的佔位符，也會被換掉
     return re.sub("|".join(map(re.escape, slots)), lambda m: slots[m[0]], page)
