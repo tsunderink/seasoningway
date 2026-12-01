@@ -827,15 +827,16 @@ let baseLayers = [], dayLayers = [], pinLayer, pinIndex = {}, cityMarks = [];
 // 全是海的大圖沒有存檔（tiles.json 的 have 沒列），圖磚只填海色
 const HAVE = new Set(Object.entries(BASE.blank ? {} : BASE.tiles.have).flatMap(([z, l]) => l.map(k => z + "/" + k)));
 // 圖片載入後留著：深色時每張圖磚從這裡取像素換色
-// 只留最近用到的幾張（一張解碼後約 16 MB，全部留著手機會被系統關掉分頁）；丟掉的再用到時從瀏覽器快取重新載入
+// 只留最近用到的幾張（一張解碼後約 16 MB，全部留著手機會被系統關掉分頁）；丟掉的再用到時從瀏覽器快取重新載入。
+// 還有圖磚在等的不丟（畫面上同時要用的大圖可能比 ATLAS_KEEP 多，丟了會一直重新解碼）
 const atlasLoad = new Map(), ATLAS_KEEP = 6;
 const loadAtlas = url => {
-  let p = atlasLoad.get(url);
-  if (p) atlasLoad.delete(url);
-  else p = new Promise(res => { const i = new Image(); i.onload = () => res(i); i.onerror = () => res(null); i.src = url; });
-  atlasLoad.set(url, p);
-  while (atlasLoad.size > ATLAS_KEEP) atlasLoad.delete(atlasLoad.keys().next().value);
-  return p;
+  let a = atlasLoad.get(url);
+  if (a) atlasLoad.delete(url);
+  else a = { n: 0, p: new Promise(res => { const i = new Image(); i.onload = () => res(i); i.onerror = () => res(null); i.src = url; }) };
+  atlasLoad.set(url, a); a.n++;
+  for (const [k, v] of atlasLoad) { if (atlasLoad.size <= ATLAS_KEEP) break; if (!v.n) atlasLoad.delete(k); }
+  return a.p.then(img => { a.n--; return img; });
 };
 // 換好色的圖磚也留最近的一些（一塊約 1 MB）：來回移動時不用每次重算
 const darkTiles = new Map(), DARK_KEEP = 48;

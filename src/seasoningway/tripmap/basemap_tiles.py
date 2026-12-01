@@ -195,7 +195,7 @@ def check_hosts(hosts=HOSTS):
             pass
         except (urllib.error.URLError, OSError) as error:
             # 憑證驗證失敗表示連到了伺服器：urllib 只認系統的 CA，真正下載用的 requests 用 certifi 或 REQUESTS_CA_BUNDLE
-            if not isinstance(getattr(error, "reason", error), ssl.SSLError): blocked.append(host)
+            if not isinstance(getattr(error, "reason", error), ssl.SSLCertVerificationError): blocked.append(host)
     if blocked:
         raise Problem(f"連不上 {'、'.join(blocked)}：畫底圖要連這些網域。雲端環境請使用者把它們一次加進網路的允許清單，"
                       "其他環境確認網路後再執行一次")
@@ -489,6 +489,22 @@ def serve(work, node_modules, pmtiles_url):
     return f"http://127.0.0.1:{srv.server_address[1]}"
 
 
+def fill_detail(ranges, plan, detail_min):
+    """有畫好任何補細節的縮放時，補上 detail_min 到最大縮放之間每一層的範圍，回傳要不要在 tiles.json 標 detail_min。
+    時間到停下時，最低的補細節縮放可能一張都沒畫好：中間沒畫好的縮放也要有範圍，地圖頁才知道往下層找。
+
+    >>> plan = {z: ((0, 0, 0, 0), []) for z in range(10, 16)}
+    >>> ranges = {"10": (0, 0, 0, 0), "11": (0, 0, 0, 0), "13": (0, 0, 0, 0)}
+    >>> fill_detail(ranges, plan, 12), sorted(ranges, key=int)
+    (True, ['10', '11', '12', '13'])
+    >>> fill_detail({"10": (0, 0, 0, 0), "11": (0, 0, 0, 0)}, plan, 12), fill_detail({"10": (0, 0, 0, 0)}, plan, None)
+    (False, False)
+    """
+    if not detail_min or not any(int(z) >= detail_min for z in ranges): return False
+    ranges.update({str(z): plan[z][0] for z in range(detail_min, max(map(int, ranges)) + 1)})
+    return True
+
+
 def pick_build(work_root, trip_name, today=None):
     """沒指定建置日期時：這趟旅程畫到一半的那個建置還在就接著用（塊圖不用重畫），否則用最近的。"""
     import requests
@@ -635,9 +651,7 @@ def main(argv, *, output: Path | None = None):
             ranges[str(z)] = rng
     meta = {"source": f"Protomaps {build}", "date": f"{build[:4]}-{build[4:6]}-{build[6:]}", "fine_min": fine_min,
             "atlas": A, "ranges": ranges, "have": {z: sorted(v) for z, v in have.items()}}
-    if detail_min and any(int(z) >= detail_min for z in ranges):  # 時間到停下時，最低的補細節縮放可能一張都沒畫好
-        meta["detail_min"] = detail_min
-        ranges.update({str(z): plan[z][0] for z in range(detail_min, max(map(int, ranges)) + 1)})  # 中間沒畫好的縮放也要有範圍，頁面才往下層找
+    if fill_detail(ranges, plan, detail_min): meta["detail_min"] = detail_min
     (BASE_DIR / "tiles.json").write_text(json.dumps(meta, separators=(",", ":")), encoding="utf-8", newline="\n")
     for old in work.iterdir():  # 鐵路或配色變了之前的塊圖（和舊版的 chunks/）用不到了
         if old.is_dir() and old != chunks and (old.name == "chunks" or old.name.startswith("chunks-")):

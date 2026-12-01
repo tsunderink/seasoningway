@@ -258,10 +258,12 @@ class StageTwoTest(unittest.TestCase):
                 raise urllib.error.HTTPError(request.full_url, 403, "Forbidden", {}, None)
             if "d.example" in request.full_url:  # 系統 CA 不認得憑證：連到了，下載用 requests 的 CA 設定不一定失敗
                 raise urllib.error.URLError(ssl.SSLCertVerificationError("certificate verify failed"))
+            if "e.example" in request.full_url:  # TLS 交握被切斷（SNI 被擋）：還是被擋
+                raise urllib.error.URLError(ssl.SSLEOFError("EOF occurred in violation of protocol"))
             raise urllib.error.URLError("Tunnel connection failed: 403 Forbidden")
         with mock.patch("urllib.request.urlopen", urlopen), self.assertRaises(Problem) as caught:
-            CHECK_HOSTS({"a.example": "https://a.example/", "b.example": "https://b.example/", "c.example": "https://c.example/", "d.example": "https://d.example/"})
-        self.assertIn("連不上 b.example、c.example", str(caught.exception))
+            CHECK_HOSTS({"a.example": "https://a.example/", "b.example": "https://b.example/", "c.example": "https://c.example/", "d.example": "https://d.example/", "e.example": "https://e.example/"})
+        self.assertIn("連不上 b.example、c.example、e.example", str(caught.exception))
         self.assertNotIn("a.example", str(caught.exception))
         self.assertNotIn("d.example", str(caught.exception))
 
