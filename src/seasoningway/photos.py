@@ -14,7 +14,7 @@ from .files import replace_paths
 from .trips import load_trip
 
 # 卡片照片在 iPhone SE 上 294 點寬（2 倍螢幕，最多顯示 588 px），iPad Pro 11 吋橫放約 460 點（要約 920 px）。
-# 寬度與品質由使用者看過 720 px 品質 10～90 的對比圖後選定：品質 30 每張平均約 35 KB，放大才看得到天空的斑塊；
+# 寬度與品質由使用者看過 720 px 品質 10～90 的對比圖後選定（使用者知道 iPad 橫放時會放大顯示、略糊，仍選 720 px 省流量）：品質 30 每張平均約 35 KB，放大才看得到天空的斑塊；
 # 品質 50～60 以上畫質幾乎不再進步，檔案卻一直變大。
 # 不用 srcset 另外存小圖：手機的螢幕倍率高，照樣挑最大的那張，多一份檔案還會占掉 artifact 的 512 檔額度
 WIDTH = 720
@@ -36,10 +36,15 @@ def prepare_pillow() -> None:
 
 
 def shrink(data: bytes) -> tuple[bytes, bool]:
-    """回傳 WebP 與是否改動過：已經是不超過 WIDTH 寬的 WebP 就原樣保留，不重複壓縮。"""
+    """回傳 WebP 與是否改動過：已經是不超過 WIDTH 寬的 WebP 就原樣保留，不重複壓縮。
+    讀不了的圖（壞檔、像素多到 Pillow 當成解壓縮炸彈）丟 ValueError。"""
     from PIL import Image, ImageOps
 
-    with Image.open(io.BytesIO(data)) as image:
+    try:
+        image = Image.open(io.BytesIO(data))
+    except Image.DecompressionBombError as error:
+        raise ValueError(str(error)) from None
+    with image:
         if image.format == "WEBP" and image.width <= WIDTH:
             return data, False
         image = ImageOps.exif_transpose(image)
@@ -77,21 +82,26 @@ def cmd_photos(args: argparse.Namespace, root: Path, today: date) -> int:
         out = stage / "photos"
         shutil.copytree(source, out)
         before = after = changed = 0
-        names = {}
-        done = {}  # 已處理的原檔 → 新的路徑：幾個地點共用同一張照片時只縮一次
+        listed = {PurePosixPath(p["file"]).as_posix().casefold() for p in photos.values()}
+        names = {}  # 轉成的 WebP（不分大小寫，Windows、macOS 的檔案系統不分）→ 原檔
+        done = {}  # 已處理的原檔（以檔案系統的編號認，不分大小寫的檔案系統上 A.jpg、a.jpg 是同一個）→ 新的路徑：幾個地點共用同一張照片時只縮一次
         for pid, photo in photos.items():
             relative = PurePosixPath(photo["file"])
-            if relative.parts[:1] != ("photos",) or len(relative.parts) != 2 or ".." in relative.parts:
+            if relative.parts[:1] != ("photos",) or len(relative.parts) < 2 or ".." in relative.parts or "\\" in photo["file"]:
                 raise Problem(f"{where}：{pid} 的照片要指向 photos/ 裡的檔案")
-            if relative in done:
-                photo["file"] = done[relative]
-                continue
-            path = out / relative.name
-            if not path.is_file():
+            inside = relative.relative_to("photos")  # 可以放在 photos/ 的子資料夾，和 render 一樣
+            path = out.joinpath(*inside.parts)
+            if not (source.joinpath(*inside.parts)).is_file():
                 raise Problem(f"{where}：找不到 {pid} 的照片 {relative}")
+            st = source.joinpath(*inside.parts).stat()
+            if (st.st_dev, st.st_ino) in done:
+                photo["file"] = done[st.st_dev, st.st_ino]
+                continue
             target = relative.with_suffix(".webp")
-            if names.setdefault(target.name, relative.name) != relative.name:
-                raise Problem(f"{where}：{names[target.name]} 和 {relative.name} 轉成 WebP 後同名，先改其中一個的檔名")
+            if names.setdefault(target.as_posix().casefold(), relative) != relative:
+                raise Problem(f"{where}：{names[target.as_posix().casefold()]} 和 {relative} 轉成 WebP 後同名，先改其中一個的檔名")
+            if target != relative and target.as_posix().casefold() not in listed and out.joinpath(*target.relative_to("photos").parts).exists():
+                raise Problem(f"{where}：photos/ 裡已有沒列在 photos.json 的 {target}，轉換 {relative} 時會蓋掉它：先把它改名或刪掉")
             data = path.read_bytes()
             try:
                 webp, did = shrink(data)
@@ -99,11 +109,11 @@ def cmd_photos(args: argparse.Namespace, root: Path, today: date) -> int:
                 raise Problem(f"{where}：{pid} 的照片 {relative} 讀不到（{error}）") from None
             before += len(data)
             after += len(webp)
-            done[relative] = str(target)
+            done[st.st_dev, st.st_ino] = str(target)
             if did or target != relative:
                 changed += 1
                 path.unlink()
-                (out / target.name).write_bytes(webp)
+                out.joinpath(*target.relative_to("photos").parts).write_bytes(webp)
                 photo["file"] = str(target)
         if not changed:
             print("照片都已縮成 WebP，不用再縮")

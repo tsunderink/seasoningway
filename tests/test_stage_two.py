@@ -260,12 +260,18 @@ class StageTwoTest(unittest.TestCase):
                 raise urllib.error.URLError(ssl.SSLCertVerificationError("certificate verify failed"))
             if "e.example" in request.full_url:  # TLS 交握被切斷（SNI 被擋）：還是被擋
                 raise urllib.error.URLError(ssl.SSLEOFError("EOF occurred in violation of protocol"))
+            if "f.example" in request.full_url:  # 攔截 TLS 的代理用自己的憑證回封鎖頁：requests 也不認得，算被擋
+                raise urllib.error.URLError(ssl.SSLCertVerificationError("certificate verify failed"))
+            if "g.example" in request.full_url:  # reason 只是字串的憑證錯誤也認得出來
+                raise urllib.error.URLError("[SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed")
             raise urllib.error.URLError("Tunnel connection failed: 403 Forbidden")
-        with mock.patch("urllib.request.urlopen", urlopen), self.assertRaises(Problem) as caught:
-            CHECK_HOSTS({"a.example": "https://a.example/", "b.example": "https://b.example/", "c.example": "https://c.example/", "d.example": "https://d.example/", "e.example": "https://e.example/"})
-        self.assertIn("連不上 b.example、c.example、e.example", str(caught.exception))
-        self.assertNotIn("a.example", str(caught.exception))
-        self.assertNotIn("d.example", str(caught.exception))
+        hosts = {h: f"https://{h}/" for h in ("a.example", "b.example", "c.example", "d.example", "e.example", "f.example", "g.example")}
+        with mock.patch("urllib.request.urlopen", urlopen), self.assertRaises(Problem) as caught, \
+                mock.patch.object(basemap_tiles, "requests_reach", lambda url: "f.example" not in url):
+            CHECK_HOSTS(hosts)
+        self.assertIn("連不上 b.example、c.example、e.example、f.example", str(caught.exception))
+        for host in ("a.example", "d.example", "g.example"):
+            self.assertNotIn(host, str(caught.exception))
 
     def test_fetch_basemap_installs_missing_tools(self):
         """缺的底圖工具自動安裝：Python 套件裝進執行引擎的環境，Node 套件裝進工作目錄；已有、能用的不重裝。"""

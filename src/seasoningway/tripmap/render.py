@@ -58,7 +58,7 @@ COMMENT_RE = re.compile(r"/\*.*?\*/|<!--.*?-->|(?<!:)//[^\n]*", re.S)
 
 
 def display_text(template: str, texts: list[str]) -> list[str]:
-    """標題字體會用到的字，每 FONT_CHUNK 個一組：模板裡固定的字（例如「第」「天」「住」）、texts（標題、地點名稱、地名）裡的
+    """標題字體會用到的字，每 FONT_CHUNK 個一組：模板裡固定的字（例如「第」「天」「住」）、texts（標題、地點名稱與簡稱、每天的備註、地名）裡的
     中日文字與全形標點，加上 ASCII 可印字元。沒涵蓋到的字（例如符號）由下一個字體補上，不會缺字，只是字形不同。"""
     texts = [COMMENT_RE.sub("", template), *texts]
     cjk = lambda c: "\u3000" <= c <= "\u9fff" or "\uf900" <= c <= "\uffef" or "\U00020000" <= c <= "\U0003ffff"
@@ -214,7 +214,8 @@ def render(page: MapPage) -> str:
               "/*__ROADS__*/null": script_json(page.road_data)}
     page = (ASSETS / "template.html").read_text(encoding="utf-8")
     font_text = display_text(page, [cfg["title"], cfg.get("heading", ""), cfg["short_title"],
-                                     *(s["name"] for s in data["spots"]), *(l["zh"] for l in labels)])
+                                     *(s["name"] for s in data["spots"]), *(s.get("label", "") for s in data["spots"]),
+                                     *data["trip"]["notes"].values(), *(l["zh"] for l in labels)])
     slots |= {"<!--__DISPLAY_FONT__-->": display_font_links(font_text), "/*__FONT_TEXT__*/[]": script_json(font_text, compact=True)}
     # 一次換完：分次 replace 的話，前面塞進去的文字裡如果有後面的佔位符，也會被換掉
     return re.sub("|".join(map(re.escape, slots)), lambda m: slots[m[0]], page)

@@ -17,7 +17,8 @@
   初版（不加 --detail）：外圍和細緻兩層，細緻的最大縮放由引擎從高往低選，塊數不超過 QUICK_CHUNKS（一兩分鐘畫完）。
   補細節（--detail）：再往上加縮放（多畫小路、線加粗），只畫景點周圍 DETAIL_KM 公里，加到 DETAIL_MAX 或大圖檔數到 FILE_BUDGET 為止；
   超過 --minutes 就先停，把畫好的部分切成大圖輸出，再執行一次接著畫（畫過的塊圖不重畫）。
-大圖檔數不管縮放是不是手寫的，開畫前一律檢查。只畫淺色：深色由地圖頁用濾鏡調色。
+大圖檔數不管縮放是不是手寫的，開畫前一律檢查：手寫的超過上限就擋下，引擎自己選的降到最低仍超過時只提醒。
+只畫淺色：深色由地圖頁逐點換色。
 
 做法：本機開一個伺服器，把遠端 PMTiles（range 讀取）、地形圖磚、字型快取到工作資料夾；
 basemap_tiles_render.mjs 用無頭 Chromium 打開 basemap_tiles.html（配色、圖層在那裡改），一次畫一大塊（6×6 張加四周 256px），
@@ -39,7 +40,7 @@ from .render import blank_bounds
 ASSETS = files(__package__)    # basemap_tiles.html、basemap_tiles_render.mjs
 MAP = BASE_DIR = WIDE = FINE = None  # main() 依地圖設定填：旅程的 map/、外圍和細緻的範圍 [基準縮放, x 起, x 迄, y 起, y 迄]
 N, MG = 6, 256                  # 一塊 6×6 張，四周多畫 256px（邊上的字和線才不會被切掉）
-THEMES = ("light",)             # 只畫淺色；深色由地圖頁用濾鏡調色（時間和檔數都少一半）
+THEMES = ("light",)             # 只畫淺色；深色由地圖頁逐點換色（時間和檔數都少一半）
 A, APRON = 4, 4                 # 大圖：4×4 張圖磚，右邊、下面多 4px
 RAIL_Z, RAIL_MAX = 11, 4000     # 鐵路取自 z11 的圖磚（更小的縮放沒有鐵路）；細緻範圍超過這麼多張就不抓
 FILE_BUDGET = 300               # 大圖檔數的上限：artifact 一版 512 個檔，留給照片和頁面
@@ -48,6 +49,9 @@ FINE_MAX = 12                   # 初版細緻範圍（整個矩形都畫）最�
 DETAIL_MAX, DETAIL_KM = 15, 1.5  # 補細節：最大縮放（Protomaps 向量圖磚到 z15）、景點周圍幾公里
 SECONDS = 10                    # 估時間用：一個程序畫一塊約幾秒（低縮放的塊較慢，街道層級約 5 秒）
 QUALITY = 65                    # WebP 品質：比 78 小約兩成，看不出差別
+# 自動算的細緻範圍從地點往外留幾度：以景點為中心放大到 iPad 橫放約 z11、手機約 z10 以上時，整個畫面都在細緻範圍裡，
+# 不會一邊清楚、一邊是外圍層放大的模糊圖。z8 的圖磚約 1.4 度寬，多數旅程不會因此多涵蓋圖磚
+FINE_PAD = 0.4
 SEA = {"light": (211, 225, 235)}  # 和 basemap_tiles.html、template.html 的海色一樣
 # 畫底圖要連的網域和用來檢查的網址：開畫前一次檢查，被擋的一次列出來
 HOSTS = {"build.protomaps.com": "https://build.protomaps.com/",
@@ -73,18 +77,23 @@ def tile_lonlat(x, y, z):
 
 
 def auto_ranges(spots, wide_z=6, fine_z=8):
-    """地圖設定沒寫範圍時：照地點算，和沒有底圖時的範圍（render.blank_bounds）一樣，取涵蓋它的整張圖磚。
-    回傳 (外圍, 細緻)，各是 [基準縮放, x 起, x 迄, y 起, y 迄]。
+    """地圖設定沒寫範圍時照地點算：外圍和沒有底圖時的範圍（render.blank_bounds）一樣，細緻範圍是地點外擴 FINE_PAD 度；
+    各取涵蓋它的整張圖磚。回傳 (外圍, 細緻)，各是 [基準縮放, x 起, x 迄, y 起, y 迄]。
 
     >>> auto_ranges([{"lat": 48.85, "lon": 2.35}, {"lat": 45.76, "lon": 4.84}])
     ((6, 31, 33, 21, 23), (8, 129, 131, 87, 91))
+    >>> auto_ranges([{"lat": 35.0, "lon": 135.77}])[1]
+    (8, 224, 224, 101, 101)
     """
     b = blank_bounds(spots)
+    lat = [s["lat"] for s in spots]; lon = [s["lon"] for s in spots]
+    fine = {"north": min(max(lat) + FINE_PAD, 85), "south": max(min(lat) - FINE_PAD, -85),
+            "west": max(min(lon) - FINE_PAD, -180), "east": min(max(lon) + FINE_PAD, 180)}
 
     def cover(box, z):
         x0, y0 = lonlat_tile(box["west"], box["north"], z); x1, y1 = lonlat_tile(box["east"], box["south"], z)
         return (z, x0, x1, y0, y1)
-    return cover(b["wide"], wide_z), cover(b["fine"], fine_z)
+    return cover(b["wide"], wide_z), cover(fine, fine_z)
 
 
 def chunk_of(rng, x, y):
@@ -182,11 +191,21 @@ def plan_zooms(basemap, wide, fine, spots, detail=False):
             rng = tile_range(fine, z); near = near_atlases(rng, z, spots)
             if files(plan) + len(near) > FILE_BUDGET: break
             plan[z] = (rng, near); detail_min = detail_min or z
+        if not detail_min:
+            print(f"提醒：初版已有 {files(plan)} 張大圖，再加景點附近的細節就超過 {FILE_BUDGET} 張的上限，這次沒有補細節；"
+                  "可以在地圖設定的 basemap 寫小一點的 wide、fine 範圍", file=sys.stderr)
     return plan, lo, detail_min
 
 
+def cert_error(error) -> bool:
+    """憑證驗證失敗：urllib 有時包在 URLError 裡、有時只給字串的 reason。"""
+    reason = getattr(error, "reason", error)
+    return isinstance(reason, ssl.SSLCertVerificationError) or "CERTIFICATE_VERIFY_FAILED" in str(reason)
+
+
 def check_hosts(hosts=HOSTS):
-    """開畫前一次檢查要連的網域：連得到伺服器（不管回什麼狀態碼）就算通；被網路設定擋下、連不上的一次列出來。"""
+    """開畫前一次檢查要連的網域：連得到伺服器（不管回什麼狀態碼）就算通；被網路設定擋下、連不上的一次列出來。
+    分不出代理回的封鎖頁和伺服器自己回的錯誤狀態碼（build.protomaps.com 的根目錄本來就回 404），這種的在下載時才報錯。"""
     blocked = []
     for host, url in hosts.items():
         try:
@@ -194,11 +213,24 @@ def check_hosts(hosts=HOSTS):
         except urllib.error.HTTPError:
             pass
         except (urllib.error.URLError, OSError) as error:
-            # 憑證驗證失敗表示連到了伺服器：urllib 只認系統的 CA，真正下載用的 requests 用 certifi 或 REQUESTS_CA_BUNDLE
-            if not isinstance(getattr(error, "reason", error), ssl.SSLCertVerificationError): blocked.append(host)
+            # urllib 只認系統的 CA，真正下載用的 requests 用 certifi 或 REQUESTS_CA_BUNDLE：系統 CA 不認得時用 requests 再試一次。
+            # 會攔截 TLS 的代理用自己的憑證回封鎖頁時，requests 也不認得，算被擋。還沒裝 requests 時當成連得到，下載時才報錯
+            if not cert_error(error) or not requests_reach(url): blocked.append(host)
     if blocked:
         raise Problem(f"連不上 {'、'.join(blocked)}：畫底圖要連這些網域。雲端環境請使用者把它們一次加進網路的允許清單，"
                       "其他環境確認網路後再執行一次")
+
+
+def requests_reach(url) -> bool:
+    try:
+        import requests
+    except ImportError:
+        return True
+    try:
+        requests.get(url, headers={"User-Agent": "seasoningway", "Range": "bytes=0-0"}, timeout=20).close()
+        return True
+    except requests.RequestException:
+        return False
 
 
 def latest_build(today=None):
@@ -505,17 +537,24 @@ def fill_detail(ranges, plan, detail_min):
     return True
 
 
-def pick_build(work_root, trip_name, today=None):
-    """沒指定建置日期時：這趟旅程畫到一半的那個建置還在就接著用（塊圖不用重畫），否則用最近的。"""
+def pick_build(work_root, trip_name, today=None, base_dir=None):
+    """沒指定建置日期時：這趟旅程畫到一半的建置（有 jobs.json，畫完會刪掉），或補細節時初版用的建置（base_dir 的 tiles.json）
+    還在就接著用（塊圖不用重畫，初版和細節的資料一致），否則用最近的。"""
     import requests
+    started = []
     if work_root.is_dir():
-        started = sorted((d.name for d in work_root.iterdir() if len(d.name) == 8 and d.name.isdigit() and (d / trip_name / "jobs.json").is_file()), reverse=True)
-        for build in started[:1]:
-            try:
-                if requests.get(f"https://build.protomaps.com/{build}.pmtiles", headers={"Range": "bytes=0-15"}, timeout=20).status_code == 206:
-                    return build
-            except requests.RequestException:
-                pass
+        started = sorted((d.name for d in work_root.iterdir() if len(d.name) == 8 and d.name.isdigit() and (d / trip_name / "jobs.json").is_file()), reverse=True)[:1]
+    if base_dir is not None and (base_dir / "tiles.json").is_file():
+        try:
+            started.insert(0, json.loads((base_dir / "tiles.json").read_text(encoding="utf-8"))["date"].replace("-", ""))
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            pass
+    for build in dict.fromkeys(started):
+        try:
+            if requests.get(f"https://build.protomaps.com/{build}.pmtiles", headers={"Range": "bytes=0-15"}, timeout=20).status_code == 206:
+                return build
+        except requests.RequestException:
+            pass
     return latest_build(today)
 
 
@@ -582,7 +621,8 @@ def main(argv, *, output: Path | None = None):
     BASE_DIR = output if output is not None else t.cache / "base"
     BASE_DIR.mkdir(parents=True, exist_ok=True)
     work_root = args.work.resolve()
-    build = args.date or pick_build(work_root, t.dir.name)
+    # 補細節時沿用初版的建置：fetch 給的 output 是暫存的資料夾，初版的 tiles.json 在旅程的 cache/base/
+    build = args.date or pick_build(work_root, t.dir.name, base_dir=t.cache / "base" if args.detail else None)
     work = work_root / build / t.dir.name
     work.mkdir(parents=True, exist_ok=True)
     zs = sorted(plan)
@@ -601,7 +641,7 @@ def main(argv, *, output: Path | None = None):
             lon, lat = px / ws * 360 - 180, math.degrees(math.atan(math.sinh(math.pi * (1 - 2 * py / ws))))
             for th in THEMES:
                 jobs.append({"theme": th, "z": z, "lon": lon, "lat": lat, "size": N * 256 + 2 * MG, "out": str(chunks / f"{th}-{z}-{cx}-{cy}.png")})
-    (work / "jobs.json").write_text(json.dumps(jobs), newline="\n")  # pick_build 靠它認出畫到一半的建置
+    (work / "jobs.json").write_text(json.dumps(jobs), newline="\n")  # pick_build 靠它認出畫到一半的建置；畫完時刪掉
     todo = sum(not Path(j["out"]).exists() for j in jobs)
     n = workers(todo)
     files = sum(len(a) for _, a in plan.values())
@@ -658,6 +698,8 @@ def main(argv, *, output: Path | None = None):
             shutil.rmtree(old, ignore_errors=True)
     n = sum(len(v) for v in have.values())
     print(f"{n} 張大圖，共 {total / 1e6:.1f} MB")
+    if not missing:
+        (work / "jobs.json").unlink(missing_ok=True)  # 畫完了：下次不再當成畫到一半的建置
     if missing:
         print(f"景點附近的細節還有 {missing} 張大圖沒畫完（超過 {args.minutes:g} 分鐘先停）：先用這份發布，再執行一次同樣的指令接著畫")
     return 0

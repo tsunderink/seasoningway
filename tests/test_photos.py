@@ -91,6 +91,43 @@ class PhotosTest(unittest.TestCase):
         self.refused("轉成 WebP 後同名")
         self.assertTrue((self.map / "photos/a.jpg").is_file())  # 失敗時不改動任何檔
 
+    @unittest.skipUnless(HAS_PIL, "沒有 Pillow")
+    def test_refuses_to_overwrite_an_unlisted_webp(self):
+        (self.map / "photos/a.jpg").write_bytes(image(10, 10, "JPEG"))
+        (self.map / "photos/a.webp").write_bytes(b"keep")  # photos.json 沒列的同名檔
+        self.write_list({"x": {"file": "photos/a.jpg"}})
+        self.refused("已有沒列在 photos.json 的 photos/a.webp")
+        self.assertEqual((self.map / "photos/a.webp").read_bytes(), b"keep")
+
+    @unittest.skipUnless(HAS_PIL, "沒有 Pillow")
+    def test_photos_in_subfolders(self):
+        (self.map / "photos/day1").mkdir()
+        (self.map / "photos/day1/a.jpg").write_bytes(image(800, 600, "JPEG"))
+        self.write_list({"x": {"file": "photos/day1/a.jpg"}})
+        self.assertIn("已把 1 張照片", self.run_photos())  # render 接受子資料夾，photos 也要接受，提醒才會消失
+        listed = json.loads((self.map / "photos.json").read_text(encoding="utf-8"))
+        self.assertEqual(listed, {"x": {"file": "photos/day1/a.webp"}})
+        self.assertEqual([p.name for p in (self.map / "photos/day1").iterdir()], ["a.webp"])
+
+    @unittest.skipUnless(HAS_PIL, "沒有 Pillow")
+    def test_same_file_under_two_names(self):
+        """不分大小寫的檔案系統上 A.jpg 和 a.jpg 是同一個檔：以檔案系統的編號認，只縮一次（這裡用硬連結模擬）。"""
+        (self.map / "photos/A.jpg").write_bytes(image(800, 600, "JPEG"))
+        (self.map / "photos/a.jpg").hardlink_to(self.map / "photos/A.jpg")
+        self.write_list({"x": {"file": "photos/A.jpg"}, "y": {"file": "photos/a.jpg"}})
+        self.assertIn("已把 1 張照片", self.run_photos())
+        listed = json.loads((self.map / "photos.json").read_text(encoding="utf-8"))
+        self.assertEqual(listed, {"x": {"file": "photos/A.webp"}, "y": {"file": "photos/A.webp"}})
+
+    @unittest.skipUnless(HAS_PIL, "沒有 Pillow")
+    def test_decompression_bomb_is_unreadable(self):
+        from PIL import Image
+
+        (self.map / "photos/a.png").write_bytes(image(100, 100, "PNG"))
+        self.write_list({"x": {"file": "photos/a.png"}})
+        with mock.patch.object(Image, "MAX_IMAGE_PIXELS", 10):
+            self.refused("讀不到")
+
     def test_rejects_paths_outside_the_photos_folder(self):
         self.write_list({"x": {"file": "../secret.jpg"}})
         self.refused("要指向 photos/ 裡的檔案")
