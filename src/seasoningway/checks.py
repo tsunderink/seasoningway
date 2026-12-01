@@ -60,7 +60,7 @@ PATH_TOKEN_RE = re.compile(r"[A-Za-z0-9_./%-]+")  # 一串路徑字元；提及�
 # 網址：到空白、非 ASCII 字元或右括號（Markdown 連結的結尾）為止。前面的條件讓一長串英數字只從開頭試一次
 URL_RE = re.compile(r"(?<![A-Za-z0-9+.-])[a-z][a-z0-9+.-]*://[!-(*-~]+", re.I)
 CONFLICT_RE = re.compile(rb"^(?:<{7}|>{7})(?: |$)", re.M)
-BINARY_SUFFIXES = (".jpg", ".jpeg", ".png", ".webp", ".gif", ".pdf")
+BINARY_SUFFIXES = (".jpg", ".jpeg", ".png", ".webp", ".gif", ".pdf", ".bin")
 # 行內程式碼：前後的 ` 一樣多，不跨段落（空行）、清單項或標題
 CODE = r"(?<!`)(?P<code>`+)(?!`)(?:(?!\n[ \t]*(?:\n|(?:[-*+]|\d{1,9}[.)])[ \t]|#)).)*?(?<!`)(?P=code)(?!`)"
 # 圍起來的程式碼區塊（``` 或 ~~~，前面最多三個空白；``` 那一行後面還有 ` 的是行內程式碼），用同一種字元關上，沒關的延伸到檔尾。

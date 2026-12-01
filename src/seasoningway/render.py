@@ -1,5 +1,6 @@
 """驗證資料並輸出頁面。"""
 import argparse
+import base64
 import re
 import shutil
 import sys
@@ -31,9 +32,15 @@ def view_links(text: str, slug: str) -> str:
     return LINK_RE.sub(rebase, text)
 
 
-def copy_map_assets(trip: Path, out: Path) -> None:
+def copy_map_assets(trip: Path, out: Path, vector: bool = False) -> None:
+    # 向量底圖：所有圖磚接成的一個檔，轉成 base64 才能發布（預覽圖、索引內嵌在頁面裡）
+    data = trip / "cache/base/data.bin"
+    if vector:
+        if data.is_symlink() or not data.resolve().is_relative_to(trip):
+            raise Problem(f"{data}：地圖資源不能是檔案連結")
+        (out / "base").mkdir(exist_ok=True)
+        (out / "base/data.txt").write_bytes(base64.b64encode(data.read_bytes()))
     for source, relative in (
-        (trip / "cache/base/tiles/light", "base/tiles/light"),  # 只有淺色：深色由頁面調色
         (trip / "map/photos", "photos"),
     ):
         if not source.resolve().is_relative_to(trip):
@@ -46,6 +53,7 @@ def copy_map_assets(trip: Path, out: Path) -> None:
         elif source.is_file():
             if source.is_symlink():
                 raise Problem(f"{source}：地圖資源不能是檔案連結")
+            target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(source, target)
 
 
@@ -99,10 +107,11 @@ def publish_files(folder: Path) -> str:
 
 
 def blank_basemap_notes(pages: dict, publish: bool = True) -> list[str]:
-    """還沒畫底圖的地圖頁：render 照樣產生，但要讓 agent 知道去畫，或告訴使用者這頁沒有底圖。"""
+    """還沒準備底圖（或只有以前的圖片底圖）的地圖頁：render 照樣產生，但要讓 agent 知道去準備，或告訴使用者這頁沒有底圖。"""
     again = "重新 render 再發布" if publish else "重新 render"
-    return [f"trips/{slug} 的地圖頁沒有底圖：執行 `python3 sw.py fetch {slug} basemap` 畫好後{again}；"
-            "畫不了時告訴使用者這頁沒有底圖和原因" for slug, page in pages.items() if page.base.get("blank")]
+    why = lambda page: "的底圖是舊的圖片格式，這版改成向量地圖，現在沒有底圖" if page.base.get("old") else "的地圖頁沒有底圖"
+    return [f"trips/{slug} {why(page)}：執行 `python3 sw.py fetch {slug} basemap`（約半分鐘）後{again}；"
+            "做不了時告訴使用者這頁沒有底圖和原因" for slug, page in pages.items() if page.base.get("blank")]
 
 
 def photo_notes(pages: dict) -> list[str]:
@@ -146,7 +155,7 @@ def cmd_render(args: argparse.Namespace, root: Path, today: date) -> int:
                 dest = folder / "map/index.html"
                 dest.parent.mkdir(parents=True, exist_ok=True)
                 dest.write_text(map_render.render(report.maps[slug]), encoding="utf-8", newline="\n")
-                copy_map_assets(report.maps[slug].trip.dir, dest.parent)
+                copy_map_assets(report.maps[slug].trip.dir, dest.parent, bool(report.maps[slug].base.get("vector")))
             updates[folder] = out / slug
         if not args.slug:
             index = stage / "index.md"

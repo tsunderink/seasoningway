@@ -18,7 +18,7 @@
 | `map/regions.json` | 一級行政區界（GeoJSON），`properties` 須有 `zh`（名稱）、`focus`（是否重點地區）；拉遠時在圖磚上畫界線與名稱；有此檔時底圖只取界線範圍內的地名。可省略 | 自行政區界開放資料轉換，出處寫進設定的 `basemap.credits` |
 | `map/photos.json`、`map/photos/` | 照片與授權資訊（選用），`photos.json` 的鍵是地點 id；照片用 `photos` 縮成 WebP | 手動 |
 | `map/README.md` | 這趟旅程的地圖說明：artifact 連結、照片進度、底圖已知限制 | 手寫 |
-| `cache/base/` | 底圖：`tiles/` 圖磚大圖、`tiles.json` 範圍、`places.json` 地名。沒有則地圖頁不畫底圖 | `fetch basemap` |
+| `cache/base/` | 底圖：`data.bin` 所有圖磚接成的一個檔、`tiles.json` 範圍與索引、`places.json` 地名、`preview.webp` 預覽圖。沒有則地圖頁不畫底圖 | `fetch basemap` |
 | `cache/roads.txt`、`cache/roads.json` | 開車路網與每個地點接上的路口（選用；沒有則全用直線估算） | `fetch roads` |
 | `cache/place_ids.json` | Google 地圖的 Place ID（選用）；只存 ID，不存 Google 的名稱、座標 | `fetch place-ids` |
 | `cache/drive.txt` | 逐日開車試算 | `fetch drive` |
@@ -32,24 +32,24 @@
 | `python3 sw.py render <旅程>` | 驗證後產生 `out/<旅程>/map/`。地圖頁只由此產生，不手寫 HTML |
 | `python3 sw.py fetch <旅程> drive` | 以 OSRM 試算逐日開車，寫入 `cache/drive.txt`；改讀使用者在地圖頁排的行程見[「讀取使用者在頁面上的資料」](#讀取使用者在頁面上的資料) |
 | `python3 sw.py fetch <旅程> roads --pbf <檔案>` | 以已擷取旅程範圍的 OSM PBF 建路網。須另外安裝 `osmium` |
-| `python3 sw.py fetch <旅程> basemap` | 繪製底圖，哪個地區都能畫。範圍、地名語言見 map schema 的 `basemap`，鐵路與建置日期的選項見 `--help`；用 `--rail` 時出處寫進 `basemap.credits`。Protomaps 每日建置只保留最近幾天，預設用最近的一個；畫到一半的、或 `--detail` 時初版用的建置還在就沿用。分兩階段：不加選項先畫初版（細緻範圍的最大縮放由引擎選，約 30 塊以內，一兩分鐘），發布後再加 `--detail` 在景點周圍補到街道層級（最多 z15）。手寫的縮放要超過 300 張大圖時開畫前擋下，引擎自己選的降到最低仍超過時只提醒；初版已用滿、`--detail` 沒有空間時也提醒；`--minutes`（預設 30）到了先輸出畫好的部分，再執行一次接著畫 |
+| `python3 sw.py fetch <旅程> basemap` | 準備向量底圖，哪個地區都能做，約半分鐘。範圍、地名語言見 map schema 的 `basemap`，鐵路與建置日期的選項見 `--help`；用 `--rail` 時出處寫進 `basemap.credits`。Protomaps 每日建置只保留最近幾天，預設用最近的一個。抓的圖磚分四組：外圍（頁面 z4–7）、細緻（到 z12，最多 400 塊，超過就降低最大縮放）、景點附近 1.5 公里（到 z15，連同其他三組和鐵路整個檔最多 16 MB，超過時從最大縮放往下減）、山影（z5–9）。手寫的 `fine_zooms` 讓整個檔超過 25 MB（轉成 base64 會超過發布工具一個檔 32 MiB 的上限）時擋下，不寫出檔案。圖磚只留頁面畫得到的圖層與屬性；鐵路簡化後另存一份 GeoJSON。另外畫一張模糊預覽圖，內嵌在頁面裡 |
 | `python3 sw.py photos <旅程>` | 把 `photos.json` 列的照片縮成 720 px 寬的 WebP（品質 30，使用者看過對比圖後選定），改寫 `photos.json` 的檔名；已是夠小的 WebP 就不動。原本 900 px 的 JPEG 每張約 120 KB，縮後約 35 KB。缺 Pillow 時自動安裝。`render` 對還沒縮的照片提醒 |
 | `python3 sw.py fetch <旅程> place-ids --ids <ID …>` | 查指定地點的 Place ID；只查排進行程的點（demo key 額度有限）。其他選取方式與接受較遠候選的參數見 `python3 sw.py fetch <旅程> place-ids --help`。金鑰取自環境變數 `GOOG_MAPS_DEMO_KEY`，未設定時由環境的網路密鑰補上。查完重新 `render` 並發布 |
 
-底圖工具的需求：Node.js（含 npm）與網路。開畫前一次檢查 `build.protomaps.com`、`protomaps.github.io`、`s3.amazonaws.com` 連不連得到，被擋的一次列出（雲端環境要使用者加進網路允許清單）。依 CPU 核心數同時開幾個無頭 Chromium 畫，開畫前印出塊數、預估時間和大圖張數。缺的套件 `fetch basemap` 自動安裝：Python 的 `pmtiles shapely mapbox-vector-tile requests pillow numpy` 裝進執行引擎的環境；Node 的 `maplibre-gl@5`、`@protomaps/basemaps@5` 裝進工作目錄（`--work`，預設見 `--help`），Playwright 找不到、套件不完整或開不了瀏覽器時，在工作目錄裝（或重裝）Playwright 並下載無頭 Chromium（需要網路，約 150 MB）。細節見 [basemap_tiles.py](../src/seasoningway/tripmap/basemap_tiles.py)。
+底圖工具的需求：網路。開始前一次檢查 `build.protomaps.com`、`s3.amazonaws.com`（山影的高程）連不連得到，被擋的一次列出（雲端環境要使用者加進網路允許清單）。缺的 Python 套件 `pmtiles shapely mapbox-vector-tile requests pillow numpy` 由 `fetch basemap` 自動裝進執行引擎的環境；下載的原始圖磚快取在工作目錄（`--work`，預設見 `--help`）。不需要 Node 或瀏覽器。細節見 [basemap_tiles.py](../src/seasoningway/tripmap/basemap_tiles.py)。
 
-`render` 對還沒畫底圖的地圖頁印出提醒，並列出發布時要上傳的檔數：地圖頁是 `index.html` 加圖磚、照片，只傳 `index.html` 就沒有底圖。
+`render` 對還沒畫底圖的地圖頁印出提醒，並列出發布時要上傳的檔數：地圖頁是 `index.html` 加 `base/data.txt`（底圖，`data.bin` 轉成 base64，發布工具只收文字檔）、照片，只傳 `index.html` 就沒有底圖。底圖是舊的圖片格式的地圖頁也印提醒，要重新 `fetch basemap`。
 
-測試：[tests/test_tripmap.py](../tests/test_tripmap.py) 以虛構資料 render。瀏覽器測試（`tripmap/test_page.js`）需要 Node 的 Playwright 與 Leaflet 1.9.4，在桌面與手機尺寸操作三個分頁、展開一張地點卡片，並檢查 JS 錯誤；缺少時略過，CI 設 `SEASONINGWAY_BROWSER_TEST=require` 使其必跑。
+測試：[tests/test_tripmap.py](../tests/test_tripmap.py) 以虛構資料 render。瀏覽器測試（`tripmap/test_page.js`）需要 Node 的 Playwright、Leaflet 1.9.4 與 maplibre-gl 5.24.0，在桌面與手機尺寸操作三個分頁、展開一張地點卡片，並檢查 JS 錯誤；缺少時略過，CI 設 `SEASONINGWAY_BROWSER_TEST=require` 使其必跑。
 
 ## 發布
 
 發布工具只讀得到對話的工作資料夾（例如 Claude Code 的主要工作目錄），資料 repo 的 clone（如 `~/seasoningway-data/`）不一定在裡面。這時用 `python3 sw.py render <旅程> --copy-to <工作資料夾>`，從 `<工作資料夾>/<旅程>-map/` 發布（`.seasoningway-copy` 是複製標記，不發布）；不要把頁面複製進 project 資料夾（所有對話共用，只放 `data.git` 與 `sw.py`）。
 
-1. 首次：發布 `out/<旅程>/map/`（或 `--copy-to` 的那份）裡的全部檔案（`index.html` 與圖磚、照片），再執行 `python3 sw.py published <旅程> <版本號> --slug <slug>`。
+1. 首次：發布 `out/<旅程>/map/`（或 `--copy-to` 的那份）裡的全部檔案（`index.html`、`base/data.txt` 與照片），再執行 `python3 sw.py published <旅程> <版本號> --slug <slug>`。
 2. 更新：`check` 指出變動的來源與快取。重新 `render`（首次用 `--copy-to` 的，這次也用，否則發布的是舊的那份）並發布，移除已從產物刪除的檔案，再執行 `python3 sw.py published <旅程> <新版本號>`。
 
-artifact 的一個版本最多 512 個檔，頁面、照片、底圖大圖合計須在此限內，因此圖磚每 4×4 張拼成一張大圖，底圖只發布淺色一套（WebP 品質 65）。
+artifact 的一個版本最多 512 個檔，頁面、照片、底圖合計須在此限內，因此所有圖磚接成一個檔，頁面用 HTTP Range 只讀需要的那段（base64 每 3 個位元組對到 4 個字元，所以每段從 3 的倍數開始）；主機不支援 Range 時下載整個檔一次。
 
 ## 讀取使用者在頁面上的資料
 

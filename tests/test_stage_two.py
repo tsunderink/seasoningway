@@ -180,12 +180,10 @@ class StageTwoTest(unittest.TestCase):
         self.map_settings()
         rail = self.json("rail.json", {"features": []})
         work = self.root.parent / "work"
-        (work / "node_modules/maplibre-gl").mkdir(parents=True)
-        (work / "node_modules/@protomaps/basemaps").mkdir(parents=True)
         before = self.write("cache/base/tiles.json", "old tiles")
 
         def produce(argv, *, output):
-            self.assertEqual(argv[2:], ["--rail", str(rail), "--date", "20981116", "--minutes", "30"])
+            self.assertEqual(argv[1:], [str(work.resolve()), "--rail", str(rail), "--date", "20981116"])
             output.mkdir()
             (output / "tiles.json").write_text("new tiles", encoding="utf-8")
             return 0
@@ -193,12 +191,13 @@ class StageTwoTest(unittest.TestCase):
         args = ("fetch", SLUG, "basemap", "--rail", str(rail), "--work", str(work), "--date", "20981116")
         self.enterContext(mock.patch.object(fetch, "prepare_basemap_tools"))
         with mock.patch.object(basemap_tiles, "main", produce):
-            self.assertIn("缺少 tiles.json 或 places.json", self.run_cli(*args, expect=1))
+            self.assertIn("缺少 tiles.json、places.json 或 data.bin", self.run_cli(*args, expect=1))
             self.assertEqual(before.read_text(encoding="utf-8"), "old tiles")
 
         def complete(argv, *, output):
             produce(argv, output=output)
             (output / "places.json").write_text("[]", encoding="utf-8")
+            (output / "data.bin").write_bytes(b"")
             return 0
 
         with mock.patch.object(basemap_tiles, "main", complete):
@@ -210,43 +209,24 @@ class StageTwoTest(unittest.TestCase):
         """日本以外沒有 N02：不給 --rail、--date 也能畫，底圖工具自己取 OSM 的鐵路和最近的建置。"""
         self.map_settings()
         work = self.root.parent / "work"
-        (work / "node_modules/maplibre-gl").mkdir(parents=True)
-        (work / "node_modules/@protomaps/basemaps").mkdir(parents=True)
+        seen = []
 
         def produce(argv, *, output):
-            self.assertEqual(argv[2:], ["--minutes", "30"])
+            seen.append(argv[1:])
             output.mkdir()
             (output / "tiles.json").write_text("{}", encoding="utf-8")
             (output / "places.json").write_text("[]", encoding="utf-8")
+            (output / "data.bin").write_bytes(b"")
             return 0
 
         with mock.patch.object(basemap_tiles, "main", produce), mock.patch.object(fetch, "prepare_basemap_tools") as prepare:
             self.run_cli("fetch", SLUG, "basemap", "--work", str(work))
-        self.assertTrue((self.cache / "base/tiles.json").is_file())
-        prepare.assert_called_once_with(work.resolve())
-        with mock.patch.object(basemap_tiles, "main", produce), mock.patch.object(fetch, "prepare_basemap_tools") as prepare:
             self.run_cli("fetch", SLUG, "basemap")  # 不給 --work：用使用者家目錄下的快取，不放進資料 repo
-        prepare.assert_called_once_with(fetch.BASEMAP_WORK.expanduser().resolve())
-
-    def test_fetch_basemap_detail_and_time_limit_reach_the_drawing_tool(self):
-        """--detail、--minutes 傳給底圖工具；開畫前先檢查網域，連不上就不裝工具、不畫。"""
-        self.map_settings()
-        seen = []
-
-        def produce(argv, *, output):
-            seen.append(argv[2:])
-            output.mkdir()
-            for name in ("tiles.json", "places.json"):
-                (output / name).write_text("{}", encoding="utf-8")
-            return 0
-
-        with mock.patch.object(basemap_tiles, "main", produce), mock.patch.object(fetch, "prepare_basemap_tools") as prepare:
-            self.run_cli("fetch", SLUG, "basemap", "--detail", "--minutes", "12.5")
-            self.assertEqual(seen, [["--detail", "--minutes", "12.5"]])
-            self.assertIn("--minutes 要大於 0", self.run_cli("fetch", SLUG, "basemap", "--minutes", "0", expect=1))
-            self.hosts.side_effect = Problem("連不上 build.protomaps.com")
+            self.hosts.side_effect = Problem("連不上 build.protomaps.com")  # 先檢查網域，連不上就不裝套件、不抓
             self.assertIn("連不上 build.protomaps.com", self.run_cli("fetch", SLUG, "basemap", expect=1))
-        self.assertEqual(prepare.call_count, 1)
+        self.assertTrue((self.cache / "base/tiles.json").is_file())
+        self.assertEqual(seen, [[str(work.resolve())], [str(fetch.BASEMAP_WORK.expanduser().resolve())]])
+        self.assertEqual(prepare.call_count, 2)
 
     def test_check_hosts_lists_every_blocked_host_at_once(self):
         """被網路設定擋下（連不上伺服器）的網域一次列出；伺服器回錯誤狀態碼也算連得到。"""
@@ -274,59 +254,23 @@ class StageTwoTest(unittest.TestCase):
             self.assertNotIn(host, str(caught.exception))
 
     def test_fetch_basemap_installs_missing_tools(self):
-        """缺的底圖工具自動安裝：Python 套件裝進執行引擎的環境，Node 套件裝進工作目錄；已有、能用的不重裝。"""
-        work = self.root.parent / "work"
-        node_modules = work / "node_modules"
-        npm = ["/bin/npm", "install", "--no-audit", "--no-fund", "--prefix", str(work)]
-        chromium = ["node", str(node_modules / "playwright/cli.js"), "install", "chromium"]
-
-        def is_check(cmd):
-            return cmd[0] == "node" and cmd[1].endswith("basemap_tiles_render.mjs") and cmd[2:] == ["--check"]
-
-        def prepare(*statuses, missing=()):
-            """statuses 是依序每次檢查 Playwright 的結束碼：0 能開瀏覽器、1 找不到套件、2 開不了瀏覽器。回傳檢查以外的指令。"""
-            calls, results = [], list(statuses)
-
-            def run(cmd, **kwargs):
-                calls.append(cmd)
-                return mock.Mock(returncode=results.pop(0) if is_check(cmd) else 0, stderr="Missing libnss3.so\n")
-
-            with mock.patch("importlib.util.find_spec", side_effect=lambda name: None if name in missing else object()), \
-                    mock.patch("shutil.which", return_value="/bin/npm"), mock.patch("subprocess.run", side_effect=run), \
-                    contextlib.redirect_stderr(io.StringIO()):
-                fetch.prepare_basemap_tools(work)
-            self.assertEqual(results, [], "每次安裝後都再檢查一次")
-            return [c for c in calls if not is_check(c)]
-
-        calls = prepare(1, 2, 0, missing={"pmtiles"})  # 第一次：什麼都沒有
-        self.assertEqual(calls[0][1:], ["-m", "pip", "install", "--quiet", "pmtiles"])
-        self.assertEqual(calls[1:], [npm + ["maplibre-gl@5", "@protomaps/basemaps@5", "playwright"], chromium])
-        (node_modules / "maplibre-gl").mkdir(parents=True)
-        (node_modules / "@protomaps/basemaps").mkdir(parents=True)
-        self.assertEqual(prepare(0), [])  # 都有了、開得了瀏覽器：不安裝
-        self.assertEqual(prepare(2, 0), [npm + ["playwright"], chromium])  # 全域的 Playwright 開不了瀏覽器：工作目錄裝一份再下載
-        (node_modules / "playwright").mkdir()
-        self.assertEqual(prepare(2, 0), [chromium])  # 上次下載瀏覽器失敗：只補下載
-        (node_modules / "playwright/package.json").write_text("{}")
-        self.assertEqual(prepare(1, 0), [npm + ["playwright"]])  # 工作目錄的 Playwright 不完整：刪掉半套重裝
-        self.assertFalse((node_modules / "playwright").exists())
-        (node_modules / "playwright").mkdir()
-        with self.assertRaisesRegex(Problem, "仍開不了無頭 Chromium（Missing libnss3.so）"):
-            prepare(2, 2)  # 下載後仍開不了：附上檢查的錯誤
+        """缺的 Python 套件自動裝進執行引擎的環境；都有了不裝。裝不了時請 agent 告訴使用者沒有底圖。"""
+        calls = []
+        with mock.patch("importlib.util.find_spec", side_effect=lambda name: None if name in ("pmtiles", "numpy") else object()), \
+                mock.patch("subprocess.run", side_effect=lambda cmd, **kw: calls.append(cmd)), contextlib.redirect_stderr(io.StringIO()):
+            fetch.prepare_basemap_tools()
+        self.assertEqual([c[1:] for c in calls], [["-m", "pip", "install", "--quiet", "pmtiles", "numpy"]])
+        calls.clear()
+        with mock.patch("importlib.util.find_spec", return_value=object()), mock.patch("subprocess.run", side_effect=lambda cmd, **kw: calls.append(cmd)):
+            fetch.prepare_basemap_tools()
+        self.assertEqual(calls, [])
 
         def fail(cmd, **kwargs):
-            if is_check(cmd):
-                return mock.Mock(returncode=0, stderr="")
             raise subprocess.CalledProcessError(1, cmd)
         with mock.patch("importlib.util.find_spec", return_value=None), mock.patch("subprocess.run", side_effect=fail), \
                 contextlib.redirect_stderr(io.StringIO()):
             with self.assertRaisesRegex(Problem, "Python 套件失敗.*沒有底圖"):
-                fetch.prepare_basemap_tools(work)
-
-        with mock.patch("importlib.util.find_spec", return_value=object()), \
-                mock.patch("subprocess.run", side_effect=FileNotFoundError("node")):
-            with self.assertRaisesRegex(Problem, "需要 Node.js"):
-                fetch.prepare_basemap_tools(work)
+                fetch.prepare_basemap_tools()
 
 
 if __name__ == "__main__":

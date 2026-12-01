@@ -1,9 +1,9 @@
 """把頁面資料（data.page_data）、行政區界（map/regions.json）、底圖圖磚清單（cache/base/）合成 index.html。"""
+import base64
 import datetime
 import hashlib
 import html
 import json
-import math
 import re
 import urllib.parse
 from dataclasses import dataclass
@@ -73,7 +73,7 @@ def display_font_links(chunks: list[str]) -> str:
 
 
 def file_version(path) -> str:
-    """內容的雜湊：頁面把看過的照片、大圖存在瀏覽器，換了內容（檔名相同）時靠它認出舊的那份。"""
+    """內容的雜湊：頁面把看過的照片、底圖存在瀏覽器，換了內容（檔名相同）時靠它認出舊的那份。"""
     return hashlib.sha256(path.read_bytes()).hexdigest()[:12]
 
 
@@ -93,10 +93,17 @@ def load_page(t: MapTrip, data: dict) -> MapPage:
     for parent in (t.map, t.cache):
         if not parent.resolve().is_relative_to(t.dir):
             raise Problem(f"{where}：地圖來源或快取目錄指向旅程外")
-    base_files = (t.cache / "base/tiles.json", t.cache / "base/places.json")
-    # 沒畫過底圖（cache/base/ 沒有檔）：照樣產生地圖頁，只是沒有底圖。只剩圖磚、兩個 JSON 不見時照缺檔報。
-    # 行政區界（map/regions.json）可有可無
-    blank = not any(p.is_file() for p in (t.cache / "base").rglob("*"))
+    base_dir = t.cache / "base"
+    base_files = (base_dir / "tiles.json", base_dir / "places.json", base_dir / "data.bin")
+    # 沒準備過底圖（cache/base/ 沒有檔）：照樣產生地圖頁，只是沒有底圖。以前的圖片底圖（tiles.json 不是向量格式）也一樣，提醒重新準備。
+    # 只剩部分檔案時照缺檔報。行政區界（map/regions.json）可有可無
+    tiles = None
+    if (base_dir / "tiles.json").is_file():
+        tiles = json.loads((base_dir / "tiles.json").read_text(encoding="utf-8"))
+        if not isinstance(tiles, dict):
+            raise Problem(f"{where}：cache/base/tiles.json 要是物件")
+    old = tiles is not None and tiles.get("format") != "vector" and "ranges" in tiles and "have" in tiles
+    blank = old or not any(p.is_file() for p in base_dir.rglob("*"))
     required = () if blank else base_files
     missing = [p.relative_to(t.dir).as_posix() for p in required if not p.is_file()]
     roads_path = t.cache / "roads.txt"
@@ -119,50 +126,65 @@ def load_page(t: MapTrip, data: dict) -> MapPage:
         best = max((centroid(p[0]) for p in f["geometry"]["coordinates"]), key=lambda c: c[2])
         labels.append({"zh": f["properties"]["zh"], "lon": round(best[0], 3), "lat": round(best[1], 3), "focus": f["properties"].get("focus", False)})
     if blank:
-        base = {"blank": True, "roads": has_road_data, **blank_bounds(data["spots"]), "places": []}
+        base = {"blank": True, "roads": has_road_data, **blank_bounds(data["spots"]), "places": [], **({"old": True} if old else {})}
         return finish(t, data, geo, labels, base, roads_path, has_road_data, where)
-    # 底圖：base/tiles.json（basemap_tiles.py 產生）＝外圍、細緻兩層圖磚每個縮放的範圍，和有哪些 4×4 拼成的大圖（全是海的沒存）
-    tiles = json.loads((t.cache / "base" / "tiles.json").read_text(encoding="utf-8"))
-    zs = sorted(int(z) for z in tiles["ranges"])
-    if not zs or any(not 0 <= z <= 30 for z in zs):
-        raise Problem(f"{where}：cache/base/tiles.json 的縮放範圍無效")
-    fine = tiles["fine_min"]
-    if type(fine) is not int or fine not in zs or fine - 1 not in zs:
-        raise Problem(f"{where}：cache/base/tiles.json 缺少細緻或外圍縮放資料")
-    if not isinstance(tiles["have"], dict) or type(tiles["atlas"]) is not int or tiles["atlas"] < 1:
-        raise Problem(f"{where}：cache/base/tiles.json 的圖磚索引格式錯誤")
-    versions = {}
-    for zoom, values in tiles["have"].items():
-        if zoom not in tiles["ranges"] or not isinstance(values, list):
-            raise Problem(f"{where}：cache/base/tiles.json 的圖磚索引格式錯誤")
-        for value in values:
-            if not isinstance(value, str) or not re.fullmatch(r"\d+/\d+", value):
-                raise Problem(f"{where}：cache/base/tiles.json 的圖磚索引格式錯誤")
-            relative = f"base/tiles/light/{zoom}/{value.replace('/', '-')}.webp"  # 深色由頁面調色，以前畫的深色圖磚不用
-            if not (t.cache / relative).is_file():
-                raise Problem(f"{where}：缺少 cache/{relative}")
-            versions[f"{zoom}/{value.replace('/', '-')}"] = file_version(t.cache / relative)
-
-    def bounds(z):
-        x0, x1, y0, y1 = tiles["ranges"][str(z)]
-        if not all(type(v) is int and 0 <= v < 2 ** z for v in (x0, x1, y0, y1)) or x1 < x0 or y1 < y0:
-            raise Problem(f"{where}：cache/base/tiles.json 的 bounds 格式錯誤")
-        lat = lambda y: math.degrees(math.atan(math.sinh(math.pi * (1 - 2 * y / 2 ** z))))
-        # 四捨五入：各平台的數學函式庫最後一位可能不同（Windows 和 Linux 產生的頁面要一樣）
-        return {k: round(v, 6) for k, v in {"north": lat(y0), "south": lat(y1 + 1), "west": x0 / 2 ** z * 360 - 180,
-                                             "east": (x1 + 1) / 2 ** z * 360 - 180}.items()}
-    detail = tiles.get("detail_min")  # 補細節的縮放（只畫了景點附近）：缺的大圖由下層放大補上
-    if detail is not None and (type(detail) is not int or detail not in zs or detail <= fine):
-        raise Problem(f"{where}：cache/base/tiles.json 的 detail_min 無效")
-    base = {"fine": bounds(zs[-1]), "wide": bounds(tiles["fine_min"] - 1),
-            "tiles": {"date": tiles["date"], "fine_min": tiles["fine_min"], "max": zs[-1], "atlas": tiles["atlas"],
-                      "ranges": tiles["ranges"], "have": tiles["have"], "v": versions,
-                      **({"detail_min": detail} if detail is not None else {})}}
+    base = vector_base(tiles, base_dir, where) | {"store": t.config["storage_prefix"], "start": start_box(data)}
     # 地名（base/places.json，basemap_tiles.py 產生）：圖磚裡不畫字，地圖頁照分級畫
-    base["places"] = json.loads((t.cache / "base" / "places.json").read_text(encoding="utf-8"))
+    base["places"] = json.loads((base_dir / "places.json").read_text(encoding="utf-8"))
     if not isinstance(base["places"], list):
         raise Problem(f"{where}：cache/base/places.json 要是陣列")
     return finish(t, data, geo, labels, base, roads_path, has_road_data, where)
+
+
+def box_bounds(box) -> dict:
+    w, s, e, n = box
+    return {"north": n, "south": s, "west": w, "east": e}
+
+
+def valid_box(box) -> bool:
+    return (isinstance(box, list) and len(box) == 4 and all(type(v) in (int, float) for v in box)
+            and -180 <= box[0] < box[2] <= 180 and -90 <= box[1] < box[3] <= 90)
+
+
+def vector_base(tiles: dict, base_dir, where: str) -> dict:
+    """向量底圖（basemap_tiles.py 產生的 tiles.json、data.bin、preview.webp）：檢查格式，整理成頁面的 BASE。
+    每段的位置要落在 data.bin 裡；頁面用它們讀發布的 base/data.txt（data.bin 的 base64）的一部分（HTTP Range）。"""
+    bad = lambda what: Problem(f"{where}：cache/base/tiles.json 的{what}格式錯誤")
+    sets, index = tiles.get("sets"), tiles.get("index")
+    if not isinstance(sets, dict) or not sets or any(k not in ("w", "f", "d", "h") or not isinstance(v, list) or len(v) != 2
+                                                    or not all(type(z) is int and 0 <= z <= 22 for z in v) or v[0] > v[1] for k, v in sets.items()):
+        raise bad("縮放範圍")
+    if not ("w" in sets or "f" in sets):
+        raise bad("縮放範圍")
+    for key in ("wide", "fine"):
+        if not valid_box(tiles.get(key)):
+            raise bad("範圍")
+    size = (base_dir / "data.bin").stat().st_size
+    if not isinstance(index, dict) or not all(
+            isinstance(k, str) and re.fullmatch(r"[wfdh]/\d+/\d+/\d+|rail", k) and isinstance(v, list) and len(v) == 2
+            and all(type(n) is int and n >= 0 for n in v) and v[0] % 3 == 0 and v[0] + v[1] <= size for k, v in index.items()):
+        raise bad("圖磚索引")
+    if not isinstance(tiles.get("date"), str) or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", tiles["date"]):
+        raise bad("資料日期")
+    base = {"vector": True, "date": tiles["date"], "v": file_version(base_dir / "data.bin"),
+            "wide": box_bounds(tiles["wide"]), "fine": box_bounds(tiles["fine"]), "sets": sets, "index": index,
+            "max": max(v[1] for k, v in sets.items() if k != "h")}
+    preview = base_dir / "preview.webp"
+    if preview.is_file() and valid_box(tiles.get("preview")):
+        base["pv"] = {"src": "data:image/webp;base64," + base64.b64encode(preview.read_bytes()).decode(), "b": tiles["preview"]}
+    return base
+
+
+def start_box(data: dict) -> list:
+    """地圖頁打開時「全程」的範圍 [西, 南, 東, 北]：行程（itinerary.json）排了的點，不到兩個就用所有地點。
+    頁面用它估第一個畫面，先讀那幾張圖磚。"""
+    spots = {s["id"]: s for s in data["spots"]}
+    ids = {i for day in data["trip"]["preset"].values() for i in [*day.get("ids", []), *([day["stay"]] if day.get("stay") else [])]}
+    pts = [spots[i] for i in ids if i in spots]
+    if len(pts) < 2:
+        pts = data["spots"]
+    lat = [s["lat"] for s in pts]; lon = [s["lon"] for s in pts]
+    return [round(min(lon), 4), round(min(lat), 4), round(max(lon), 4), round(max(lat), 4)]
 
 
 def blank_bounds(spots: list[dict]) -> dict:
