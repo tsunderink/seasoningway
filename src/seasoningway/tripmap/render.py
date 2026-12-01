@@ -108,10 +108,9 @@ def load_page(t: MapTrip, data: dict) -> MapPage:
         for value in values:
             if not isinstance(value, str) or not re.fullmatch(r"\d+/\d+", value):
                 raise Problem(f"{where}：cache/base/tiles.json 的圖磚索引格式錯誤")
-            for theme in ("light", "dark"):
-                relative = f"base/tiles/{theme}/{zoom}/{value.replace('/', '-')}.webp"
-                if not (t.cache / relative).is_file():
-                    raise Problem(f"{where}：缺少 cache/{relative}")
+            relative = f"base/tiles/light/{zoom}/{value.replace('/', '-')}.webp"  # 深色由頁面調色，以前畫的深色圖磚不用
+            if not (t.cache / relative).is_file():
+                raise Problem(f"{where}：缺少 cache/{relative}")
 
     def bounds(z):
         x0, x1, y0, y1 = tiles["ranges"][str(z)]
@@ -121,9 +120,13 @@ def load_page(t: MapTrip, data: dict) -> MapPage:
         # 四捨五入：各平台的數學函式庫最後一位可能不同（Windows 和 Linux 產生的頁面要一樣）
         return {k: round(v, 6) for k, v in {"north": lat(y0), "south": lat(y1 + 1), "west": x0 / 2 ** z * 360 - 180,
                                              "east": (x1 + 1) / 2 ** z * 360 - 180}.items()}
+    detail = tiles.get("detail_min")  # 補細節的縮放（只畫了景點附近）：缺的大圖由下層放大補上
+    if detail is not None and (type(detail) is not int or detail not in zs or detail <= fine):
+        raise Problem(f"{where}：cache/base/tiles.json 的 detail_min 無效")
     base = {"fine": bounds(zs[-1]), "wide": bounds(tiles["fine_min"] - 1),
             "tiles": {"date": tiles["date"], "fine_min": tiles["fine_min"], "max": zs[-1], "atlas": tiles["atlas"],
-                      "ranges": tiles["ranges"], "have": tiles["have"]}}
+                      "ranges": tiles["ranges"], "have": tiles["have"],
+                      **({"detail_min": detail} if detail is not None else {})}}
     # 地名（base/places.json，basemap_tiles.py 產生）：圖磚裡不畫字，地圖頁照分級畫
     base["places"] = json.loads((t.cache / "base" / "places.json").read_text(encoding="utf-8"))
     if not isinstance(base["places"], list):

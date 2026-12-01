@@ -164,7 +164,7 @@
         "fine": {"type": "array", "items": {"type": "integer"}, "minItems": 5, "maxItems": 5},
         "name_langs": {"type": "array", "items": {"type": "string", "pattern": "^[A-Za-z-]+$"}, "description": "地名優先用的語言（OSM 的 name:<語言>，例如 zh-Hant、en），照順序取第一個有的；沒寫或都沒有＝當地寫法"},
         "wide_zooms": {"type": "array", "items": {"type": "integer"}, "minItems": 2, "maxItems": 2, "description": "[最小, 最大]，沒寫＝[4, 7]"},
-        "fine_zooms": {"type": "array", "items": {"type": "integer"}, "minItems": 2, "maxItems": 2, "description": "[最小, 最大]，沒寫＝[8, 10]；範圍照地點算而大圖太多時最大縮放自動降低"},
+        "fine_zooms": {"type": "array", "items": {"type": "integer"}, "minItems": 2, "maxItems": 2, "description": "[最小, 最大]，沒寫＝引擎選：從 z12 往下取塊數與大圖張數放得下的最高縮放；寫了也檢查大圖張數。街道層級的細節用 fetch basemap --detail，不寫在這裡"},
         "credits": {
           "type": "array",
           "description": "其他資料的出處（鐵路、行政區界…），列在頁尾和地圖的 © 說明",

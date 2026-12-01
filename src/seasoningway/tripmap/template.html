@@ -455,6 +455,10 @@ svg.ic { width: 1em; height: 1em; fill: none; stroke: currentColor; stroke-width
 /* 底圖：OpenStreetMap 資料畫成的圖磚（base/tiles/，basemap_tiles.py 產生，不含文字）＋縣界、縣名、地名 */
 /* 圖磚是 4×4 拼成的大圖的一塊（背景圖位移）。分數縮放時圖磚之間會露出細縫：每塊多蓋 0.6px 到鄰居上面（大圖右、下多留了 4px） */
 .basetile .leaflet-tile { width: 256.6px !important; height: 256.6px !important; background-repeat: no-repeat; }
+/* 外圍、細緻兩層裡全是海、沒存檔的大圖：填淺色的海色，深色時和圖磚一起換色（補細節那層留空，露出下層） */
+.basetile.sea .leaflet-tile { background-color: #d3e1eb; }
+/* 深色時換不了色（瀏覽器不讓讀圖片像素）的備案：反相 */
+.basetile .leaflet-tile.inv { filter: invert(1) hue-rotate(180deg); }
 path.pref-border { stroke: var(--border-line); stroke-width: 1; stroke-dasharray: 3 3; fill: none; stroke-opacity: .9; }
 .city span, .pref-name span { position: absolute; transform: translate(-50%, -50%); white-space: nowrap; pointer-events: none;
   text-shadow: 0 0 2px var(--halo), 0 0 3px var(--halo), 0 0 4px var(--halo); }
@@ -803,7 +807,8 @@ else document.getElementById("tiles-date").textContent = BASE.tiles.date;
 // 底圖兩層圖磚：外圍（拉遠看全程）上面疊細緻（景點所在的地區）
 const FB = BASE.fine, FBOUNDS = [[FB.south, FB.west], [FB.north, FB.east]];
 const WB = BASE.wide, WBOUNDS = [[WB.south, WB.west], [WB.north, WB.east]];
-const map = L.map("map", { zoomControl: false, attributionControl: false, minZoom: 4, maxZoom: 12, zoomSnap: 0.25, zoomDelta: 0.5,
+// 補細節（景點附近畫到街道層級）時可以放大到最細那層再多一級
+const map = L.map("map", { zoomControl: false, attributionControl: false, minZoom: 4, maxZoom: BASE.blank ? 12 : Math.max(12, BASE.tiles.max + 1), zoomSnap: 0.25, zoomDelta: 0.5,
   maxBounds: WBOUNDS, maxBoundsViscosity: 1 }).setView([PAGE.view.lat, PAGE.view.lon], PAGE.view.zoom);
 // 最小縮放＝外圍底圖剛好填滿地圖框，不會看到底圖邊緣
 const fitMinZoom = () => { map.setMinZoom(Math.ceil(map.getBoundsZoom(WBOUNDS, true) * 4) / 4); };
@@ -819,18 +824,83 @@ function zoomCls() {
 map.on("zoomend", zoomCls);
 let baseLayers = [], dayLayers = [], pinLayer, pinIndex = {}, cityMarks = [];
 // 底圖圖磚：每 A×A 張拼成一張大圖（artifact 檔案數有上限），每張圖磚是一個 div、背景用大圖位移到那一塊。
-// 全是海的大圖沒有存檔（tiles.json 的 have 沒列），div 留空，露出地圖背景的海色
+// 全是海的大圖沒有存檔（tiles.json 的 have 沒列），圖磚只填海色
 const HAVE = new Set(Object.entries(BASE.blank ? {} : BASE.tiles.have).flatMap(([z, l]) => l.map(k => z + "/" + k)));
-const atlasLoad = {};
-const loadAtlas = url => atlasLoad[url] || (atlasLoad[url] = new Promise(res => { const i = new Image(); i.onload = i.onerror = () => res(); i.src = url; }));
+// 圖片載入後留著：深色時每張圖磚從這裡取像素換色
+// 只留最近用到的幾張（一張解碼後約 16 MB，全部留著手機會被系統關掉分頁）；丟掉的再用到時從瀏覽器快取重新載入。
+// 還有圖磚在等的不丟（畫面上同時要用的大圖可能比 ATLAS_KEEP 多，丟了會一直重新解碼）
+const atlasLoad = new Map(), ATLAS_KEEP = 6;
+const loadAtlas = url => {
+  let a = atlasLoad.get(url);
+  if (a) atlasLoad.delete(url);
+  else a = { n: 0, p: new Promise(res => { const i = new Image(); i.onload = () => res(i); i.onerror = () => res(null); i.src = url; }) };
+  atlasLoad.set(url, a); a.n++; trimAtlas();
+  return a.p.then(img => { a.n--; trimAtlas(); return img; });  // 等的圖磚都拿到了：這時才丟得掉
+};
+function trimAtlas() { for (const [k, v] of atlasLoad) { if (atlasLoad.size <= ATLAS_KEEP) break; if (!v.n) atlasLoad.delete(k); } }
+// 換好色的圖磚也留最近的一些（一塊約 1 MB）：來回移動時不用每次重算
+const darkTiles = new Map(), DARK_KEEP = 48;
+// 深色底圖：不另外畫一套，淺色圖磚逐點換成深色配色。淺色配色（basemap_tiles.html）的每個顏色對到地圖頁深色的對應色，
+// 像素取附近配色的加權平均，再保留和配色的差（乘 DARK_K）：山影、反鋸齒的明暗方向不變，路還是比陸地亮
+const DARK_PAIRS = [["d3e1eb", "0e1b25"], ["f5f3ee", "1e2833"], ["e6ecdc", "1d2a2e"], ["e1ead8", "1d2a2e"], ["f2f1e8", "212b35"], ["ebe8e2", "262f39"],
+  ["d29a4e", "4a3a24"], ["f4c57a", "a07a45"], ["d9c48c", "2b333c"], ["fdf3cf", "6b6656"], ["ffffff", "3c4652"], ["dcd6cb", "262e37"], ["8d96a3", "6d7887"], ["6f7c8e", "8d99a9"]];
+const DARK_K = .6, DARK_SIG = 10;
+let darkLut = null;  // 每個顏色（各取 5 bit）的常數項：深色＝表裡的值＋DARK_K × 原色，原色不量化所以漸層不起階
+function darkTable() {
+  if (darkLut) return darkLut;
+  const hex = h => [0, 2, 4].map(i => parseInt(h.slice(i, i + 2), 16)), P = DARK_PAIRS.map(([l, d]) => [hex(l), hex(d)]);
+  darkLut = new Float32Array(32768 * 3);
+  for (let n = 0; n < 32768; n++) {
+    const c = [(n >> 10) * 8 + 4, (n >> 5 & 31) * 8 + 4, (n & 31) * 8 + 4];
+    const d2 = P.map(([l]) => (c[0] - l[0]) ** 2 + (c[1] - l[1]) ** 2 + (c[2] - l[2]) ** 2), m = Math.min(...d2);
+    let ws = 0; const acc = [0, 0, 0];
+    P.forEach(([l, d], i) => { const w = Math.exp(-(d2[i] - m) / (2 * DARK_SIG ** 2)); ws += w; for (let k = 0; k < 3; k++) acc[k] += w * (d[k] - DARK_K * l[k]); });
+    for (let k = 0; k < 3; k++) darkLut[n * 3 + k] = acc[k] / ws;
+  }
+  return darkLut;
+}
+function darken(px) {
+  const T = darkTable();
+  for (let p = 0; p < px.length; p += 4) {
+    const n = ((px[p] >> 3) << 10 | (px[p + 1] >> 3) << 5 | px[p + 2] >> 3) * 3;
+    px[p] = T[n] + DARK_K * px[p]; px[p + 1] = T[n + 1] + DARK_K * px[p + 1]; px[p + 2] = T[n + 2] + DARK_K * px[p + 2];
+  }
+}
+// 沒存檔的全海大圖在深色時填的顏色：淺色的海色換色後的結果，和換色後圖磚裡的海一樣
+const darkSea = () => { const px = new Uint8ClampedArray([211, 225, 235, 255]); darken(px); return "rgb(" + px[0] + "," + px[1] + "," + px[2] + ")"; };
 const BaseTiles = L.TileLayer.extend({ createTile(c, done) {
-  const d = document.createElement("div"), A = BASE.tiles.atlas, r = BASE.tiles.ranges[c.z];
+  const A = BASE.tiles.atlas, r = BASE.tiles.ranges[c.z], dark = isDark();
+  const d = document.createElement(dark ? "canvas" : "div");
   const i = r ? c.x - r[0] : -1, j = r ? c.y - r[2] : -1, ax = Math.floor(i / A), ay = Math.floor(j / A);
-  if (!r || i < 0 || j < 0 || !HAVE.has(c.z + "/" + ax + "/" + ay)) { setTimeout(() => done(null, d), 0); return d; }
+  if (!r || i < 0 || j < 0 || !HAVE.has(c.z + "/" + ax + "/" + ay)) {
+    if (dark && this.options.className.includes("sea")) d.style.backgroundColor = darkSea();
+    setTimeout(() => done(null, d), 0); return d;
+  }
   const url = this._url.replace("{z}", c.z).replace("{a}", ax + "-" + ay);
-  d.style.backgroundImage = "url(" + url + ")"; d.style.backgroundSize = (A * 256 + 2) + "px";
-  d.style.backgroundPosition = -(i % A) * 256 + "px " + -(j % A) * 256 + "px";
-  loadAtlas(url).then(() => done(null, d));
+  if (!dark) {
+    d.style.backgroundImage = "url(" + url + ")"; d.style.backgroundSize = (A * 256 + 2) + "px";
+    d.style.backgroundPosition = -(i % A) * 256 + "px " + -(j % A) * 256 + "px";
+    loadAtlas(url).then(() => done(null, d));
+    return d;
+  }
+  // 深色：從大圖切這塊（512px 加 1px 讓圖磚多蓋到鄰居上），換色後畫進這塊的 canvas
+  d.width = d.height = 513;
+  const key = c.z + "/" + c.x + "/" + c.y, x = d.getContext("2d", { willReadFrequently: true }), hit = darkTiles.get(key);
+  if (hit) {
+    darkTiles.delete(key); darkTiles.set(key, hit);
+    x.putImageData(hit, 0, 0); setTimeout(() => done(null, d), 0); return d;
+  }
+  loadAtlas(url).then(img => {
+    if (img) {
+      x.drawImage(img, (i % A) * 512, (j % A) * 512, 513, 513, 0, 0, 513, 513);
+      try {
+        const px = x.getImageData(0, 0, 513, 513); darken(px.data); x.putImageData(px, 0, 0);
+        darkTiles.set(key, px);
+        while (darkTiles.size > DARK_KEEP) darkTiles.delete(darkTiles.keys().next().value);
+      } catch (e) { d.classList.add("inv"); }
+    }
+    done(null, d);
+  });
   return d;
 } });
 // 地名分級看「畫面涵蓋多大範圍」（度數，取經度寬、緯度高 × 1.25 較大的那個），不看縮放數字：手機、iPad、桌面看到的密度一樣。
@@ -857,10 +927,12 @@ function syncPlaces(span) {
 function drawBase() {
   baseLayers.forEach(l => l.remove()); cityMarks = [];
   const opt = (cls, extra) => Object.assign({ pane: "basevec", renderer: baseRenderer, interactive: false, className: cls }, extra || {});
-  const url = "base/tiles/" + (isDark() ? "dark" : "light") + "/{z}/{a}.webp", fz = BASE.blank ? 0 : BASE.tiles.fine_min;
+  const url = "base/tiles/light/{z}/{a}.webp", T = BASE.blank ? {} : BASE.tiles, fz = T.fine_min, dz = T.detail_min;
+  // 外圍、細緻兩層全是海的地方填海色；補細節那層只畫了景點附近，沒畫的地方留空，露出細緻層放大的圖
   baseLayers = BASE.blank ? [] : [
-    new BaseTiles(url, { minNativeZoom: 4, maxNativeZoom: fz - 1, bounds: WBOUNDS, className: "basetile" }),
-    new BaseTiles(url, { minZoom: fz - .5, minNativeZoom: fz, maxNativeZoom: BASE.tiles.max, bounds: FBOUNDS, className: "basetile" }),
+    new BaseTiles(url, { minNativeZoom: 4, maxNativeZoom: fz - 1, bounds: WBOUNDS, className: "basetile sea" }),
+    new BaseTiles(url, { minZoom: fz - .5, minNativeZoom: fz, maxNativeZoom: dz ? dz - 1 : T.max, bounds: FBOUNDS, className: "basetile sea" }),
+    ...(dz ? [new BaseTiles(url, { minZoom: dz - .5, minNativeZoom: dz, maxNativeZoom: T.max, bounds: FBOUNDS, className: "basetile" })] : []),
   ];
   baseLayers.push(
     // 縣界合成一條 SVG 路徑：地圖每移動一次，Leaflet 要重新裁切、重畫每條線，條數多了整頁會卡
