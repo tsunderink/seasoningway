@@ -140,7 +140,8 @@ async function headerCards(browser, url) {
   return out;
 }
 
-// 外觀：系統是深色時選淺色，重新整理後照舊、比 claude.ai 檢視器的 data-theme 優先；選回跟隨系統就清掉設定
+// 外觀：系統是深色時選淺色，重新整理後照舊、比 claude.ai 檢視器的 data-theme 優先；選回跟隨系統就清掉設定；
+// 選只有淺色的版型就固定淺色、藏起深淺開關，選回標準恢復原本的深淺
 async function appearance(browser, url) {
   const ctx = await browser.newContext({ viewport: SIZES.phone, colorScheme: 'dark' });
   try {
@@ -149,7 +150,9 @@ async function appearance(browser, url) {
     await page.goto(url, { waitUntil: 'domcontentloaded' });
     const state = () => page.evaluate(() => ({ dark: isDark(), attr: document.documentElement.getAttribute('data-sw-theme'),
       saved: localStorage.getItem('seasoningway-theme'), bg: getComputedStyle(document.body).backgroundColor,
-      open: !document.getElementById('appear-pop').hidden }));
+      open: !document.getElementById('appear-pop').hidden, tpl: document.documentElement.getAttribute('data-template'),
+      savedTpl: localStorage.getItem('seasoningway-template'), fonts: [...document.querySelectorAll('link[id^="font-"]')].map(l => l.id),
+      modes: !!document.querySelector('[data-mode="light"]').offsetParent, loNote: !document.getElementById('lo-note').hidden }));
     const btn = page.getByRole('button', { name: '外觀' });
     const box = await btn.boundingBox();
     const r = { system: await state(), button: box && box.x >= 0 && box.x + box.width <= SIZES.phone.width };
@@ -164,6 +167,13 @@ async function appearance(browser, url) {
     await btn.click();
     await page.getByRole('radio', { name: '跟隨系統' }).click();
     r.auto = await state();
+    await page.getByRole('radio', { name: '小鎮插畫' }).click();  // 版型只有淺色：固定淺色、藏起深淺開關、這時才載入字體
+    r.town = await state();
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    r.townReloaded = await state();
+    await btn.click();
+    await page.getByRole('radio', { name: '標準' }).click();
+    r.standard = await state();
     return r;
   } finally {
     await ctx.close();

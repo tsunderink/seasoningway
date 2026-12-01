@@ -500,6 +500,13 @@ class MapTest(unittest.TestCase):
         self.assertFalse(look["closed"]["open"])  # Esc 關掉選單
         self.assertEqual((look["reloaded"]["dark"], look["reloaded"]["bg"]), (False, look["light"]["bg"]))  # 重新整理照舊，檢視器的 data-theme 不蓋過
         self.assertEqual({k: look["auto"][k] for k in ("dark", "attr", "saved")}, {"dark": True, "attr": None, "saved": None})
+        self.assertEqual(look["system"]["fonts"], [])  # 標準版型不載入版型字體
+        keys = ("dark", "attr", "saved", "tpl", "savedTpl", "fonts", "modes", "loNote")
+        town = {"dark": False, "attr": "light", "saved": None, "tpl": "town", "savedTpl": "town", "fonts": ["font-town"], "modes": False, "loNote": True}
+        self.assertEqual({k: look["town"][k] for k in keys}, town)
+        self.assertEqual({k: look["townReloaded"][k] for k in keys if k not in ("modes", "loNote")}, {k: town[k] for k in town if k not in ("modes", "loNote")})
+        self.assertEqual({k: look["standard"][k] for k in keys}, {"dark": True, "attr": None, "saved": None, "tpl": None, "savedTpl": None,
+                                                                 "fonts": ["font-town"], "modes": True, "loNote": False})
         saved = result["desktop"]["saved"]
         self.assertEqual(saved["local"], {"stops": [], "stays": []})
         self.assertEqual(saved["remote"], {"stops": [], "stays": [["0", "inn"]]})
