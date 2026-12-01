@@ -95,6 +95,8 @@ class MapTest(unittest.TestCase):
             {"id": "garden", "item": "還沒訂的", "status": "待訂", "place": "station"},
             {"id": "pass", "item": "周遊券", "status": "待訂", "date": "2099-01-01", "book_on": "2098-12-01",
              "when": "2098-12-01 前，開賣日 2098-11-15", "platform": "[售票網](https://example.com/pass)"},
+            {"id": "ferry", "item": "渡輪", "status": "待訂", "date": "2099-01-01", "end_date": "2099-01-03", "book_on": "2098-12-05",
+             "when": "2098-12-05 開賣"},  # book_on 是開賣日：左欄不寫「前」；跨好幾天，最後一天前都列
             {"id": "dinner", "item": "晚餐預約", "status": "看需要", "date": "2099-01-02", "book_on": "2098-12-20", "when": "2098-12-20 前，假日常客滿"},
             {"id": "skip", "item": "不用了", "status": "不需要"},
             {"id": "flight", "item": "機票", "status": "已訂"}]})
@@ -143,6 +145,7 @@ class MapTest(unittest.TestCase):
                                             {"i": "還沒訂的", "k": "待訂"},
                                             {"i": "周遊券", "k": "待訂", "d": "2099-01-01", "b": "2098-12-01", "w": "2098-12-01 前，開賣日 2098-11-15",
                                              "p": "售票網", "pu": "https://example.com/pass"},
+                                            {"i": "渡輪", "k": "待訂", "d": "2099-01-01", "e": "2099-01-03", "b": "2098-12-05", "w": "2098-12-05 開賣"},
                                             {"i": "晚餐預約", "k": "看需要", "d": "2099-01-02", "b": "2098-12-20", "w": "2098-12-20 前，假日常客滿"}]})
         self.assertEqual(data["page"]["view"], {"lat": 35.0, "lon": 135.0, "zoom": 6})
         self.assertEqual(data["page"]["texts"]["region_word"], "地區")
@@ -501,7 +504,8 @@ class MapTest(unittest.TestCase):
         cards = result["desktop"]["cards"]
         before = " ".join(cards["2098-11-01"]["text"].split())
         self.assertIn("出發倒數61天1/1（四）出發・33 天 32 晚", before)
-        order = ["還有 2 件要訂", "盡早", "還沒訂的", "12/1（一）前", "周遊券", "開賣日 11/15・售票網 ↗", "看需要", "晚餐預約", "12/20 前，假日常客滿"]
+        order = ["還有 3 件要訂", "盡早", "還沒訂的", "12/1（一）前", "周遊券", "開賣日 11/15・售票網 ↗", "12/5（五）渡輪開賣",
+                 "看需要", "晚餐預約", "12/20 前，假日常客滿"]
         at = [before.find(t) for t in order]
         self.assertNotIn(-1, at, before)
         self.assertEqual(at, sorted(at), before)  # 沒寫 book_on 的最前面，看需要排最後；和左欄重複的日期拿掉
@@ -509,12 +513,16 @@ class MapTest(unittest.TestCase):
             self.assertNotIn(word, before)
         self.assertEqual(cards["2098-11-01"]["late"], [])
         self.assertIn("明天出發", cards["2098-12-31"]["text"])
-        self.assertEqual(cards["2098-12-31"]["late"], ["已過 12/1（一）"])  # 看需要的過了 book_on 也不警示
+        self.assertNotIn("12/5（五）前", before)
+        self.assertEqual(cards["2098-12-31"]["late"], ["已過 12/1（一）", "已過 12/5（五）"])  # 看需要的過了 book_on 也不警示
+        self.assertIn("今天・第 2 天", cards["2098-12-31"]["nextDay"])  # 頁面開著過夜，回到頁面時重算
         during = " ".join(cards["2099-01-02"]["text"].split())
         self.assertIn("今天・第 2 天，1/2（五）", during)
         self.assertIn("第一站temple 名稱", during)
         self.assertIn("今晚住 inn 名稱", during)
         self.assertNotIn("周遊券", during)  # 使用日過了就不列
+        self.assertIn("渡輪", during)  # 跨好幾天的，最後一天前都列
+        self.assertEqual(cards["2099-01-02"]["focused"], "dayhead-1")  # 跳過去後焦點在那天的標題
         self.assertEqual(cards["2099-01-02"]["activeDay"], 1)
         self.assertNotIn("出發倒數", cards["2099-02-10"]["text"])
         self.assertNotIn("今天", cards["2099-02-10"]["text"])

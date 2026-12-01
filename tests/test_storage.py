@@ -100,6 +100,16 @@ class ProjectFolderTest(ProjectFolderBase):
         result = self.cli("init")
         self.assertEqual(result.returncode, 1)
         self.assertIn("已有旅程資料", result.stderr)
+        # 已有 data.git 的路徑沒經過前兩張卡：換位置時要用的第二張卡和發卡規則都附上
+        self.assertIn(storage.where_card(True), result.stderr)
+        self.assertIn(storage.CARD_RULES, result.stderr)
+        self.assertIn(storage.RELAY, result.stderr)
+
+    def test_card_numbers(self):
+        self.assertTrue(storage.card(9, "訊息", "問題", []).startswith("第九張卡"))
+        for n in (0, 10):
+            with self.assertRaises(ValueError):
+                storage.card(n, "訊息", "問題", [])
 
     def test_init_preview_prints_the_paste_steps_and_creates_nothing(self):
         self.folder.mkdir()
@@ -113,6 +123,10 @@ class ProjectFolderTest(ProjectFolderBase):
         self.assertIn("等修改工具回傳結果後才回覆", output)  # 主對話沒拿到結果就回報完成
         self.assertIn("只說「完成」而沒有貼出那一行時", output)
         self.assertIn("不要叫他去 Project settings", output)  # 手機版沒有這個欄位
+        self.assertIn("沒有主對話可以轉交時", output)
+        self.assertIn(storage.CARD_RULES, output)  # 直接跑 --preview 的 agent 沒看過前兩張卡的規則
+        self.assertIn(storage.RELAY, output)
+        self.assertIn("第二張卡的規格（重新發時用）：\n" + storage.where_card(True), output)
         self.assertIn("補上後沿用已建立的資料", output)
         self.assertIn("「幫我把下面這段加進 Project instructions：」", output)  # 寫入被擋時的備案
         self.assertIn(f"python3 {self.folder.as_posix()}/seasoningway/sw.py status`", output)  # 確認用的文字

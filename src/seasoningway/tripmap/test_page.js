@@ -133,7 +133,11 @@ async function headerCards(browser, url) {
     const r = await page.evaluate(() => ({ text: document.getElementById('summary').textContent, hidden: document.getElementById('summary').hidden,
       late: Array.from(document.querySelectorAll('#summary .late'), e => e.textContent) }));
     const go = page.getByRole('button', { name: '看今天的行程' });
-    if (await go.count()) { await go.click(); r.activeDay = await page.evaluate(() => activeDay); }
+    if (await go.count()) { await go.click(); Object.assign(r, await page.evaluate(() => ({ activeDay, focused: document.activeElement.id }))); }
+    if (today === '2098-12-31') {  // 開著過夜：回到頁面時重算
+      await page.clock.setFixedTime(new Date('2099-01-02T08:00:00'));
+      r.nextDay = await page.evaluate(() => { document.dispatchEvent(new Event('visibilitychange')); return document.getElementById('summary').textContent; });
+    }
     out[today] = r;
     await ctx.close();
   }
