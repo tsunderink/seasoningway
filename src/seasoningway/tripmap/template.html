@@ -26,6 +26,97 @@ function swTemplate(t) {
 let swSaved = null; try { swSaved = localStorage.getItem("seasoningway-template"); } catch (e) {}
 try { swTemplate(swSaved); } catch (e) {}  // 出錯也要讓頁面照常顯示（用預設的標準版型）
 </script>
+<script>
+// 底圖：向量圖磚（cache/base/，basemap_tiles.py 準備）由 MapLibre 在頁面上畫，見下方 glStyle。所有圖磚接成一個檔 base/data.txt（base64），
+// BASE.index 記每段的位置；只用 HTTP Range 讀畫面要的那幾段（相鄰的合成一次請求），讀過的存在瀏覽器（IndexedDB），再開頁面不重新下載。
+// 主機不支援 Range（回 200）時整個檔下載一次再切。頁面一開就開始讀第一個畫面要的圖磚，和繪圖程式（MapLibre，約 220 KB）同時下載
+const BASE = /*__BASE__*/null;
+const SWB = BASE && BASE.vector ? (() => {
+  const T = { ok: 0, fail: 0, hit: 0, reqs: 0, drawn: 0 }, KEY = BASE.store + ":base/data.txt#" + BASE.v + "/", FILE = "base/data.txt";
+  const db = new Promise(res => {
+    try { const q = indexedDB.open("seasoningway-files", 1); q.onupgradeneeded = () => q.result.createObjectStore("files"); q.onsuccess = () => res(q.result); q.onerror = q.onblocked = () => res(null); }
+    catch (e) { res(null); }
+    setTimeout(() => res(null), 1500);  // 瀏覽器的儲存卡住時不等
+  });
+  const many = (mode, f) => db.then(d => d && new Promise(res => {
+    try { const tx = d.transaction("files", mode), out = f(tx.objectStore("files")); tx.oncomplete = () => res(out.map(q => q.result)); tx.onerror = tx.onabort = () => res(null); }
+    catch (e) { res(null); }
+  }));
+  const pad = n => Math.ceil(n / 3) * 3;
+  const bytes = s => { const b = atob(s), u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return u; };
+  const P = {}; let queue = [], timer = 0, whole = null;
+  // 每段一個 Promise：Uint8Array＝資料，null＝沒有這段（例如全是海），undefined＝讀不到（下次再試）
+  function want(ids) {
+    for (const id of ids) {
+      if (P[id]) continue;
+      const ix = BASE.index[id];
+      if (!ix) { P[id] = Promise.resolve(null); continue; }
+      let res; P[id] = new Promise(r => { res = r; }); queue.push([id, ix[0], ix[1], res]);
+    }
+    if (queue.length && !timer) timer = setTimeout(flush, 4);  // 同一刻要的合成一批，相鄰的一次讀
+  }
+  const done = (it, v) => { if (v) { T.ok++; it[3](v); } else { T.fail++; delete P[it[0]]; it[3](undefined); } };
+  async function fromWhole(items) {
+    let t = null; try { t = await whole; } catch (e) {}
+    items.forEach(it => done(it, t && bytes(t.slice(it[1] / 3 * 4, (it[1] + pad(it[2])) / 3 * 4)).slice(0, it[2])));
+  }
+  async function read(g) {
+    if (whole) return fromWhole(g);
+    const a = g[0][1], b = Math.max(...g.map(it => it[1] + pad(it[2]))), ctl = new AbortController();
+    let r = null;
+    try { r = await fetch(FILE, { headers: { Range: "bytes=" + a / 3 * 4 + "-" + (b / 3 * 4 - 1) }, signal: ctl.signal }); } catch (e) {}
+    if (r && r.status === 200) {  // 不支援 Range：第一個回來的整個讀完，其他的取消
+      if (whole) ctl.abort(); else whole = r.text();
+      return fromWhole(g);
+    }
+    let u = null;
+    if (r && r.status === 206) { try { u = bytes(await r.text()); T.reqs++; } catch (e) {} }
+    const got = g.map(it => u && u.slice(it[1] - a, it[1] - a + it[2]));
+    g.forEach((it, i) => done(it, got[i]));
+    if (u) many("readwrite", s => g.map((it, i) => s.put(got[i], KEY + it[0])));
+  }
+  async function flush() {
+    timer = 0; const items = queue; queue = [];
+    const saved = await many("readonly", s => items.map(it => s.get(KEY + it[0]))) || [];
+    const miss = items.filter((it, i) => { const v = saved[i]; if (v instanceof Uint8Array) { T.hit++; T.ok++; it[3](v); return false; } return true; });
+    miss.sort((p, q) => p[1] - q[1]);
+    const groups = []; let g = null, end = 0;
+    for (const it of miss) {  // 前後相距 32 KB 內、一次不超過 400 KB 的合成一次請求；相同內容（位置相同）的一起讀
+      if (g && it[1] < end + 32768 && it[1] + it[2] - g[0][1] < 400000) g.push(it); else groups.push(g = [it]);
+      end = Math.max(end, it[1] + pad(it[2]));
+    }
+    groups.forEach(read);
+  }
+  // 第一個畫面：照地圖頁打開時「全程」的範圍（BASE.start）和地圖框的大小（桌面在左、手機在上）估縮放，先讀那幾張圖磚、山影和鐵路
+  try {
+    const desk = innerWidth >= 960, W = desk ? innerWidth - Math.min(Math.max(380, innerWidth * .42), 620) : innerWidth;
+    const H = desk ? innerHeight - 96 : Math.max(200, innerHeight * .36);
+    const mx = lon => (lon + 180) / 360, my = lat => { const s = Math.sin(lat * Math.PI / 180); return .5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI); };
+    const [w, s, e, n] = BASE.start, cx = (mx(w) + mx(e)) / 2, cy = (my(n) + my(s)) / 2;
+    const z = Math.min(Math.log2((W - 92) / (Math.max(mx(e) - mx(w), 1e-6) * 256)), Math.log2((H - 48) / (Math.max(my(s) - my(n), 1e-6) * 256)), 10) - 1;
+    const ids = [];
+    const cover = (set, tz) => {
+      const px = 512 * 2 ** (z - tz), n2 = 2 ** tz;
+      for (let x = Math.floor((cx * n2 * px - W / 2) / px); x <= Math.floor((cx * n2 * px + W / 2) / px); x++)
+        for (let y = Math.floor((cy * n2 * px - H / 2) / px); y <= Math.floor((cy * n2 * px + H / 2) / px); y++) ids.push(set + "/" + tz + "/" + x + "/" + y);
+    };
+    const S = BASE.sets, fz = Math.floor(z);
+    if (S.w) cover("w", Math.max(S.w[0], Math.min(fz, S.w[1])));
+    for (const k of ["f", "d"]) if (S[k] && fz >= S[k][0]) cover(k, Math.min(fz, S[k][1]));
+    if (S.h && Math.round(z + 1) >= S.h[0]) cover("h", Math.min(Math.round(z + 1), S.h[1]));
+    want(ids.concat(BASE.index.rail ? ["rail"] : []));
+  } catch (e) {}
+  return { get: id => { want([id]); return P[id]; }, T };
+})() : null;
+// 繪圖程式（MapLibre）非同步載入，不擋頁面其他部分；載好或載不到時通知地圖（whenGL）
+const swGL = { state: "", cbs: [] };
+if (SWB) document.documentElement.classList.add("glmap");
+const swGLDone = ok => { swGL.state = ok ? "ok" : "fail"; swGL.cbs.splice(0).forEach(f => f()); };
+if (SWB) {
+  const sc = document.createElement("script"); sc.async = true; sc.src = "https://cdnjs.cloudflare.com/ajax/libs/maplibre-gl/5.24.0/maplibre-gl.js";
+  sc.onload = () => swGLDone(!!window.maplibregl); sc.onerror = () => swGLDone(false); document.head.appendChild(sc);
+}
+</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <!--__DISPLAY_FONT__-->
@@ -446,13 +537,24 @@ body.dragging .tchip { border-style: dashed; border-color: color-mix(in srgb, va
 /* ── 地圖 ── */
 .leaflet-container { background: var(--sea); font-family: var(--font-body); }
 svg.ic { width: 1em; height: 1em; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex: none; }
-/* 底圖：OpenStreetMap 資料畫成的圖磚（base/tiles/，basemap_tiles.py 產生，不含文字）＋縣界、縣名、地名 */
-/* 圖磚是 4×4 拼成的大圖的一塊（背景圖位移）。分數縮放時圖磚之間會露出細縫：每塊多蓋 0.6px 到鄰居上面（大圖右、下多留了 4px） */
-.basetile .leaflet-tile { width: 256.6px !important; height: 256.6px !important; background-repeat: no-repeat; }
-/* 外圍、細緻兩層裡全是海、沒存檔的大圖：填淺色的海色，深色時和圖磚一起換色（補細節那層留空，露出下層） */
-.basetile.sea .leaflet-tile { background-color: #d3e1eb; }
-/* 深色時換不了色（瀏覽器不讓讀圖片像素）的備案：反相 */
-.basetile .leaflet-tile.inv { filter: invert(1) hue-rotate(180deg); }
+/* 底圖：向量圖磚由 MapLibre 畫在 Leaflet 的 glbase 圖層（canvas），上面是縣界、縣名、地名（不在圖磚裡） */
+.glbase { position: absolute; left: 0; top: 0; }
+.glbase .maplibregl-canvas { position: absolute; left: 0; top: 0; }
+.maplibregl-canary { background-color: salmon; }  /* MapLibre 用來確認有載入它的 CSS；其他樣式（控制項）用不到 */
+/* 預覽圖：向量底圖畫好前先顯示的低解析底圖，模糊、畫好後淡出。深色時反相成深色；畫不了向量底圖時改成清楚的留著 */
+.pvimg { filter: blur(1.5px); transition: opacity .35s; }
+.pvimg.dark { filter: invert(1) hue-rotate(180deg) brightness(.85) blur(1.5px); }
+.pvimg.sharp { filter: none; } .pvimg.dark.sharp { filter: invert(1) hue-rotate(180deg) brightness(.85); }
+.pvimg.gone { opacity: 0; }
+#maploading { display: none; position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 800; pointer-events: none;
+  align-items: center; gap: 10px; white-space: nowrap; background: var(--surface); color: var(--ink); border: 1px solid var(--rule);
+  border-radius: 999px; padding: 8px 16px; font-size: 14px; box-shadow: 0 1px 6px rgba(0,0,0,.15); transition: opacity .35s; }
+.glmap #maploading { display: flex; }
+#maploading.gone { opacity: 0; }
+#maploading .spin { width: 16px; height: 16px; border-radius: 50%; border: 2px solid var(--rule); border-top-color: var(--accent); animation: spin .8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { #maploading .spin { animation: none; } }
+@media (max-width: 959px) { body.map-hidden #maploading { display: none; } }
 path.pref-border { stroke: var(--border-line); stroke-width: 1; stroke-dasharray: 3 3; fill: none; stroke-opacity: .9; }
 .city span, .pref-name span { position: absolute; transform: translate(-50%, -50%); white-space: nowrap; pointer-events: none;
   text-shadow: 0 0 2px var(--halo), 0 0 3px var(--halo), 0 0 4px var(--halo); }
@@ -602,7 +704,6 @@ path.dayline.dim { stroke-opacity: .55; }  /* 其他天淡一點但看得到全�
 [data-template="town"] .gdir { color: var(--leaf); }
 [data-template="town"] .mapwrap { border-right: 1.5px solid var(--rule) !important; }
 [data-template="town"] #map { border-bottom: 1.5px solid var(--rule); }
-[data-template="town"] .leaflet-tile-pane { filter: saturate(.8) hue-rotate(-10deg) brightness(1.03); }
 [data-template="town"] .mc-group, [data-template="town"] .maplegend, [data-template="town"] .mapinfo { border: 1.5px solid var(--rule) !important; box-shadow: none !important; }
 [data-template="town"] .sheet { border: 1.5px solid var(--rule); }
 [data-template="town"] .sheet button.sb { border: 1.5px solid var(--rule); color: var(--ink); }
@@ -659,7 +760,6 @@ path.dayline.dim { stroke-opacity: .55; }  /* 其他天淡一點但看得到全�
 [data-template="index"] .lv-actions .chipbtn, [data-template="index"] .appear-btn, [data-template="index"] .acts a { border: 1px solid var(--rule); background: #fff; color: #212121; border-radius: 999px; box-shadow: 2px 2px 0 var(--rule); }
 [data-template="index"] .mapwrap { border-right: 1px solid var(--rule) !important; }
 [data-template="index"] #map { border-bottom: 1px solid var(--rule); }
-[data-template="index"] .leaflet-tile-pane { filter: grayscale(.85) contrast(1.05) brightness(1.05); }
 [data-template="index"] .mc-group, [data-template="index"] .maplegend, [data-template="index"] .mapinfo { border: 1px solid var(--rule) !important; box-shadow: 2px 2px 0 var(--rule) !important; border-radius: 10px; }
 [data-template="index"] .sheet { border: 1px solid var(--rule); border-radius: 16px 16px 0 0; }
 [data-template="index"] .sheet button.sb { border: 1px solid var(--rule); color: #212121; }
@@ -703,7 +803,7 @@ path.dayline.dim { stroke-opacity: .55; }  /* 其他天淡一點但看得到全�
   </div>
 </div>
 <main>
-  <div class="mapwrap"><div id="map" role="region" aria-label="路線地圖"></div></div>
+  <div class="mapwrap"><div id="map" role="region" aria-label="路線地圖"></div><div id="maploading" role="status"><span class="spin" aria-hidden="true"></span>載入地圖中⋯</div></div>
   <div class="listcol">
     <div class="fbar" id="fbar" hidden>
       <div class="tb-row" role="group" aria-label="篩選景點">
@@ -777,8 +877,7 @@ const ICONS = {
 };
 // 沒有內建圖示的類別畫圓點
 const icon = (k, cls) => '<svg class="ic' + (cls ? " " + cls : "") + '" viewBox="0 0 24 24" aria-hidden="true">' + (ICONS[k] || '<circle cx="12" cy="12" r="4"/>') + "</svg>";
-const BASE = /*__BASE__*/null;  // 底圖：外圍、細緻兩層圖磚的範圍、有哪些圖磚（base/tiles.json），和地名（base/places.json）
-// 看過的照片和底圖大圖存在瀏覽器（IndexedDB），再打開頁面時不用重新下載，漫遊時省流量。artifact 不允許 service worker，只能這樣存。
+// 看過的照片存在瀏覽器（IndexedDB），再打開頁面時不用重新下載，漫遊時省流量（底圖由 SWB 存在同一個資料庫）。artifact 不允許 service worker，只能這樣存。
 // 每個檔以「旅程・路徑・內容雜湊」為鍵：同一個網域可能放著別的旅程的頁面，照片換了內容也不會拿到舊的。
 // 瀏覽器不讓網頁存資料（或存取出錯）時照常從網路載入
 const fileDB = new Promise(res => {
@@ -794,8 +893,7 @@ function fileStore(mode, f) {
 const fileKey = (url, v) => DATA.page.storage + ":" + url + "#" + v;
 // 回傳可以放進 src 的網址：存過的用 blob: 網址，沒存過的下載後存起來；都不行就用原本的網址。
 // 只存圖片：主機對不存在的路徑回 200 的錯誤頁時，存了就一直用那份。
-// 每個檔只建一個 blob: 網址，再要時沿用（大圖被 trimAtlas 丟掉後再用到也一樣）；不 revoke：畫面上的圖磚、照片還在用，
-// 數量最多是這一版的照片和大圖數
+// 每個檔只建一個 blob: 網址，再要時沿用；不 revoke：畫面上的照片還在用，數量最多是這一版的照片數
 const fileURLs = new Map();
 function cachedURL(url, v) {
   const key = fileKey(url, v);
@@ -825,22 +923,24 @@ let minTier = 1, catOn = new Set();
 try { minTier = Number(localStorage.getItem(SK + "min-tier")) || 1; catOn = new Set(JSON.parse(localStorage.getItem(SK + "cats") || "[]").filter(k => k in CAT && k !== "base")); } catch (e) {}
 
 document.getElementById("asof").textContent = DATA.as_of;
-// 還沒畫底圖的地區（BASE.blank）：只有背景色、地區界線、路線與地點。線上圖磚接不了：artifact 不能讀外部圖片，
+// 還沒準備底圖的地區（BASE.blank）：只有背景色、地區界線、路線與地點。線上圖磚接不了：artifact 不能讀外部資料，
 // 直接打開檔案時沒有 Referer，OpenStreetMap 的圖磚伺服器會擋
 // 有路網（cache/roads.txt，BASE.roads）時路網也來自 OSM，出處照樣要看得到
 if (BASE.blank) document.getElementById("map").classList.add("no-base");
-else document.getElementById("tiles-date").textContent = BASE.tiles.date;
-// 底圖兩層圖磚：外圍（拉遠看全程）上面疊細緻（景點所在的地區）
+else document.getElementById("tiles-date").textContent = BASE.date;
+// 底圖兩層範圍：外圍（拉遠看全程）上面疊細緻（景點所在的地區）
 const FB = BASE.fine, FBOUNDS = [[FB.south, FB.west], [FB.north, FB.east]];
 const WB = BASE.wide, WBOUNDS = [[WB.south, WB.west], [WB.north, WB.east]];
-// 補細節（景點附近畫到街道層級）時可以放大到最細那層再多一級
-const map = L.map("map", { zoomControl: false, attributionControl: false, minZoom: 4, maxZoom: BASE.blank ? 12 : Math.max(12, BASE.tiles.max + 1), zoomSnap: 0.25, zoomDelta: 0.5,
+// 可以放大到最細的向量圖磚（地圖頁縮放＝向量縮放＋1）再多一級
+const map = L.map("map", { zoomControl: false, attributionControl: false, minZoom: 4, maxZoom: BASE.blank ? 12 : Math.max(12, BASE.max + 2), zoomSnap: 0.25, zoomDelta: 0.5,
   maxBounds: WBOUNDS, maxBoundsViscosity: 1 }).setView([PAGE.view.lat, PAGE.view.lon], PAGE.view.zoom);
-// 最小縮放＝外圍底圖剛好填滿地圖框，不會看到底圖邊緣
-const fitMinZoom = () => { map.setMinZoom(Math.ceil(map.getBoundsZoom(WBOUNDS, true) * 4) / 4); };
-// 圖層順序：底圖圖磚（Leaflet 的 tilePane）< 縣界 < 縣名・地名 < 路線 < 圖釘（地名是底圖的一部分，景點的小圓點也要畫在地名上面）
-[["basevec", 250], ["cities", 350], ["leads", 550]].forEach(([n, z]) => { map.createPane(n).style.zIndex = z; });
-map.getPane("cities").style.pointerEvents = "none"; map.getPane("leads").style.pointerEvents = "none";
+// 最小縮放＝外圍底圖剛好填滿地圖框，不會看到底圖邊緣。比現在還大時先不用動畫放大：setMinZoom 自己放大會用動畫，
+// 動畫結束時蓋掉這期間設的視野（例如打開時的「全程」）
+const fitMinZoom = () => { const z = Math.ceil(map.getBoundsZoom(WBOUNDS, true) * 4) / 4;
+  if (map.getZoom() < z) map.setZoom(z, { animate: false }); map.setMinZoom(z); };
+// 圖層順序：向量底圖 < 預覽圖 < 縣界 < 縣名・地名 < 路線 < 圖釘（地名是底圖的一部分，景點的小圓點也要畫在地名上面）
+[["glbase", 200], ["preview", 210], ["basevec", 250], ["cities", 350], ["leads", 550]].forEach(([n, z]) => { map.createPane(n).style.zIndex = z; });
+["glbase", "preview", "cities", "leads"].forEach(n => { map.getPane(n).style.pointerEvents = "none"; });
 const baseRenderer = L.svg({ pane: "basevec" });
 // 縮放分級：遠看時還沒排的點縮成小點，近看才顯示名稱
 function zoomCls() {
@@ -849,95 +949,142 @@ function zoomCls() {
 }
 map.on("zoomend", zoomCls);
 let baseLayers = [], dayLayers = [], pinLayer, pinIndex = {}, cityMarks = [];
-// 底圖圖磚：每 A×A 張拼成一張大圖（artifact 檔案數有上限），每張圖磚是一個 div、背景用大圖位移到那一塊。
-// 全是海的大圖沒有存檔（tiles.json 的 have 沒列），圖磚只填海色
-const HAVE = new Set(Object.entries(BASE.blank ? {} : BASE.tiles.have).flatMap(([z, l]) => l.map(k => z + "/" + k)));
-// 圖片載入後留著：深色時每張圖磚從這裡取像素換色
-// 只留最近用到的幾張（一張解碼後約 16 MB，全部留著手機會被系統關掉分頁）；丟掉的再用到時從 IndexedDB 的存檔（同一個 blob: 網址）重新解碼。
-// 還有圖磚在等的不丟（畫面上同時要用的大圖可能比 ATLAS_KEEP 多，丟了會一直重新解碼）。
-// 載入失敗的不留，下次用到再試；ATLAS_WAIT 毫秒還沒載好就當成失敗，等著的圖磚才不會一直佔著快取
-const atlasLoad = new Map(), ATLAS_KEEP = 6, ATLAS_WAIT = 60000;
-// 大圖從瀏覽器的存檔（cachedURL）取得，img.src 是 blob: 網址；淺色圖磚的背景也用它，不再向網路要一次
-const loadAtlas = (url, v) => {
-  let a = atlasLoad.get(url);
-  if (a) atlasLoad.delete(url);
-  else a = { n: 0, p: Promise.race([
-    cachedURL(url, v).then(src => new Promise(res => { const i = new Image(); i.onload = () => res(i); i.onerror = () => res(null); i.src = src; })),
-    new Promise(res => setTimeout(() => res(null), ATLAS_WAIT))]) };
-  atlasLoad.set(url, a); a.n++; trimAtlas();
-  return a.p.then(img => {  // 等的圖磚都拿到了：這時才丟得掉
-    a.n--; if (!img && atlasLoad.get(url) === a) atlasLoad.delete(url);
-    trimAtlas(); return img;
-  });
+// 向量底圖的配色：標準（淺色、深色）和兩種版型各一套；陸地、海和地圖頁的 --land、--sea 一致。高速公路橘、國道淺黃（參考 Google 地圖），鐵路灰
+const GLPAL = {
+  light: { bg: "#d3e1eb", earth: "#f5f3ee", wood: "#e6ecdc", park: "#e1ead8", farm: "#f2f1e8", urban: "#ebe8e2", water: "#d3e1eb",
+    hwCase: "#d29a4e", hw: "#f4c57a", majCase: "#d9c48c", maj: "#fdf3cf", sec: "#ffffff", secCase: "#dcd6cb", minor: "#ffffff", minorCase: "#e4dfd5",
+    rail: "#8d96a3", shin: "#6f7c8e", hill: .38, heavy: false },
+  dark: { bg: "#0e1b25", earth: "#1e2833", wood: "#1d2a2e", park: "#1d2a2e", farm: "#212b35", urban: "#262f39", water: "#0e1b25",
+    hwCase: "#4a3a24", hw: "#a07a45", majCase: "#2b333c", maj: "#6b6656", sec: "#3c4652", secCase: "#262e37", minor: "#323c47", minorCase: "#262e37",
+    rail: "#6d7887", shin: "#8d99a9", hill: .55, heavy: false },
+  town: { bg: "#bfe3ea", earth: "#f6fbf4", wood: "#cfe6c4", park: "#d9edcc", farm: "#eef5dc", urban: "#f1efe6", water: "#bfe3ea",
+    hwCase: "#1a1a1a", hw: "#ffd76e", majCase: "#1a1a1a", maj: "#ffffff", sec: "#ffffff", secCase: "#6b6b6b", minor: "#ffffff", minorCase: "#b9c4b5",
+    rail: "#1a1a1a", shin: "#1a1a1a", hill: .28, heavy: true },
+  index: { bg: "#e4ebef", earth: "#fbfbf8", wood: "#eeeeea", park: "#ececE6", farm: "#f6f6f2", urban: "#f0f0ec", water: "#e4ebef",
+    hwCase: "#212121", hw: "#ffffff", majCase: "#9a9a9a", maj: "#ffffff", sec: "#ffffff", secCase: "#c8c8c8", minor: "#ffffff", minorCase: "#dddddd",
+    rail: "#212121", shin: "#212121", hill: .28, heavy: true },
 };
-function trimAtlas() { for (const [k, v] of atlasLoad) { if (atlasLoad.size <= ATLAS_KEEP) break; if (!v.n) atlasLoad.delete(k); } }
-// 換好色的圖磚也留最近的一些（一塊約 1 MB）：來回移動時不用每次重算；切回淺色時清掉（drawBase）
-const darkTiles = new Map(), DARK_KEEP = 48;
-// 深色底圖：不另外畫一套，淺色圖磚逐點換成深色配色。淺色配色（basemap_tiles.html）的每個顏色對到地圖頁深色的對應色，
-// 像素取附近配色的加權平均，再保留和配色的差（乘 DARK_K）：山影、反鋸齒的明暗方向不變，路還是比陸地亮
-const DARK_PAIRS = [["d3e1eb", "0e1b25"], ["f5f3ee", "1e2833"], ["e6ecdc", "1d2a2e"], ["e1ead8", "1d2a2e"], ["f2f1e8", "212b35"], ["ebe8e2", "262f39"],
-  ["d29a4e", "4a3a24"], ["f4c57a", "a07a45"], ["d9c48c", "2b333c"], ["fdf3cf", "6b6656"], ["ffffff", "3c4652"], ["dcd6cb", "262e37"], ["8d96a3", "6d7887"], ["6f7c8e", "8d99a9"]];
-const DARK_K = .6, DARK_SIG = 10;
-let darkLut = null;  // 每個顏色（各取 5 bit）的常數項：深色＝表裡的值＋DARK_K × 原色，原色不量化所以漸層不起階
-function darkTable() {
-  if (darkLut) return darkLut;
-  const hex = h => [0, 2, 4].map(i => parseInt(h.slice(i, i + 2), 16)), P = DARK_PAIRS.map(([l, d]) => [hex(l), hex(d)]);
-  darkLut = new Float32Array(32768 * 3);
-  for (let n = 0; n < 32768; n++) {
-    const c = [(n >> 10) * 8 + 4, (n >> 5 & 31) * 8 + 4, (n & 31) * 8 + 4];
-    const d2 = P.map(([l]) => (c[0] - l[0]) ** 2 + (c[1] - l[1]) ** 2 + (c[2] - l[2]) ** 2), m = Math.min(...d2);
-    let ws = 0; const acc = [0, 0, 0];
-    P.forEach(([l, d], i) => { const w = Math.exp(-(d2[i] - m) / (2 * DARK_SIG ** 2)); ws += w; for (let k = 0; k < 3; k++) acc[k] += w * (d[k] - DARK_K * l[k]); });
-    for (let k = 0; k < 3; k++) darkLut[n * 3 + k] = acc[k] / ws;
+const glPal = () => { const t = document.documentElement.getAttribute("data-template"); return GLPAL[t === "town" || t === "index" ? t : isDark() ? "dark" : "light"]; };
+const zi = (...p) => ["interpolate", ["linear"], ["zoom"], ...p];
+const PARKS = ["national_park", "park", "cemetery", "protected_area", "nature_reserve", "forest", "golf_course", "wood", "scrub", "grassland", "grass",
+  "allotments", "village_green", "playground", "zoo", "garden"];
+const URBAN = ["hospital", "school", "university", "college", "industrial", "aerodrome", "pedestrian", "military", "naval_base"];
+let railData = { type: "FeatureCollection", features: [] };
+// 圖層：外圍（w）、細緻（f）、景點附近（d）三組由下往上各畫一次完整的陸地、水和道路，上層有圖磚的地方蓋掉下層，沒有的地方露出下層放大的圖。
+// 山影畫在外圍、細緻兩組的陸地上、水和道路下；景點附近那組（街道層級）不畫山影，淡出
+function glStyle() {
+  const P = glPal(), S = BASE.sets, k = P.heavy ? 1.35 : 1, sources = {}, layers = [{ id: "bg", type: "background", paint: { "background-color": P.bg } }];
+  const box = b => [b.west, b.south, b.east, b.north];
+  const notT = ["!has", "is_tunnel"], hw = ["==", "kind", "highway"];
+  const majF = ["all", ["==", "kind", "major_road"], ["in", "kind_detail", "trunk", "primary"]];
+  const secF = ["all", ["==", "kind", "major_road"], ["in", "kind_detail", "secondary", "tertiary"]];
+  const minF = ["in", "kind", "minor_road", "other"];
+  const hillTop = S.d ? S.d[0] : 99;
+  const hill = (id, minzoom, maxzoom) => ({ id, type: "raster", source: "h", minzoom, maxzoom,
+    paint: { "raster-opacity": hillTop < 99 ? zi(hillTop - 1, P.hill, hillTop, 0) : P.hill, "raster-fade-duration": 0, "raster-resampling": "linear" } });
+  if (S.h) sources.h = { type: "raster", tiles: ["sw://h/{z}/{x}/{y}"], tileSize: 256, minzoom: S.h[0], maxzoom: S.h[1], bounds: box(WB) };
+  for (const s of ["w", "f", "d"]) {
+    if (!S[s]) continue;
+    sources[s] = { type: "vector", tiles: ["sw://" + s + "/{z}/{x}/{y}"], minzoom: S[s][0], maxzoom: S[s][1], bounds: box(s === "w" ? WB : FB) };
+    const L = (id, type, layer, paint, extra) => Object.assign({ id: s + "-" + id, type, source: s, "source-layer": layer, paint }, extra || {});
+    const line = (id, filter, color, width, extra, minzoom) => L(id, "line", "roads", Object.assign({ "line-color": color, "line-width": width }, extra || {}),
+      { filter, minzoom: minzoom || 0, layout: { "line-join": "round", "line-cap": "round" } });
+    layers.push(
+      L("earth", "fill", "earth", { "fill-color": P.earth }),
+      L("cover", "fill", "landcover", { "fill-color": ["match", ["get", "kind"], "urban_area", P.urban, ["farmland", "grassland", "barren"], P.farm, "glacier", P.earth, P.wood] }),
+      L("park", "fill", "landuse", { "fill-color": P.park, "fill-opacity": zi(6, 0, 9, 1) }, { filter: ["in", "kind", ...PARKS] }),
+      L("urban", "fill", "landuse", { "fill-color": P.urban }, { filter: ["in", "kind", ...URBAN] }),
+      L("beach", "fill", "landuse", { "fill-color": P.farm }, { filter: ["in", "kind", "beach", "sand"] }));
+    if (S.h && s !== "d") layers.push(hill(s + "-hill", s === "w" ? 0 : S.f[0], s === "w" && S.f ? S.f[0] : 24));
+    layers.push(
+      L("water", "fill", "water", { "fill-color": P.water }, { filter: ["==", "$type", "Polygon"] }),
+      L("river", "line", "water", { "line-color": P.water, "line-width": zi(9, 0, 9.5, 1, 18, 12) }, { filter: ["==", "kind", "river"], minzoom: 9 }),
+      line("min_case", minF, P.minorCase, zi(12, 1.2, 15, 6), null, 12),
+      line("min", minF, P.minor, zi(12, 0.6, 15, 4.5), null, 12),
+      line("sec_case", ["all", secF, notT], P.secCase, zi(7, 0, 8, 1.6 * k, 12, 4 * k, 15, 10)),
+      line("sec", secF, P.sec, zi(7, 0, 8, 0.8 * k, 12, 2.6 * k, 15, 8)),
+      line("maj_case", ["all", majF, notT], P.majCase, zi(5, 0, 6, 1.0 * k, 9, 3.4 * k, 12, 6 * k, 15, 14)),
+      line("maj", majF, P.maj, zi(5, 0, 6, 0.5 * k, 9, 2.0 * k, 12, 4 * k, 15, 11)),
+      line("hw_case", ["all", hw, notT], P.hwCase, zi(3, 0.4, 6, 1.6 * k, 9, 3.8 * k, 12, 7 * k, 15, 16)),
+      line("hw", hw, P.hw, zi(3, 0, 5, 0.6 * k, 9, 2.3 * k, 12, 5 * k, 15, 13)));
   }
-  return darkLut;
+  // 鐵路（GeoJSON，畫在所有道路上面、高速公路下面不重要：鐵路和道路交叉處多半是高架或地下）：N02 分新幹線、JR、其他三種；OSM 的都是 jr
+  sources.rail = { type: "geojson", data: railData };
+  const dash = P.heavy ? [2, 1.5] : [1, 0];
+  const rail = (id, kind, color, width, d, minzoom) => ({ id: "rail-" + id, type: "line", source: "rail", filter: ["==", "kind", kind], minzoom,
+    paint: { "line-color": color, "line-width": width, "line-dasharray": d } });
+  layers.push(rail("other", "other", P.rail, zi(6, 0.4, 10, 1, 14, 1.8), [3, 2], 6), rail("jr", "jr", P.rail, zi(5, 0.4, 10, 1, 14, 1.8), dash, 5),
+    rail("shin", "shinkansen", P.shin, zi(4, 0.7, 10, 1.6, 14, 2.6), dash, 3));
+  return { version: 8, sources, layers };
 }
-function darken(px) {
-  const T = darkTable();
-  for (let p = 0; p < px.length; p += 4) {
-    const n = ((px[p] >> 3) << 10 | (px[p + 1] >> 3) << 5 | px[p + 2] >> 3) * 3;
-    px[p] = T[n] + DARK_K * px[p]; px[p + 1] = T[n + 1] + DARK_K * px[p + 1]; px[p + 2] = T[n + 2] + DARK_K * px[p + 2];
-  }
+// 底圖的資料：從 base/data.txt 讀（SWB），向量圖磚是 gzip，要先解開；山影是 WebP。沒有的山影給一張透明圖
+const BLANK_PNG = Uint8Array.from(atob("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYGBgAAAABQABpfZFQAAAAABJRU5ErkJggg=="), c => c.charCodeAt(0));
+const gunzip = async u => new Response(new Blob([u]).stream().pipeThrough(new DecompressionStream("gzip"))).arrayBuffer();
+// 向量底圖（MapLibre）放在 Leaflet 的一個圖層裡，跟著 Leaflet 移動、縮放：Leaflet 的縮放 z＝MapLibre 的 z−1（向量圖磚以 512px 顯示）。
+// 拖曳、捏合時每一格畫面都同步重畫；按鈕和滾輪縮放的動畫期間照 Leaflet 的圖磚一樣整張放大縮小，動畫結束再重畫
+const GLLayer = L.Layer.extend({
+  onAdd(m) {
+    this._el = L.DomUtil.create("div", "glbase leaflet-zoom-animated", m.getPane("glbase"));
+    this._size();
+    const c = m.getCenter();
+    this._gl = new maplibregl.Map({ container: this._el, style: glStyle(), interactive: false, attributionControl: false, trackResize: false,
+      center: [c.lng, c.lat], zoom: m.getZoom() - 1, fadeDuration: 0, renderWorldCopies: false });
+    this._gl.once("idle", () => glIdle(this._gl));
+    m.on("move zoom viewreset", this._sync, this); m.on("zoomanim", this._anim, this); m.on("resize", this._resize, this);
+    this._sync();
+  },
+  onRemove(m) {
+    m.off("move zoom viewreset", this._sync, this); m.off("zoomanim", this._anim, this); m.off("resize", this._resize, this);
+    this._gl.remove(); this._el.remove();
+  },
+  setStyle(st) { if (this._gl) this._gl.setStyle(st); },
+  _size() { const s = this._map.getSize(); this._el.style.width = s.x + "px"; this._el.style.height = s.y + "px"; return s; },
+  _sync() {
+    const m = this._map, c = m.getCenter();
+    L.DomUtil.setPosition(this._el, m.containerPointToLayerPoint([0, 0]));
+    this._gl.jumpTo({ center: [c.lng, c.lat], zoom: m.getZoom() - 1 });
+    try { this._gl.redraw(); } catch (e) {}  // 立刻畫（不等下一格），和 Leaflet 的圖釘、路線同一格移動
+  },
+  _anim(e) {
+    const m = this._map;
+    L.DomUtil.setTransform(this._el, m._latLngBoundsToNewLayerBounds(m.getBounds(), e.zoom, e.center).min, m.getZoomScale(e.zoom));
+  },
+  _resize() { const s = this._size(); if (s.x && s.y) { this._gl.resize(); this._sync(); } },
+});
+let glLayer = null, pvLayer = null, glStarted = false;
+// 載入中：先顯示預覽圖（模糊）和「載入地圖中⋯」，向量底圖第一次畫好（idle）再淡出。畫不了時（沒有 WebGL、繪圖程式載不到、
+// 瀏覽器不能解壓縮）收掉提示、預覽圖改成清楚的留著當底圖
+const loadingEl = document.getElementById("maploading");
+function endLoading(ok) {
+  if (loadingEl && loadingEl.isConnected) { loadingEl.classList.add("gone"); setTimeout(() => loadingEl.remove(), 400); }
+  if (!pvLayer) return;
+  const img = pvLayer.getElement();
+  if (!ok) { if (img) img.classList.add("sharp"); document.getElementById("map").classList.add("no-base"); return; }
+  if (img) img.classList.add("gone");
+  const l = pvLayer; pvLayer = null; setTimeout(() => l.remove(), 400);
 }
-// 沒存檔的全海大圖在深色時填的顏色：淺色的海色換色後的結果，和換色後圖磚裡的海一樣
-let darkSeaColor = null;
-const darkSea = () => { if (!darkSeaColor) { const px = new Uint8ClampedArray([211, 225, 235, 255]); darken(px); darkSeaColor = "rgb(" + px[0] + "," + px[1] + "," + px[2] + ")"; } return darkSeaColor; };
-const BaseTiles = L.TileLayer.extend({ createTile(c, done) {
-  const A = BASE.tiles.atlas, r = BASE.tiles.ranges[c.z], dark = isDark();
-  const d = document.createElement(dark ? "canvas" : "div");
-  const i = r ? c.x - r[0] : -1, j = r ? c.y - r[2] : -1, ax = Math.floor(i / A), ay = Math.floor(j / A);
-  // 深色時海色先換好：大圖還沒載好或載入失敗時，露出的才不是淺色的海
-  if (dark && this.options.className.includes("sea")) d.style.backgroundColor = darkSea();
-  if (!r || i < 0 || j < 0 || !HAVE.has(c.z + "/" + ax + "/" + ay)) {
-    setTimeout(() => done(null, d), 0); return d;
-  }
-  const url = this._url.replace("{z}", c.z).replace("{a}", ax + "-" + ay), v = BASE.tiles.v[c.z + "/" + ax + "-" + ay];
-  if (!dark) {
-    d.style.backgroundSize = (A * 256 + 2) + "px";
-    d.style.backgroundPosition = -(i % A) * 256 + "px " + -(j % A) * 256 + "px";
-    loadAtlas(url, v).then(img => { d.style.backgroundImage = "url(" + (img ? img.src : url) + ")"; done(null, d); });
-    return d;
-  }
-  // 深色：從大圖切這塊（512px 加 1px 讓圖磚多蓋到鄰居上），換色後畫進這塊的 canvas
-  d.width = d.height = 513;
-  const key = c.z + "/" + c.x + "/" + c.y, x = d.getContext("2d", { willReadFrequently: true }), hit = darkTiles.get(key);
-  if (hit) {
-    darkTiles.delete(key); darkTiles.set(key, hit);
-    x.putImageData(hit, 0, 0); setTimeout(() => done(null, d), 0); return d;
-  }
-  loadAtlas(url, v).then(img => {
-    if (img) {
-      x.drawImage(img, (i % A) * 512, (j % A) * 512, 513, 513, 0, 0, 513, 513);
-      try {
-        const px = x.getImageData(0, 0, 513, 513); darken(px.data); x.putImageData(px, 0, 0);
-        darkTiles.set(key, px);
-        while (darkTiles.size > DARK_KEEP) darkTiles.delete(darkTiles.keys().next().value);
-      } catch (e) { d.classList.add("inv"); d.style.backgroundColor = ""; }  // 反相時底色也一起反相：用回淺色的海
-    }
-    done(null, d);
+function glIdle(gl) {
+  if (SWB.T.drawn) return endLoading(true);
+  // 一段都還沒讀到（例如網路剛斷、直接打開檔案時讀不了）：收掉提示，模糊的預覽圖留著，等之後讀到再淡出
+  if (loadingEl) { loadingEl.classList.add("gone"); setTimeout(() => loadingEl.remove(), 400); }
+  gl.once("idle", () => glIdle(gl));
+}
+function startGL() {
+  if (glStarted) return; glStarted = true;
+  const gl2 = (() => { try { const c = document.createElement("canvas"); return !!(c.getContext("webgl2") || c.getContext("webgl")); } catch (e) { return false; } })();
+  if (swGL.state !== "ok" || !gl2 || typeof DecompressionStream === "undefined") return endLoading(false);
+  maplibregl.addProtocol("sw", async params => {
+    const m = params.url.match(/^sw:\/\/(\w)\/(\d+)\/(\d+)\/(\d+)$/), v = m && await SWB.get(m[1] + "/" + m[2] + "/" + m[3] + "/" + m[4]);
+    if (v === undefined) throw new Error("讀不到底圖");
+    SWB.T.drawn++;
+    if (m[1] === "h") return { data: (v || BLANK_PNG).slice().buffer };
+    return { data: v ? await gunzip(v) : new ArrayBuffer(0) };
   });
-  return d;
-} });
+  if (BASE.index.rail) SWB.get("rail").then(v => { if (!v) return; railData = JSON.parse(new TextDecoder().decode(v));
+    const src = glLayer && glLayer._gl && glLayer._gl.getSource("rail"); if (src) src.setData(railData); });
+  try { glLayer = new GLLayer().addTo(map); }
+  catch (e) { glLayer = null; endLoading(false); }
+}
 // 地名分級看「畫面涵蓋多大範圍」（度數，取經度寬、緯度高 × 1.25 較大的那個），不看縮放數字：手機、iPad、桌面看到的密度一樣。
 // 看得到整個日本：什麼都不寫；大半個日本：只有縣名；再放大：縣廳所在地 → 20 萬人以上的市 → 10 萬人以上的市 → 其他的市 → 町；看一個地區時縣名收起來
 const viewSpan = () => { const b = map.getBounds(); return Math.max(b.getEast() - b.getWest(), (b.getNorth() - b.getSouth()) * 1.25); };
@@ -961,21 +1108,20 @@ function syncPlaces(span) {
 }
 function drawBase() {
   baseLayers.forEach(l => l.remove()); cityMarks = [];
-  if (!isDark()) darkTiles.clear();
   const opt = (cls, extra) => Object.assign({ pane: "basevec", renderer: baseRenderer, interactive: false, className: cls }, extra || {});
-  const url = "base/tiles/light/{z}/{a}.webp", T = BASE.blank ? {} : BASE.tiles, fz = T.fine_min, dz = T.detail_min;
-  // 外圍、細緻兩層全是海的地方填海色；補細節那層只畫了景點附近，沒畫的地方留空，露出細緻層放大的圖
-  baseLayers = BASE.blank ? [] : [
-    new BaseTiles(url, { minNativeZoom: 4, maxNativeZoom: fz - 1, bounds: WBOUNDS, className: "basetile sea" }),
-    new BaseTiles(url, { minZoom: fz - .5, minNativeZoom: fz, maxNativeZoom: dz ? dz - 1 : T.max, bounds: FBOUNDS, className: "basetile sea" }),
-    ...(dz ? [new BaseTiles(url, { minZoom: dz - .5, minNativeZoom: dz, maxNativeZoom: T.max, bounds: FBOUNDS, className: "basetile" })] : []),
-  ];
-  baseLayers.push(
+  if (BASE.vector) {
+    if (BASE.pv && !pvLayer && !glStarted) pvLayer = L.imageOverlay(BASE.pv.src, [[BASE.pv.b[1], BASE.pv.b[0]], [BASE.pv.b[3], BASE.pv.b[2]]],
+      { pane: "preview", className: "pvimg", interactive: false }).addTo(map);
+    if (pvLayer && pvLayer.getElement()) pvLayer.getElement().classList.toggle("dark", glPal() === GLPAL.dark);
+    if (glLayer) glLayer.setStyle(glStyle());
+    else if (swGL.state) startGL(); else swGL.cbs.push(startGL);
+  }
+  baseLayers = [
     // 縣界合成一條 SVG 路徑：地圖每移動一次，Leaflet 要重新裁切、重畫每條線，條數多了整頁會卡
     L.polygon(GEO.features.flatMap(f => f.geometry.coordinates.map(poly => poly.map(r => r.map(([x, y]) => [y, x])))), opt("pref-border", { fill: false })),
     L.layerGroup(LABELS.map(l => { const m = L.marker([l.lat, l.lon], { pane: "cities", interactive: false, keyboard: false,
       icon: L.divIcon({ className: "pref-name", html: "<span>" + esc(l.zh) + "</span>", iconSize: [0, 0] }) }); cityMarks.push({ m, text: l.zh, pref: true, focus: l.focus }); return m; })),
-  );
+  ];
   baseLayers.forEach(l => l.addTo(map));
 }
 // 地圖控制項：右上一欄（全程／這天、放大／縮小）、左下圖例（可收合）、右下「© OpenStreetMap」圖資出處（點開才展開）
@@ -1387,13 +1533,15 @@ function fillMini(c) {
 function showPhotos(el) {
   el.querySelectorAll("img[data-src]").forEach(img => { const url = img.dataset.src; img.removeAttribute("data-src"); cachedURL(url, img.dataset.v).then(u => { img.src = u; }); });
 }
-// 刪掉存著、但這一版頁面已經不用的照片和大圖（換掉或刪除的）：只看這趟旅程的，別的旅程的檔不動。
+// 刪掉存著、但這一版頁面已經不用的照片和底圖（換掉或刪除的）：只看這趟旅程的，別的旅程的檔不動。
 // 新舊兩版頁面可能交替打開（例如舊版的分頁還開著），所以不用的檔要 PRUNE_DAYS 天都沒有任何一版用到才刪，
 // 不然兩版會互相刪掉對方的照片、一直重新下載。每個檔最後一次被用到的時間記在「<旅程>:#seen」這一筆
 const PRUNE_DAYS = 30;
 function pruneFiles() {
   const keep = new Set(DATA.spots.filter(s => s.photo).map(s => fileKey(s.photo.file, s.photo.v))), mine = DATA.page.storage + ":";
-  if (!BASE.blank) for (const [k, v] of Object.entries(BASE.tiles.v)) keep.add(fileKey("base/tiles/light/" + k + ".webp", v));
+  // 底圖的每一段（SWB 存的，鍵是「<旅程>:base/data.txt#<雜湊>/<段>」）照整份底圖（到雜湊為止）一起記、一起刪
+  const data = mine + "base/data.txt#", unit = k => k.startsWith(data) && k.indexOf("/", data.length) > 0 ? k.slice(0, k.indexOf("/", data.length)) : k;
+  if (BASE.vector) keep.add(fileKey("base/data.txt", BASE.v));
   const seenKey = mine + "#seen", now = Date.now(), old = now - PRUNE_DAYS * 864e5;
   fileStore("readwrite", s => {
     const g = s.get(seenKey);
@@ -1405,8 +1553,8 @@ function pruneFiles() {
         if (!c) { s.put(next, seenKey); return; }
         const k = c.key;
         if (typeof k === "string" && k.startsWith(mine) && k !== seenKey) {
-          const t = keep.has(k) ? now : seen[k] || now;
-          if (t < old) s.delete(k); else next[k] = t;
+          const u = unit(k), t = keep.has(u) ? now : seen[u] || now;
+          if (t < old) s.delete(k); else next[u] = t;
         }
         c.continue();
       };
@@ -1666,10 +1814,10 @@ function select(id, fromMap, card) {
 function dayPts(i) { const x = PI.days[i]; return x.pts.length ? x.pts : x.ids.map(ll).concat(x.stay ? [ll(x.stay)] : []); }
 function dayBounds(i) { const pts = i === null ? [] : dayPts(i); return pts.length ? L.latLngBounds(pts) : null; }
 // 全程：行程排了的點；還沒排就看全部景點
-function fitAll() {
+function fitAll(instant) {
   const pts = PI.days.flatMap((x, i) => dayPts(i));
   const b = L.latLngBounds(pts.length >= 2 ? pts : DATA.spots.map(s => [s.lat, s.lon]));
-  map.fitBounds(b, { paddingTopLeft: [24, 24], paddingBottomRight: [68, 24], maxZoom: 10 });
+  map.fitBounds(b, { paddingTopLeft: [24, 24], paddingBottomRight: [68, 24], maxZoom: 10, animate: !instant });
 }
 function styleDays() {
   // 用 CSS class 切換才有過渡（改 SVG 屬性沒有）；先移到最上層、讓瀏覽器算一次樣式再換 class
@@ -2509,7 +2657,8 @@ if ("ResizeObserver" in window) { new ResizeObserver(setTb).observe(tb); new Res
 // 手機：地圖固定在篩選列下方，可以收起
 const mt = document.getElementById("maptoggle");
 mt.addEventListener("click", () => { const h = document.body.classList.toggle("map-hidden"); mt.setAttribute("aria-pressed", String(!h)); mt.textContent = h ? "顯示地圖" : "收起地圖"; setLt(); if (!h) setTimeout(() => map.invalidateSize(), 50); });
-drawBase(); filters(); legend(); render(); fitAll(); setTb(); loadRoads();
+// 打開時先量好地圖框（setTb）再一次跳到全程，不用動畫：動畫進行中改地圖框大小會被打斷，停在一開始的縮放
+drawBase(); filters(); legend(); render(); setTb(); fitAll(true); loadRoads();
 const rerender = () => { drawBase(); legend(); render(); };
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change", rerender);
 new MutationObserver(rerender).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme", "data-sw-theme", "data-template"] });

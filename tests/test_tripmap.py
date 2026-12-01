@@ -1,7 +1,9 @@
 """地圖資料、模板與瀏覽器測試。"""
+import base64
 import contextlib
 import importlib.util
 import doctest
+import hashlib
 import io
 import json
 import os
@@ -35,6 +37,10 @@ CONFIG = {
 }
 
 
+# 一張向量圖磚（gzip 的 MVT）：整張陸地、中間一條高速公路。在 135°E、35°N 那張第 8 級圖磚（224, 101）
+MVT = base64.b64decode("H4sIAAAAAAAC/5NS5GJNTSwqyRASlmBW4udkaHCQYvhv3+DAAGTxazQoVDBJ6XOxFuUnphQLCQgxMTBIMClxAJUpcAHVSLFkZ+alKHFysWdkpmeUJ1aCNQAA8JihslQAAAA=")
+TILES = {"format": "vector", "source": "Protomaps 20990101", "date": "2099-01-01", "wide": [129.375, 31.952162, 140.625, 40.979898],
+         "fine": [133.59375, 33.724340, 136.40625, 36.031332], "sets": {"f": [8, 8], "h": [8, 8]}, "preview": [134.9, 34.9, 135.1, 35.1]}
 PNG = bytes.fromhex("89504e470d0a1a0a0000000d4948445200000001000000010806000000"
                     "1f15c4890000000d49444154789c6360000002000154a24f5d0000000049454e44ae426082")  # 1×1 的 PNG
 INJECTED = "摘要 A&B </script><script>document.title='INJECTED'</script> /*__BASE__*/null"  # 抄自網頁的文字不能跳出 <script>、不能被當成佔位符
@@ -195,28 +201,39 @@ class MapTest(unittest.TestCase):
                          ["30–45 分鐘", "1–1.5 小時", "45 分鐘–1 小時", "1 小時 15 分鐘"])
 
     def write_map_inputs(self) -> None:
-        """build 需要、但 page_data 用不到的地圖輸入：縣界、底圖索引、底圖地名。"""
+        """build 需要、但 page_data 用不到的地圖輸入：縣界、向量底圖（一張向量圖磚）、底圖地名。"""
         ring = [[134.9, 34.9], [135.1, 34.9], [135.1, 35.1], [134.9, 35.1], [134.9, 34.9]]
         self.write("map/regions.json", {"type": "FeatureCollection", "features": [
             {"type": "Feature", "properties": {"zh": "測試縣", "focus": True}, "geometry": {"type": "MultiPolygon", "coordinates": [[ring]]}}]})
-        self.write("cache/base/tiles.json", {"date": "20990101", "fine_min": 8, "atlas": 4, "have": {},
-                                           "ranges": {"7": [0, 1, 0, 1], "8": [0, 1, 0, 1]}})
+        (self.trip / "cache/base/data.bin").write_bytes(MVT + b"\0" * (-len(MVT) % 3) + PNG)
+        self.write("cache/base/tiles.json", {**TILES, "index": {"f/8/224/101": [0, len(MVT)], "h/8/224/101": [99, len(PNG)]}})
+        (self.trip / "cache/base/preview.webp").write_bytes(PNG)
         self.write("cache/base/places.json", [])
 
-    def test_detail_zooms_reach_the_page(self):
-        """補細節的縮放（只畫了景點附近）：detail_min 傳給頁面；無效的值擋下。"""
+    def test_vector_basemap_cache_is_checked(self):
+        """向量底圖的索引要落在 data.bin 裡、從 3 的倍數開始（頁面讀 base64 的一部分）；格式不對的擋下。"""
         self.write_map_inputs()
-        tiles = {"date": "20990101", "fine_min": 8, "atlas": 4, "have": {}, "ranges": {"7": [0, 1, 0, 1], "8": [0, 1, 0, 1], "9": [0, 3, 0, 3]}}
-        for detail, ok in ((9, True), (8, False), (12, False), ("9", False)):
-            with self.subTest(detail):
-                self.write("cache/base/tiles.json", {**tiles, "detail_min": detail})
+        good = json.loads((self.trip / "cache/base/tiles.json").read_text(encoding="utf-8"))
+        for change, ok in (({}, True), ({"index": {"f/8/224/101": [0, 999]}}, False), ({"index": {"f/8/224/101": [1, 2]}}, False),
+                           ({"index": {"x/8/224/101": [0, 2]}}, False), ({"sets": {"f": [9, 8]}}, False), ({"sets": {"h": [5, 9]}}, False),
+                           ({"fine": [1, 2, 3]}, False), ({"date": "20990101"}, False)):
+            with self.subTest(change):
+                self.write("cache/base/tiles.json", {**good, **change})
                 with contextlib.redirect_stdout(io.StringIO()) as out:
                     self.assertEqual(cli.main(["render", self.slug], root=self.root, today=self.today), 0 if ok else 1, out.getvalue())
-                if ok:
-                    page = (self.root / "out" / self.slug / "map/index.html").read_text(encoding="utf-8")
-                    self.assertIn('"detail_min":9', page)
-                else:
-                    self.assertIn("detail_min 無效", out.getvalue())
+                if not ok:
+                    self.assertIn("cache/base/tiles.json 的", out.getvalue())
+
+    def test_old_raster_basemap_asks_for_a_redraw(self):
+        """以前的圖片底圖（tiles.json 有 ranges、have）：地圖頁照樣產生、沒有底圖，提醒重新準備成向量底圖。"""
+        self.write("cache/base/tiles.json", {"date": "20990101", "fine_min": 8, "atlas": 4, "have": {}, "ranges": {"7": [0, 1, 0, 1]}})
+        self.write("cache/base/places.json", [])
+        with contextlib.redirect_stdout(io.StringIO()) as printed:
+            self.assertEqual(cli.main(["render", self.slug], root=self.root, today=self.today), 0)
+        self.assertIn(f"trips/{self.slug} 的底圖是舊的圖片格式", printed.getvalue())
+        page = (self.root / "out" / self.slug / "map/index.html").read_text(encoding="utf-8")
+        self.assertTrue(json.loads(re.search(r"const BASE = (\{.*?\});", page).group(1))["blank"])
+        self.assertFalse((self.root / "out" / self.slug / "map/base").exists())
 
     def test_render_explains_missing_map_inputs(self):
         self.write("cache/base/tiles.json", {})
@@ -231,7 +248,7 @@ class MapTest(unittest.TestCase):
         (self.trip / "map/regions.json").unlink()
         with contextlib.redirect_stdout(io.StringIO()) as out:
             self.assertEqual(cli.main(["render", self.slug], root=self.root, today=self.today), 0)
-        self.assertNotIn("沒有底圖", out.getvalue())
+        self.assertNotIn("的地圖頁沒有底圖", out.getvalue())
         page = (self.root / "out" / self.slug / "map/index.html").read_text(encoding="utf-8")
         self.assertNotIn("blank", json.loads(re.search(r"const BASE = (\{.*?\});", page).group(1)))
         self.assertIn('const GEO = {"type":"FeatureCollection","features":[]};', page)
@@ -308,7 +325,7 @@ class MapTest(unittest.TestCase):
         self.assertIn(f"地圖頁在 out/{self.slug}/map/\n", out.getvalue())
         self.assertNotIn("發布", out.getvalue())
         self.assertEqual(render_cmd.blank_basemap_notes({"x": mock.Mock(base={"blank": True})}, publish=False),
-                         ["trips/x 的地圖頁沒有底圖：執行 `python3 sw.py fetch x basemap` 畫好後重新 render；畫不了時告訴使用者這頁沒有底圖和原因"])
+                         ["trips/x 的地圖頁沒有底圖：執行 `python3 sw.py fetch x basemap`（約半分鐘）後重新 render；做不了時告訴使用者這頁沒有底圖和原因"])
 
     def test_render_reminds_to_shrink_photos(self):
         """還沒縮的照片（不是 WebP）：render 照樣產生，提醒執行 photos；頁面資料帶照片內容的雜湊，瀏覽器靠它認出換過的照片。"""
@@ -402,7 +419,7 @@ class MapTest(unittest.TestCase):
         self.write_map_inputs()
         self.write("cache/base/tiles.json", {"fine_min": 8, "ranges": {}})
         problems, _ = checks.run_check(self.root, self.today)
-        self.assertIn("cache/base/tiles.json 的縮放範圍無效", "\n".join(problems))
+        self.assertIn("cache/base/tiles.json 的縮放範圍格式錯誤", "\n".join(problems))
 
     def test_trip_without_drive_shows_no_driving(self):
         """地圖設定沒有 drive 是不開車的旅程：頁面不顯示開車時數、超時警告和「沒租車」，fetch drive、roads 不跑。"""
@@ -461,14 +478,9 @@ class MapTest(unittest.TestCase):
 
     def test_page_reads_cache_and_renders(self):
         self.write_map_inputs()
-        images = self.trip / "cache/base/tiles/light/8"
-        images.mkdir(parents=True)
-        (images / "0-0.webp").write_bytes(b"test tiles")
-        self.write("cache/base/tiles.json", {"date": "20990101", "fine_min": 8, "atlas": 4, "have": {"8": ["0/0"]},
-                                           "ranges": {"7": [0, 1, 0, 1], "8": [0, 1, 0, 1]}})
-        old_dark = self.trip / "cache/base/tiles/dark/8"  # 以前畫的深色圖磚：深色改由頁面換色，不發布
-        old_dark.mkdir(parents=True)
-        (old_dark / "0-0.webp").write_bytes(b"old dark")
+        old = self.trip / "cache/base/tiles/light/8"  # 以前的圖片底圖留下的檔：不發布
+        old.mkdir(parents=True)
+        (old / "0-0.webp").write_bytes(b"old tiles")
         self.write("cache/roads.json", {"asof": "2099-01-01", "snap": {}})
         road_data = "test road network </script>"
         (self.trip / "cache/roads.txt").write_text(road_data + "\n", encoding="utf-8")
@@ -479,8 +491,9 @@ class MapTest(unittest.TestCase):
             self.assertEqual(cli.main(["render", self.slug], root=self.root, today=self.today), 0)
         out = self.root / "out" / self.slug / "map"
         self.assertFalse((out / "roads.txt").exists())
-        self.assertEqual((out / "base/tiles/light/8/0-0.webp").read_bytes(), b"test tiles")
-        self.assertFalse((out / "base/tiles/dark").exists())
+        data = (self.trip / "cache/base/data.bin").read_bytes()
+        self.assertEqual(base64.b64decode((out / "base/data.txt").read_bytes()), data)  # 發布成 base64（artifact 只收文字、圖片這類檔）
+        self.assertEqual(sorted(p.relative_to(out).as_posix() for p in out.rglob("*") if p.is_file()), ["base/data.txt", "index.html"])
         self.assertFalse((self.trip / "map/index.html").exists())
         page = (out / "index.html").read_text(encoding="utf-8")
         self.assertEqual(json.loads(re.search(r"^const ROAD_DATA = (.*);$", page, re.MULTILINE).group(1)), road_data)
@@ -503,10 +516,12 @@ class MapTest(unittest.TestCase):
         self.assertEqual(len(links), len(chunks))
         self.assertIn("&amp;text=%", links[0])
         base = json.loads(re.search(r"const BASE = (\{.*?\});", page).group(1))
-        self.assertEqual(base["tiles"]["v"], {"8/0-0": "8f7e68d0dae4"})  # 大圖內容的雜湊：頁面存在瀏覽器的大圖換了內容時認得出來
-        for key in ("fine", "wide"):  # 底圖範圍四捨五入過：Windows 和 Linux 的數學函式庫最後一位可能不同
-            for v in base[key].values():
-                self.assertEqual(v, round(v, 6))
+        self.assertEqual(base["v"], hashlib.sha256(data).hexdigest()[:12])  # 內容的雜湊：頁面存在瀏覽器的圖磚換了內容時認得出來
+        self.assertEqual((base["store"], base["sets"], base["max"], base["date"]), ("test", {"f": [8, 8], "h": [8, 8]}, 8, "2099-01-01"))
+        self.assertEqual(base["index"]["f/8/224/101"], [0, len(MVT)])
+        self.assertEqual(base["pv"], {"src": "data:image/webp;base64," + base64.b64encode(PNG).decode(), "b": TILES["preview"]})
+        self.assertEqual(base["start"], [135.0, 35.0, 135.0, 35.0])  # 行程排了的點（這裡都在同一處）
+        self.assertEqual(base["fine"], {"west": 133.59375, "south": 33.72434, "east": 136.40625, "north": 36.031332})
 
     def test_page_runs_in_browser(self):
         """模板的 JS 只有這裡測：桌面、手機尺寸各開一次，切三個分頁、展開一張卡片、收合地圖（只有手機有），不能有 JS 錯誤。
@@ -519,8 +534,6 @@ class MapTest(unittest.TestCase):
         self.write("cache/roads.json", {"asof": "2099-01-01", "snap": {}})
         (self.trip / "map/photos").mkdir()
         (self.trip / "map/photos/temple.webp").write_bytes(PNG)  # 瀏覽器照內容判斷格式
-        (self.trip / "cache/base/tiles/light/8").mkdir(parents=True)
-        (self.trip / "cache/base/tiles/light/8/0-0.webp").write_bytes(PNG)
         self.write("map/photos.json", {"temple": {"file": "photos/temple.webp", "title": "t", "artist": "a", "license": "CC0",
                                                    "page": "https://commons.wikimedia.org/wiki/File:t"}})
         with contextlib.redirect_stdout(io.StringIO()):
@@ -610,12 +623,16 @@ class MapTest(unittest.TestCase):
         self.assertFalse(look["escOnButton"]["open"])
         self.assertEqual((look["synced"]["attr"], look["synced"]["dark"]), ("light", False))  # 其他分頁改了跟著換
         self.assertEqual((look["blocked"]["attr"], look["blocked"]["tpl"], look["blocked"]["dark"]), ("dark", None, True))
-        photos = result["phone"]["photos"]  # 看過的照片、大圖存在瀏覽器，第二次打開不再下載；整理時只刪這趟旅程用不到的
-        self.assertEqual((photos["first"], photos["firstDownloads"], photos["second"], photos["secondDownloads"]),
-                         (["blob:", "blob:"], [1, 1], ["blob:", "blob:"], [0, 0]))
-        self.assertEqual(photos["keys"], ["other-trip:photos/a.webp", "test:", "test:base/tiles/light/8/0-0.webp",  # test: 是記使用時間的那筆
-                                          "test:photos/new.webp", "test:photos/temple.webp"])  # 太久沒用的 old.webp 刪掉，剛用過的留著
-        self.assertEqual(photos["atlas"], {"failed": 0, "kept": photos["atlas"]["keep"], "keep": 6})
+        photos = result["phone"]["photos"]  # 看過的照片、底圖存在瀏覽器，第二次打開不再下載；整理時只刪這趟旅程用不到的
+        self.assertEqual(photos["first"], ["blob:", {"gl": True, "drawn": True, "hit": 0, "fail": 0}])  # 向量底圖畫得出來
+        self.assertEqual(photos["second"][0], "blob:")
+        self.assertGreater(photos["second"][1]["hit"], 0)
+        self.assertEqual(photos["firstDownloads"][0], 1)
+        self.assertGreater(photos["firstDownloads"][1], 0)
+        self.assertEqual(photos["secondDownloads"], [0, 0])
+        self.assertEqual(photos["keys"], ["other-trip:photos/a.webp", "test:", "test:base/data.txt",  # test: 是記使用時間的那筆
+                                          "test:photos/new.webp", "test:photos/temple.webp"])  # 太久沒用的 old.webp、舊版底圖刪掉，剛用過的留著
+        self.assertEqual(photos["sync"], {"dz": 1, "dc": True, "scaled": False})
         saved = result["desktop"]["saved"]
         self.assertEqual(saved["local"], {"stops": [], "stays": []})
         self.assertEqual(saved["remote"], {"stops": [], "stays": [["0", "inn"]]})
@@ -666,32 +683,32 @@ class BasemapToolTest(unittest.TestCase):
         with mock.patch.dict(sys.modules, {"requests": fake}):
             self.assertEqual(basemap_tiles.latest_build(date(2099, 1, 15)), "20990113")
 
-    def test_pick_build(self):
-        """畫到一半的建置（有 jobs.json）接著用；畫完的不算。補細節時沿用初版的建置。都不在了才用最近的。"""
-        with tempfile.TemporaryDirectory() as tmp:
-            work, base = Path(tmp) / "work", Path(tmp) / "base"
-            (work / "20990110/trip").mkdir(parents=True)
-            (work / "20990110/trip/jobs.json").write_text("[]", encoding="utf-8")
-            (work / "20990105/trip").mkdir(parents=True)  # 畫完了：jobs.json 已刪
-            base.mkdir()
-            (base / "tiles.json").write_text('{"date": "2099-01-08"}', encoding="utf-8")
-            alive = {"20990110", "20990108"}
-            fake = types.SimpleNamespace(RequestException=OSError,
-                                         get=lambda url, **kw: types.SimpleNamespace(status_code=206 if url[-16:-8] in alive else 404))
-            with mock.patch.dict(sys.modules, {"requests": fake}), mock.patch.object(basemap_tiles, "latest_build", return_value="20990115"):
-                self.assertEqual(basemap_tiles.pick_build(work, "trip"), "20990110")
-                self.assertEqual(basemap_tiles.pick_build(work, "trip", base_dir=base), "20990108")
-                (work / "20990110/trip/jobs.json").unlink()
-                self.assertEqual(basemap_tiles.pick_build(work, "trip"), "20990115")
-                alive.clear()
-                self.assertEqual(basemap_tiles.pick_build(work, "trip", base_dir=base), "20990115")
+    @unittest.skipUnless(importlib.util.find_spec("mapbox_vector_tile"), "沒有 mapbox-vector-tile（準備底圖時才裝）")
+    def test_slim_keeps_only_what_the_page_draws(self):
+        import gzip
+        import mapbox_vector_tile
+        raw = mapbox_vector_tile.encode([
+            {"name": "roads", "features": [{"geometry": "LINESTRING (0 0, 10 10)", "properties": {"kind": "highway", "name": "某路", "kind_detail": "motorway"}},
+                                           {"geometry": "POINT (5 5)", "properties": {"kind": "highway"}}]},
+            {"name": "pois", "features": [{"geometry": "POINT (1 1)", "properties": {"kind": "cafe"}}]},
+            {"name": "places", "features": [{"geometry": "POINT (1 1)", "properties": {"kind": "locality"}}]}])
+        tile = mapbox_vector_tile.decode(gzip.decompress(basemap_tiles.slim(raw)))
+        self.assertEqual(list(tile), ["roads"])  # 文字、POI 不畫：地名由頁面另外畫
+        self.assertEqual([f["properties"] for f in tile["roads"]["features"]], [{"kind": "highway", "kind_detail": "motorway"}])
+        self.assertIsNone(basemap_tiles.slim(mapbox_vector_tile.encode([{"name": "pois", "features": [{"geometry": "POINT (1 1)", "properties": {}}]}])))
+        self.assertIsNone(basemap_tiles.slim(b""))
 
-    def test_detail_without_room_says_so(self):
-        city = ((6, 49, 51, 31, 32), (8, 201, 202, 126, 127))
-        with mock.patch.object(basemap_tiles, "FILE_BUDGET", 27), contextlib.redirect_stderr(io.StringIO()) as err:
-            plan, _, detail_min = basemap_tiles.plan_zooms({}, *city, [(103.85, 1.29)], detail=True)
-        self.assertIsNone(detail_min)
-        self.assertIn("這次沒有補細節", err.getvalue())
+    @unittest.skipUnless(importlib.util.find_spec("mapbox_vector_tile"), "沒有 mapbox-vector-tile（準備底圖時才裝）")
+    def test_detail_stops_at_the_budget(self):
+        """景點附近照縮放由低到高加，加上下一級就超過上限時，那級起不取（不會只取一級的一部分）。"""
+        import mapbox_vector_tile
+        raw = mapbox_vector_tile.encode([{"name": "earth", "features": [{"geometry": "POLYGON ((0 0, 9 0, 9 9, 0 0))", "properties": {}}]}])
+        src = types.SimpleNamespace(tile=lambda z, x, y: raw)
+        size = len(basemap_tiles.slim(raw))
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            got = basemap_tiles.fetch_set(src, {12: [(0, 0)], 13: [(0, 0), (0, 1)], 14: [(0, 0), (1, 0)]}, budget=size * 4)
+        self.assertEqual(sorted(got), [(12, 0, 0), (13, 0, 0), (13, 0, 1)])
+        self.assertIn("地圖頁 z14", out.getvalue())
 
     @unittest.skipUnless(importlib.util.find_spec("shapely"), "沒有 shapely（畫底圖時才裝）")
     def test_merge_lines_keeps_a_single_segment(self):

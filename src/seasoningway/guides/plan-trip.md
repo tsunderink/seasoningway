@@ -12,7 +12,7 @@
 - 沒有大概月份的點子記在 `wishlist.md`。使用者說了目的地、大概月份和人數就執行 `python3 sw.py new YYYY-MM-英文地名 --title 中文標題 --travelers 人數`，並從 wishlist 移除。使用者請你代選目的地或月份時，還沒有旅程 README 可寫，提議在對話裡說或記進 `wishlist.md` 並標明是助理的提議；使用者同意後才執行 `new`。
 - 日期變動：用 `git mv` 改資料夾名稱，再 `python3 sw.py render`。
 - 進度寫在旅程 README 開頭的 `status`：構想 → 規劃中 → 已訂妥 → 旅行中 → 已結束。
-- 地圖頁（含「我的行程」分頁）是給使用者看的行程頁，行程草案定了就做。照 [地圖規格](https://github.com/tsunderink/seasoningway/blob/main/docs/tripmap.md)：先寫 `map/config.json`（不開車的旅程不寫 `drive`，頁面才不顯示開車時數），地點用 `scout` 蒐集，有了地點再用 `fetch <旅程> basemap` 畫初版底圖（哪個地區都能畫，範圍與縮放由引擎算，缺的工具自動安裝；一兩分鐘），`render` 後先發布，讓使用者看到；再在背景執行 `fetch <旅程> basemap --detail` 補景點附近的街道，完成後重新 `render`、發布同一個 artifact（指令印出的預估時間先告訴使用者；印出還沒畫完時再執行一次接著畫）。不手寫 `basemap` 的縮放。被擋的網域照指令的訊息請使用者一次開放。畫不了（例如沒有 Node.js 或網路）時 `render` 照樣產生沒有底圖的地圖頁，交出時告訴使用者這頁沒有底圖和原因；還綁著日本或自駕的地方見 [地圖待辦](https://github.com/tsunderink/seasoningway/blob/main/docs/roadmap.md)。
+- 地圖頁（含「我的行程」分頁）是給使用者看的行程頁，行程草案定了就做。照 [地圖規格](https://github.com/tsunderink/seasoningway/blob/main/docs/tripmap.md)：先寫 `map/config.json`（不開車的旅程不寫 `drive`，頁面才不顯示開車時數），地點用 `scout` 蒐集，有了地點再用 `fetch <旅程> basemap` 準備向量底圖（哪個地區都能做，範圍與縮放由引擎算，景點附近到街道層級；缺的套件自動安裝；約半分鐘），再 `render`、發布。加了地點後再執行一次。不手寫 `basemap` 的縮放。被擋的網域照指令的訊息請使用者一次開放。做不了（例如沒有網路）時 `render` 照樣產生沒有底圖的地圖頁，交出時告訴使用者這頁沒有底圖和原因；還綁著日本或自駕的地方見 [地圖待辦](https://github.com/tsunderink/seasoningway/blob/main/docs/roadmap.md)。
 
 ## 規劃步驟
 

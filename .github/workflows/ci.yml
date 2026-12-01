@@ -27,7 +27,7 @@ jobs:
           "$install_bin/python" -m pip install "$archive"
           test "$("$install_bin/seasoningway" --version)" = "$(seasoningway --version)"
           "$install_bin/seasoningway" guide plan-trip > /dev/null
-      - run: npm install -g playwright@1 leaflet@1.9.4 && echo "NODE_PATH=$(npm root -g)" >> "$GITHUB_ENV"
+      - run: npm install -g playwright@1 leaflet@1.9.4 maplibre-gl@5.24.0 && echo "NODE_PATH=$(npm root -g)" >> "$GITHUB_ENV"
         env:
           PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
       - run: python3 -m unittest discover -s tests

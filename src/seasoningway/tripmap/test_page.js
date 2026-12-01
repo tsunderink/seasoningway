@@ -5,8 +5,9 @@ const { pathToFileURL } = require('node:url');
 const path = require('node:path');
 let chromium;
 try { ({ chromium } = require('playwright')); } catch (e) { skip('沒有 Node 的 playwright 套件'); }
-let leaflet;
+let leaflet, maplibre;
 try { leaflet = require.resolve('leaflet/dist/leaflet.js'); } catch (e) { skip('沒有 Node 的 Leaflet 套件'); }
+try { maplibre = require.resolve('maplibre-gl/dist/maplibre-gl.js'); } catch (e) { skip('沒有 Node 的 maplibre-gl 套件'); }
 
 function skip(why) { console.log(JSON.stringify({ skip: why })); process.exit(0); }
 
@@ -17,8 +18,10 @@ async function launch() {
 }
 
 const SIZES = { desktop: { width: 1280, height: 900 }, phone: { width: 390, height: 844 } };
-const routeLeaflet = ctx => ctx.route('https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js', route =>
-  route.fulfill({ path: leaflet, contentType: 'application/javascript' }));
+// Leaflet 和 MapLibre 用和頁面 CDN 相同的版本，由本機套件提供
+const routeLeaflet = ctx => Promise.all([
+  ctx.route('https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js', route => route.fulfill({ path: leaflet, contentType: 'application/javascript' })),
+  ctx.route('https://cdnjs.cloudflare.com/ajax/libs/maplibre-gl/5.24.0/maplibre-gl.js', route => route.fulfill({ path: maplibre, contentType: 'application/javascript' }))]);
 const planCards = page => page.evaluate(() => {
   const cards = kind => Array.from(document.querySelectorAll(`#list .mini[data-kind="${kind}"]`),
     ({ dataset }) => [dataset.day, dataset.id]);
@@ -206,47 +209,55 @@ async function appearance(browser, url) {
   }
 }
 
-// 看過的照片和底圖大圖存在瀏覽器：再開一次頁面不再下載；這一版不用的會被整理掉，別的旅程的檔案不動。
-// 照片要用 fetch 取得，file:// 不行，所以用假的 http 網址提供整個資料夾
+// 看過的照片和底圖存在瀏覽器：再開一次頁面不再下載；這一版不用的會被整理掉，別的旅程的檔案不動。
+// 照片、底圖要用 fetch 取得，file:// 不行，所以用假的 http 網址提供整個資料夾；底圖只讀一部分（HTTP Range，回 206）
 async function photoCache(browser, file) {
-  const dir = path.dirname(file), served = [];
+  const fs = require('node:fs'), dir = path.dirname(file), served = [];
   const ctx = await browser.newContext({ viewport: SIZES.phone });
   try {
     await routeLeaflet(ctx);
     await ctx.route('http://page.test/**', route => {
-      const p = decodeURIComponent(new URL(route.request().url()).pathname);
+      const p = decodeURIComponent(new URL(route.request().url()).pathname), range = route.request().headers().range;
       served.push(p);
-      const file = path.join(dir, p);  // 其他測試的頁面沒有照片、大圖：沒有的檔回 404
-      return require('node:fs').existsSync(file) ? route.fulfill({ path: file }) : route.fulfill({ status: 404, body: '' });
+      const file = path.join(dir, p);  // 其他測試的頁面沒有照片、底圖：沒有的檔回 404
+      if (!fs.existsSync(file)) return route.fulfill({ status: 404, body: '' });
+      const m = range && /^bytes=(\d+)-(\d+)$/.exec(range);
+      if (!m) return route.fulfill({ path: file });
+      const body = fs.readFileSync(file).subarray(Number(m[1]), Number(m[2]) + 1);
+      return route.fulfill({ status: 206, body, headers: { 'Content-Range': `bytes ${m[1]}-${m[2]}/${fs.statSync(file).size}` } });
     });
     const page = await ctx.newPage();
     const open = async () => {
       await page.goto('http://page.test/index.html', { waitUntil: 'domcontentloaded' });
       await page.evaluate(() => { const card = document.getElementById('card-temple'); fillMini(card); card.open = true; });
       await page.waitForFunction(() => document.querySelector('#card-temple img')?.src.startsWith('blob:'), null, { timeout: 5000 }).catch(() => {});
-      const tile = await page.evaluate(() => loadAtlas('base/tiles/light/8/0-0.webp', 'test').then(img => img && img.src.slice(0, 5)));
-      return [await page.evaluate(() => document.querySelector('#card-temple img')?.src.slice(0, 5)), tile];
+      // 向量底圖畫好：「載入地圖中⋯」和預覽圖都收掉
+      await page.waitForFunction(() => !document.getElementById('maploading') && !document.querySelector('.pvimg'), null, { timeout: 15000 }).catch(() => {});
+      return [await page.evaluate(() => document.querySelector('#card-temple img')?.src.slice(0, 5)),
+        await page.evaluate(() => (SWB ? { gl: !!(glLayer && glLayer._gl.loaded()), drawn: SWB.T.drawn > 0, hit: SWB.T.hit, fail: SWB.T.fail } : null))];
     };
     const count = dir => served.filter(p => p.startsWith(dir)).length;
     const r = { first: await open(), firstDownloads: [count('/photos/'), count('/base/')] };
     r.second = await open();
     r.secondDownloads = [count('/photos/') - r.firstDownloads[0], count('/base/') - r.firstDownloads[1]];
-    // 太久沒有任何一版用到的才刪；別一版頁面剛用過的（還沒記過時間的）留著
+    // 太久沒有任何一版用到的才刪；別一版頁面剛用過的（還沒記過時間的）留著。底圖的每一段跟著整份底圖（同一個雜湊）記
     r.keys = await page.evaluate(async () => {
       const mine = DATA.page.storage + ':', stale = mine + 'photos/old.webp#0', fresh = mine + 'photos/new.webp#0', other = 'other-trip:photos/a.webp#0';
-      await fileStore('readwrite', s => { [stale, fresh, other].forEach(k => s.put(new Blob(['x']), k)); return s.put({ [stale]: 1 }, mine + '#seen'); });
+      const oldTiles = mine + 'base/data.txt#old/f/1/0/0';
+      await fileStore('readwrite', s => { [stale, fresh, other, oldTiles].forEach(k => s.put(new Blob(['x']), k));
+        return s.put({ [stale]: 1, [mine + 'base/data.txt#old']: 1 }, mine + '#seen'); });
       pruneFiles();
       await new Promise(res => setTimeout(res, 300));
-      return (await fileStore('readonly', s => s.getAllKeys())).map(k => k.replace(/#.*/, '')).sort();
+      const keys = await fileStore('readonly', s => s.getAllKeys());
+      return [...new Set(keys.map(k => k.replace(/#.*/, '')))].sort().concat(keys.some(k => k.startsWith(mine + 'base/data.txt#old')) ? ['old tiles kept'] : []);
     });
-    // 大圖：載入失敗的不留（之後再試）；載好的只留最近 ATLAS_KEEP 張
-    r.atlas = await page.evaluate(async () => {
-      const before = atlasLoad.size;
-      await loadAtlas('base/tiles/light/9/9-9.webp', 'none');
-      const failed = atlasLoad.size - before;
-      await Promise.all(Array.from({ length: ATLAS_KEEP + 3 }, (_, n) => loadAtlas('base/tiles/light/8/0-0.webp?' + n, 'n' + n)));
-      return { failed, kept: atlasLoad.size, keep: ATLAS_KEEP };
-    });
+    // 在地圖上拖曳、放大後，向量底圖和 Leaflet（圖釘、路線）對齊：中心相同、縮放差 1，動畫留下的縮放已清掉
+    if (!(await page.evaluate(() => !!glLayer))) return r;  // 沒有底圖的頁面
+    await page.evaluate(() => map.setView([35.0, 135.0], 9, { animate: false }));
+    await page.evaluate(() => map.zoomIn());  // 有動畫的放大
+    await page.waitForTimeout(600);
+    r.sync = await page.evaluate(() => { const g = glLayer._gl, c = map.getCenter(), d = g.getCenter();
+      return { dz: map.getZoom() - g.getZoom(), dc: Math.abs(c.lat - d.lat) + Math.abs(c.lng - d.lng) < 1e-9, scaled: /scale/.test(glLayer._el.style.transform) }; });
     return r;
   } finally {
     await ctx.close();
