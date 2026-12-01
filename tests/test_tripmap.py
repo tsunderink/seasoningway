@@ -472,6 +472,9 @@ class MapTest(unittest.TestCase):
         self.write("cache/roads.json", {"asof": "2099-01-01", "snap": {}})
         road_data = "test road network </script>"
         (self.trip / "cache/roads.txt").write_text(road_data + "\n", encoding="utf-8")
+        config = json.loads((self.trip / "map/config.json").read_text(encoding="utf-8"))
+        self.write("map/config.json", {**config, "notes": {"2099-01-03": "備註麓"}})  # 每天的備註和地點簡稱也用標題字體
+        self.write("places/garden.json", place("garden", short_name="簡稱囍"))
         with contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(cli.main(["render", self.slug], root=self.root, today=self.today), 0)
         out = self.root / "out" / self.slug / "map"
@@ -492,7 +495,7 @@ class MapTest(unittest.TestCase):
         chunks = json.loads(re.search(r"^const SW_FONT_TEXT = (.*);$", page, re.MULTILINE).group(1))
         text = "".join(chunks)
         self.assertTrue(all(len(c) <= render.FONT_CHUNK for c in chunks))
-        for ch in "測試地圖名稱縣第天住AZ09":  # 標題、地點名稱、地名、模板固定的字、ASCII
+        for ch in "測試地圖名稱縣第天住麓囍AZ09":  # 標題、地點名稱與簡稱、每天的備註、地名、模板固定的字、ASCII
             self.assertIn(ch, text)
         self.assertNotIn("★", text)  # 符號由下一個字體補上
         self.assertNotIn("Noto+Sans+TC", page)
@@ -610,7 +613,9 @@ class MapTest(unittest.TestCase):
         photos = result["phone"]["photos"]  # 看過的照片、大圖存在瀏覽器，第二次打開不再下載；整理時只刪這趟旅程用不到的
         self.assertEqual((photos["first"], photos["firstDownloads"], photos["second"], photos["secondDownloads"]),
                          (["blob:", "blob:"], [1, 1], ["blob:", "blob:"], [0, 0]))
-        self.assertEqual(photos["keys"], ["other-trip:photos/a.webp", "test:photos/temple.webp"])
+        self.assertEqual(photos["keys"], ["other-trip:photos/a.webp", "test:", "test:base/tiles/light/8/0-0.webp",  # test: 是記使用時間的那筆
+                                          "test:photos/new.webp", "test:photos/temple.webp"])  # 太久沒用的 old.webp 刪掉，剛用過的留著
+        self.assertEqual(photos["atlas"], {"failed": 0, "kept": photos["atlas"]["keep"], "keep": 6})
         saved = result["desktop"]["saved"]
         self.assertEqual(saved["local"], {"stops": [], "stays": []})
         self.assertEqual(saved["remote"], {"stops": [], "stays": [["0", "inn"]]})
@@ -660,6 +665,33 @@ class BasemapToolTest(unittest.TestCase):
         fake.get = flaky
         with mock.patch.dict(sys.modules, {"requests": fake}):
             self.assertEqual(basemap_tiles.latest_build(date(2099, 1, 15)), "20990113")
+
+    def test_pick_build(self):
+        """畫到一半的建置（有 jobs.json）接著用；畫完的不算。補細節時沿用初版的建置。都不在了才用最近的。"""
+        with tempfile.TemporaryDirectory() as tmp:
+            work, base = Path(tmp) / "work", Path(tmp) / "base"
+            (work / "20990110/trip").mkdir(parents=True)
+            (work / "20990110/trip/jobs.json").write_text("[]", encoding="utf-8")
+            (work / "20990105/trip").mkdir(parents=True)  # 畫完了：jobs.json 已刪
+            base.mkdir()
+            (base / "tiles.json").write_text('{"date": "2099-01-08"}', encoding="utf-8")
+            alive = {"20990110", "20990108"}
+            fake = types.SimpleNamespace(RequestException=OSError,
+                                         get=lambda url, **kw: types.SimpleNamespace(status_code=206 if url[-16:-8] in alive else 404))
+            with mock.patch.dict(sys.modules, {"requests": fake}), mock.patch.object(basemap_tiles, "latest_build", return_value="20990115"):
+                self.assertEqual(basemap_tiles.pick_build(work, "trip"), "20990110")
+                self.assertEqual(basemap_tiles.pick_build(work, "trip", base_dir=base), "20990108")
+                (work / "20990110/trip/jobs.json").unlink()
+                self.assertEqual(basemap_tiles.pick_build(work, "trip"), "20990115")
+                alive.clear()
+                self.assertEqual(basemap_tiles.pick_build(work, "trip", base_dir=base), "20990115")
+
+    def test_detail_without_room_says_so(self):
+        city = ((6, 49, 51, 31, 32), (8, 201, 202, 126, 127))
+        with mock.patch.object(basemap_tiles, "FILE_BUDGET", 27), contextlib.redirect_stderr(io.StringIO()) as err:
+            plan, _, detail_min = basemap_tiles.plan_zooms({}, *city, [(103.85, 1.29)], detail=True)
+        self.assertIsNone(detail_min)
+        self.assertIn("這次沒有補細節", err.getvalue())
 
     @unittest.skipUnless(importlib.util.find_spec("shapely"), "沒有 shapely（畫底圖時才裝）")
     def test_merge_lines_keeps_a_single_segment(self):

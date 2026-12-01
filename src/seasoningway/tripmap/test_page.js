@@ -231,12 +231,21 @@ async function photoCache(browser, file) {
     const r = { first: await open(), firstDownloads: [count('/photos/'), count('/base/')] };
     r.second = await open();
     r.secondDownloads = [count('/photos/') - r.firstDownloads[0], count('/base/') - r.firstDownloads[1]];
+    // 太久沒有任何一版用到的才刪；別一版頁面剛用過的（還沒記過時間的）留著
     r.keys = await page.evaluate(async () => {
-      const stale = DATA.page.storage + ':photos/old.webp#0', other = 'other-trip:photos/a.webp#0';
-      await fileStore('readwrite', s => { s.put(new Blob(['x']), stale); return s.put(new Blob(['x']), other); });
+      const mine = DATA.page.storage + ':', stale = mine + 'photos/old.webp#0', fresh = mine + 'photos/new.webp#0', other = 'other-trip:photos/a.webp#0';
+      await fileStore('readwrite', s => { [stale, fresh, other].forEach(k => s.put(new Blob(['x']), k)); return s.put({ [stale]: 1 }, mine + '#seen'); });
       pruneFiles();
       await new Promise(res => setTimeout(res, 300));
       return (await fileStore('readonly', s => s.getAllKeys())).map(k => k.replace(/#.*/, '')).sort();
+    });
+    // 大圖：載入失敗的不留（之後再試）；載好的只留最近 ATLAS_KEEP 張
+    r.atlas = await page.evaluate(async () => {
+      const before = atlasLoad.size;
+      await loadAtlas('base/tiles/light/9/9-9.webp', 'none');
+      const failed = atlasLoad.size - before;
+      await Promise.all(Array.from({ length: ATLAS_KEEP + 3 }, (_, n) => loadAtlas('base/tiles/light/8/0-0.webp?' + n, 'n' + n)));
+      return { failed, kept: atlasLoad.size, keep: ATLAS_KEEP };
     });
     return r;
   } finally {

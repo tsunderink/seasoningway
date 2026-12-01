@@ -101,7 +101,9 @@ class ProjectFolderTest(ProjectFolderBase):
         self.assertEqual(result.returncode, 1)
         self.assertIn("已有旅程資料", result.stderr)
         # 已有 data.git 的路徑沒經過前兩張卡：換位置時要用的第二張卡和發卡規則都附上
-        self.assertIn(storage.where_card(True), result.stderr)
+        self.assertIn(storage.where_card(True, installed=True), result.stderr)
+        self.assertIn("「維持原位置」", result.stderr)  # 已經安裝好：不換位置是照常規劃，不是取消安裝
+        self.assertNotIn("取消安裝", result.stderr)
         self.assertIn(storage.CARD_RULES, result.stderr)
         self.assertIn(storage.RELAY, result.stderr)
 

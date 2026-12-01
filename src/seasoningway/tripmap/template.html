@@ -189,20 +189,12 @@ main { padding: 0 12px 40px; display: grid; grid-template-columns: minmax(0, 1fr
 
 /* ── 卡片 ── */
 .tier { display: inline-flex; align-items: center; gap: 6px; font-weight: 700; border-radius: 999px; padding: 2px 10px 2px 8px; font-size: 13px; }
-.card { background: var(--surface); border: 1px solid var(--rule); border-left-width: 6px; border-radius: 12px; overflow: hidden; display: grid; grid-template-columns: 1fr; scroll-margin-top: calc(var(--lt, 96px) + var(--pin-h) + 8px); position: relative; }
-/* 選中的卡片：淡淡的強調色，和地圖上放大的圖釘同步 */
-.card.focus { border-color: color-mix(in srgb, var(--accent) 55%, var(--rule)); box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 55%, transparent), 0 14px 32px -16px rgba(0,0,0,.45); }
-.card figure, .mini figure { margin: 0; position: relative; background: var(--land-dim); }
-.card img, .mini img { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; object-fit: cover; }
-.mini img { aspect-ratio: 12 / 5; }  /* 小卡展開後的照片矮一半 */
-.card figcaption, .mini figcaption { font-size: 12px; color: var(--muted); padding: 4px 12px 0; line-height: 1.4; }
-.card figcaption a, .mini figcaption a { color: inherit; }
+.mini figure { margin: 0; position: relative; background: var(--land-dim); }
+.mini img { display: block; width: 100%; height: auto; aspect-ratio: 12 / 5; object-fit: cover; }  /* 照片矮而寬，展開的小卡不會太長 */
+.mini figcaption { font-size: 12px; color: var(--muted); padding: 4px 12px 0; line-height: 1.4; }
+.mini figcaption a { color: inherit; }
 .body { padding: 12px 16px 16px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
 .mini .body { padding: 10px 14px 14px; }
-.head { display: flex; gap: 10px; align-items: baseline; }
-.num { flex: none; font-family: var(--font-display); font-weight: 700; font-size: 15px; width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; color: #fff; background: var(--t3); transform: translateY(-2px); }
-.card h3 { font-family: var(--font-display); font-size: 19px; line-height: 1.35; margin: 0; text-wrap: balance; }
-.card h3 small { font-family: var(--font-body); font-weight: 400; font-size: 13px; color: var(--muted); margin-left: 4px; }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; font-size: 12px; }
 .chip { border: 1px solid var(--rule); border-radius: 999px; padding: 1px 8px; color: var(--muted); }
 /* 我的行程 ⇄ 景點清單：跳到同一個點在另一頁的位置 */
@@ -261,7 +253,7 @@ main { padding: 0 12px 40px; display: grid; grid-template-columns: minmax(0, 1fr
 .srcs .asof, .srcs .redo { white-space: nowrap; }
 .stars { letter-spacing: 1px; }
 .stars .off { opacity: .22; }
-.card p, .mini p { margin: 0; }
+.mini p { margin: 0; }
 /* 「Google 地圖 ↗」放在每天大標題第一行的右邊，和日期同一行，不另外佔一行 */
 .dn { display: flex; align-items: baseline; gap: 8px; }
 .gdir { margin-left: auto; font-size: 12px; font-weight: 600; color: var(--accent); text-decoration: none; white-space: nowrap; padding: 2px 0; }
@@ -326,7 +318,6 @@ main { padding: 0 12px 40px; display: grid; grid-template-columns: minmax(0, 1fr
 .star[aria-pressed="true"] svg { fill: currentColor; }
 .star:active { transform: scale(.86); }
 .star:focus-visible { outline: 2px solid var(--accent); outline-offset: -3px; }
-.head .star { margin: -6px -8px 0 auto; align-self: flex-start; }
 .mini .where { color: var(--ink); font-weight: 600; }
 .mini .where.out { color: var(--muted); font-weight: 400; }
 .mk .pin.starred::before { content: "★"; position: absolute; right: -8px; top: -9px; font: 700 12px/1 var(--font-body); color: var(--accent); text-shadow: 0 0 2px var(--surface), 0 0 2px var(--surface), 0 0 3px var(--surface); pointer-events: none; }
@@ -588,7 +579,7 @@ path.dayline.dim { stroke-opacity: .55; }  /* 其他天淡一點但看得到全�
 [data-template="town"] .lede::after { content: ""; display: inline-block; width: 34px; height: 8px; margin-left: 10px; vertical-align: middle;
   background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 34 8'%3E%3Cpath d='M1 5c4-4 6 2 10-1s6-3 10 0 6 2 10-2' fill='none' stroke='%231a1a1a' stroke-width='1.2'/%3E%3C/svg%3E") no-repeat; }
 /* 卡片：1.5px 黑線框、大圓角；卡片裡的分隔線用淡色，不要到處都是黑線 */
-[data-template="town"] .sc, [data-template="town"] .day-head, [data-template="town"] .mini, [data-template="town"] .card, [data-template="town"] .pempty, [data-template="town"] .pstay-empty { border: 1.5px solid var(--rule); border-radius: 16px; }
+[data-template="town"] .sc, [data-template="town"] .day-head, [data-template="town"] .mini, [data-template="town"] .pempty, [data-template="town"] .pstay-empty { border: 1.5px solid var(--rule); border-radius: 16px; }
 [data-template="town"] .mini.stay, [data-template="town"] .pempty, [data-template="town"] .pstay-empty { border-style: dashed; }
 [data-template="town"] .mini .mbody, [data-template="town"] .detail .sec, [data-template="town"] .detail hr, [data-template="town"] .kv, [data-template="town"] .rate .r { border-color: var(--hair) !important; }
 [data-template="town"] .sc.when, [data-template="town"] .lv-head { background: var(--field); }
@@ -801,14 +792,23 @@ function fileStore(mode, f) {
   }));
 }
 const fileKey = (url, v) => DATA.page.storage + ":" + url + "#" + v;
-// 回傳可以放進 src 的網址：存過的用 blob: 網址，沒存過的下載後存起來；都不行就用原本的網址
-async function cachedURL(url, v) {
-  const key = fileKey(url, v), saved = await fileStore("readonly", s => s.get(key));
-  if (saved instanceof Blob) return URL.createObjectURL(saved);
-  try {
-    const r = await fetch(url); if (!r.ok) return url;
-    const blob = await r.blob(); fileStore("readwrite", s => s.put(blob, key)); return URL.createObjectURL(blob);
-  } catch (e) { return url; }
+// 回傳可以放進 src 的網址：存過的用 blob: 網址，沒存過的下載後存起來；都不行就用原本的網址。
+// 只存圖片：主機對不存在的路徑回 200 的錯誤頁時，存了就一直用那份。
+// 每個檔只建一個 blob: 網址，再要時沿用（大圖被 trimAtlas 丟掉後再用到也一樣）；不 revoke：畫面上的圖磚、照片還在用，
+// 數量最多是這一版的照片和大圖數
+const fileURLs = new Map();
+function cachedURL(url, v) {
+  const key = fileKey(url, v);
+  if (!fileURLs.has(key)) fileURLs.set(key, (async () => {
+    const saved = await fileStore("readonly", s => s.get(key));
+    if (saved instanceof Blob) return URL.createObjectURL(saved);
+    try {
+      const r = await fetch(url); if (!r.ok) return url;
+      const blob = await r.blob(); if (!blob.type.startsWith("image/")) return url;
+      fileStore("readwrite", s => s.put(blob, key)); return URL.createObjectURL(blob);
+    } catch (e) { return url; }
+  })().then(u => { if (!u.startsWith("blob:")) fileURLs.delete(key); return u; }));  // 沒存成的下次再試
+  return fileURLs.get(key);
 }
 // 優先順序和 CSS 一樣：外觀選單（data-sw-theme）→ claude.ai 檢視器（data-theme）→ 系統
 const isDark = () => { const r = document.documentElement, t = r.getAttribute("data-sw-theme") || r.getAttribute("data-theme");
@@ -853,19 +853,25 @@ let baseLayers = [], dayLayers = [], pinLayer, pinIndex = {}, cityMarks = [];
 // 全是海的大圖沒有存檔（tiles.json 的 have 沒列），圖磚只填海色
 const HAVE = new Set(Object.entries(BASE.blank ? {} : BASE.tiles.have).flatMap(([z, l]) => l.map(k => z + "/" + k)));
 // 圖片載入後留著：深色時每張圖磚從這裡取像素換色
-// 只留最近用到的幾張（一張解碼後約 16 MB，全部留著手機會被系統關掉分頁）；丟掉的再用到時從瀏覽器快取重新載入。
-// 還有圖磚在等的不丟（畫面上同時要用的大圖可能比 ATLAS_KEEP 多，丟了會一直重新解碼）
-const atlasLoad = new Map(), ATLAS_KEEP = 6;
+// 只留最近用到的幾張（一張解碼後約 16 MB，全部留著手機會被系統關掉分頁）；丟掉的再用到時從 IndexedDB 的存檔（同一個 blob: 網址）重新解碼。
+// 還有圖磚在等的不丟（畫面上同時要用的大圖可能比 ATLAS_KEEP 多，丟了會一直重新解碼）。
+// 載入失敗的不留，下次用到再試；ATLAS_WAIT 毫秒還沒載好就當成失敗，等著的圖磚才不會一直佔著快取
+const atlasLoad = new Map(), ATLAS_KEEP = 6, ATLAS_WAIT = 60000;
 // 大圖從瀏覽器的存檔（cachedURL）取得，img.src 是 blob: 網址；淺色圖磚的背景也用它，不再向網路要一次
 const loadAtlas = (url, v) => {
   let a = atlasLoad.get(url);
   if (a) atlasLoad.delete(url);
-  else a = { n: 0, p: cachedURL(url, v).then(src => new Promise(res => { const i = new Image(); i.onload = () => res(i); i.onerror = () => res(null); i.src = src; })) };
+  else a = { n: 0, p: Promise.race([
+    cachedURL(url, v).then(src => new Promise(res => { const i = new Image(); i.onload = () => res(i); i.onerror = () => res(null); i.src = src; })),
+    new Promise(res => setTimeout(() => res(null), ATLAS_WAIT))]) };
   atlasLoad.set(url, a); a.n++; trimAtlas();
-  return a.p.then(img => { a.n--; trimAtlas(); return img; });  // 等的圖磚都拿到了：這時才丟得掉
+  return a.p.then(img => {  // 等的圖磚都拿到了：這時才丟得掉
+    a.n--; if (!img && atlasLoad.get(url) === a) atlasLoad.delete(url);
+    trimAtlas(); return img;
+  });
 };
 function trimAtlas() { for (const [k, v] of atlasLoad) { if (atlasLoad.size <= ATLAS_KEEP) break; if (!v.n) atlasLoad.delete(k); } }
-// 換好色的圖磚也留最近的一些（一塊約 1 MB）：來回移動時不用每次重算
+// 換好色的圖磚也留最近的一些（一塊約 1 MB）：來回移動時不用每次重算；切回淺色時清掉（drawBase）
 const darkTiles = new Map(), DARK_KEEP = 48;
 // 深色底圖：不另外畫一套，淺色圖磚逐點換成深色配色。淺色配色（basemap_tiles.html）的每個顏色對到地圖頁深色的對應色，
 // 像素取附近配色的加權平均，再保留和配色的差（乘 DARK_K）：山影、反鋸齒的明暗方向不變，路還是比陸地亮
@@ -894,13 +900,15 @@ function darken(px) {
   }
 }
 // 沒存檔的全海大圖在深色時填的顏色：淺色的海色換色後的結果，和換色後圖磚裡的海一樣
-const darkSea = () => { const px = new Uint8ClampedArray([211, 225, 235, 255]); darken(px); return "rgb(" + px[0] + "," + px[1] + "," + px[2] + ")"; };
+let darkSeaColor = null;
+const darkSea = () => { if (!darkSeaColor) { const px = new Uint8ClampedArray([211, 225, 235, 255]); darken(px); darkSeaColor = "rgb(" + px[0] + "," + px[1] + "," + px[2] + ")"; } return darkSeaColor; };
 const BaseTiles = L.TileLayer.extend({ createTile(c, done) {
   const A = BASE.tiles.atlas, r = BASE.tiles.ranges[c.z], dark = isDark();
   const d = document.createElement(dark ? "canvas" : "div");
   const i = r ? c.x - r[0] : -1, j = r ? c.y - r[2] : -1, ax = Math.floor(i / A), ay = Math.floor(j / A);
+  // 深色時海色先換好：大圖還沒載好或載入失敗時，露出的才不是淺色的海
+  if (dark && this.options.className.includes("sea")) d.style.backgroundColor = darkSea();
   if (!r || i < 0 || j < 0 || !HAVE.has(c.z + "/" + ax + "/" + ay)) {
-    if (dark && this.options.className.includes("sea")) d.style.backgroundColor = darkSea();
     setTimeout(() => done(null, d), 0); return d;
   }
   const url = this._url.replace("{z}", c.z).replace("{a}", ax + "-" + ay), v = BASE.tiles.v[c.z + "/" + ax + "-" + ay];
@@ -924,7 +932,7 @@ const BaseTiles = L.TileLayer.extend({ createTile(c, done) {
         const px = x.getImageData(0, 0, 513, 513); darken(px.data); x.putImageData(px, 0, 0);
         darkTiles.set(key, px);
         while (darkTiles.size > DARK_KEEP) darkTiles.delete(darkTiles.keys().next().value);
-      } catch (e) { d.classList.add("inv"); }
+      } catch (e) { d.classList.add("inv"); d.style.backgroundColor = ""; }  // 反相時底色也一起反相：用回淺色的海
     }
     done(null, d);
   });
@@ -953,6 +961,7 @@ function syncPlaces(span) {
 }
 function drawBase() {
   baseLayers.forEach(l => l.remove()); cityMarks = [];
+  if (!isDark()) darkTiles.clear();
   const opt = (cls, extra) => Object.assign({ pane: "basevec", renderer: baseRenderer, interactive: false, className: cls }, extra || {});
   const url = "base/tiles/light/{z}/{a}.webp", T = BASE.blank ? {} : BASE.tiles, fz = T.fine_min, dz = T.detail_min;
   // 外圍、細緻兩層全是海的地方填海色；補細節那層只畫了景點附近，沒畫的地方留空，露出細緻層放大的圖
@@ -1378,11 +1387,32 @@ function fillMini(c) {
 function showPhotos(el) {
   el.querySelectorAll("img[data-src]").forEach(img => { const url = img.dataset.src; img.removeAttribute("data-src"); cachedURL(url, img.dataset.v).then(u => { img.src = u; }); });
 }
-// 刪掉存著、但這一版頁面已經不用的照片和大圖（換掉或刪除的）：只看這趟旅程的，別的旅程的檔不動
+// 刪掉存著、但這一版頁面已經不用的照片和大圖（換掉或刪除的）：只看這趟旅程的，別的旅程的檔不動。
+// 新舊兩版頁面可能交替打開（例如舊版的分頁還開著），所以不用的檔要 PRUNE_DAYS 天都沒有任何一版用到才刪，
+// 不然兩版會互相刪掉對方的照片、一直重新下載。每個檔最後一次被用到的時間記在「<旅程>:#seen」這一筆
+const PRUNE_DAYS = 30;
 function pruneFiles() {
   const keep = new Set(DATA.spots.filter(s => s.photo).map(s => fileKey(s.photo.file, s.photo.v))), mine = DATA.page.storage + ":";
   if (!BASE.blank) for (const [k, v] of Object.entries(BASE.tiles.v)) keep.add(fileKey("base/tiles/light/" + k + ".webp", v));
-  fileStore("readwrite", s => { const q = s.openKeyCursor(); q.onsuccess = () => { const c = q.result; if (!c) return; if (typeof c.key === "string" && c.key.startsWith(mine) && !keep.has(c.key)) s.delete(c.key); c.continue(); }; return q; });
+  const seenKey = mine + "#seen", now = Date.now(), old = now - PRUNE_DAYS * 864e5;
+  fileStore("readwrite", s => {
+    const g = s.get(seenKey);
+    g.onsuccess = () => {
+      const seen = g.result && typeof g.result === "object" && !(g.result instanceof Blob) ? g.result : {}, next = {};
+      const q = s.openKeyCursor();
+      q.onsuccess = () => {
+        const c = q.result;
+        if (!c) { s.put(next, seenKey); return; }
+        const k = c.key;
+        if (typeof k === "string" && k.startsWith(mine) && k !== seenKey) {
+          const t = keep.has(k) ? now : seen[k] || now;
+          if (t < old) s.delete(k); else next[k] = t;
+        }
+        c.continue();
+      };
+    };
+    return g;
+  });
 }
 // 到另一頁看同一個點的按鈕；景點清單裡還沒排的點沒有（行程裡找不到）
 function jumpHTML(to, planned) {

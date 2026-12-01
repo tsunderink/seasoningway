@@ -103,8 +103,8 @@ def stop_installing() -> str:
     return f"告訴使用者沒安裝就不能規劃，之後隨時再貼一次 Seasoningway 的網址就能重新安裝，然後停止規劃。{DECLINED}"
 
 
-def where_card(in_project: bool | None = None) -> str:
-    """第二張卡（安裝位置）的規格。"""
+def where_card(in_project: bool | None = None, installed: bool = False) -> str:
+    """第二張卡（安裝位置）的規格。installed：已經安裝好、要換位置時，最後一個選項是維持原位置，不是取消安裝。"""
     if in_project is None:
         in_project = shared_folder().is_dir()
     places = []
@@ -115,7 +115,11 @@ def where_card(in_project: bool | None = None) -> str:
                    f"問 repo 網址，執行 {RUN} init --repo <網址>{' --preview' if in_project else ''}"
                    f"{'，照它印出的步驟做（會再發第三張卡）' if in_project else ''}。"
                    "使用者沒有 repo，或指令失敗（沒有權限、網址錯誤等），說明原因後重新發這張卡"))
-    places.append(("取消安裝", NOT_INSTALLED, stop_installing()))
+    if installed:
+        places.append(("維持原位置", "繼續使用目前的旅程資料，不做任何變更。",
+                       f"不換位置：執行 {folder_launcher()} status，照常規劃"))
+    else:
+        places.append(("取消安裝", NOT_INSTALLED, stop_installing()))
     return card(2, "請選擇 Seasoningway 要安裝在哪裡。", WHERE, places)
 
 
@@ -186,7 +190,7 @@ def init_route(has_origin: bool) -> str | None:
                     f"之後在 ~/{CLONE}/ 照其 AGENTS.md 工作。project 指示要你改用 GitHub repository 時（換過安裝位置），"
                     f"照 project 指示做，這份是舊資料、不要用；使用者要換回這裡，執行 {RUN} init --project --preview 照它的步驟做。使用者要改存到 GitHub repository 時，當作重新安裝："
                     f"執行 {RUN} init --repo <網址> --preview 照它的步驟做，並告訴使用者舊資料留在 {data_git()}，不會搬移或刪除。"
-                    "要問使用者換到哪裡時發第二張卡。" + CARD_RULES + RELAY + "\n" + where_card(True))
+                    "要問使用者換到哪裡時發第二張卡。" + CARD_RULES + RELAY + "\n" + where_card(True, installed=True))
         return (f"這個對話在 Claude Code project 裡，卻要在目前目錄或 --root 指定的目錄建立，不確定旅程資料要存哪裡。"
                 f"預設存在 project 資料夾：執行 {RUN} init --project --preview，照它印出的步驟做；"
                 f"使用者明確要用那個目錄時才執行 {RUN} init --here。"
