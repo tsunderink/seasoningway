@@ -225,6 +225,7 @@ class MapTest(unittest.TestCase):
                 mock.patch.object(tool, "hill_tiles", return_value={(5, 0, 0): b"h" * 40}), \
                 mock.patch.object(tool, "rail_from_tiles", return_value=rail), mock.patch.object(tool, "places", return_value=[]), \
                 mock.patch.object(tool, "preview", return_value=None), mock.patch.object(tool, "LIMIT", 50), \
+                mock.patch.object(tool, "order", side_effect=lambda tiles: sorted(tiles.items())), \
                 contextlib.redirect_stdout(io.StringIO()):
             with self.assertRaisesRegex(common.Problem, "超過發布工具一個檔 32 MiB"):
                 tool.main([str(self.trip), str(self.root / "work")], output=self.root / "base")
