@@ -3,6 +3,7 @@ import base64
 import contextlib
 import importlib.util
 import doctest
+import gzip
 import hashlib
 import io
 import json
@@ -209,6 +210,26 @@ class MapTest(unittest.TestCase):
         self.write("cache/base/tiles.json", {**TILES, "index": {"f/8/224/101": [0, len(MVT)], "h/8/224/101": [99, len(PNG)]}})
         (self.trip / "cache/base/preview.webp").write_bytes(PNG)
         self.write("cache/base/places.json", [])
+
+    def test_basemap_budget_counts_hill_and_rail_and_stops_too_big_files(self):
+        """景點附近的空間扣掉外圍、細緻、山影和鐵路；整個檔轉成 base64 會超過發布上限時擋下，不寫出檔案。"""
+        tool = basemap_tiles
+        calls = []
+        def fetch_set(src, zooms, budget=None):
+            calls.append(budget)
+            return {(min(zooms), 0, 0): b"v" * 30} if zooms else {}
+        rail = {"type": "FeatureCollection", "features": [{"type": "Feature", "properties": {}, "geometry": {"type": "LineString", "coordinates": [[0, 0], [1, 1]]}}]}
+        rail_len = len(json.dumps(rail, separators=(",", ":")).encode())
+        with mock.patch.object(tool, "latest_build", return_value="20990101"), mock.patch.object(tool, "PMTiles"), \
+                mock.patch.object(tool, "fetch_set", side_effect=fetch_set), \
+                mock.patch.object(tool, "hill_tiles", return_value={(5, 0, 0): b"h" * 40}), \
+                mock.patch.object(tool, "rail_from_tiles", return_value=rail), mock.patch.object(tool, "places", return_value=[]), \
+                mock.patch.object(tool, "preview", return_value=None), mock.patch.object(tool, "LIMIT", 50), \
+                contextlib.redirect_stdout(io.StringIO()):
+            with self.assertRaisesRegex(common.Problem, "超過發布工具一個檔 32 MiB"):
+                tool.main([str(self.trip), str(self.root / "work")], output=self.root / "base")
+        self.assertEqual(calls[-1], tool.BUDGET - 30 * 2 - 40 - rail_len)
+        self.assertFalse((self.root / "base/data.bin").exists())
 
     def test_vector_basemap_cache_is_checked(self):
         """向量底圖的索引要落在 data.bin 裡、從 3 的倍數開始（頁面讀 base64 的一部分）；格式不對的擋下。"""
@@ -633,6 +654,8 @@ class MapTest(unittest.TestCase):
         self.assertEqual(photos["keys"], ["other-trip:photos/a.webp", "test:", "test:base/data.txt",  # test: 是記使用時間的那筆
                                           "test:photos/new.webp", "test:photos/temple.webp"])  # 太久沒用的 old.webp、舊版底圖刪掉，剛用過的留著
         self.assertEqual(photos["sync"], {"dz": 1, "dc": True, "scaled": False})
+        # 主機不支援 Range、第一次讀失敗：等一下再讀，整個檔下載一次（失敗的那次加一次成功的），讀到的存起來，再開不再下載
+        self.assertEqual((photos["whole"]["gl"], photos["whole"]["drawn"], photos["whole"]["downloads"], photos["whole"]["again"]), (True, True, 2, True))
         saved = result["desktop"]["saved"]
         self.assertEqual(saved["local"], {"stops": [], "stays": []})
         self.assertEqual(saved["remote"], {"stops": [], "stays": [["0", "inn"]]})
@@ -684,6 +707,19 @@ class BasemapToolTest(unittest.TestCase):
             self.assertEqual(basemap_tiles.latest_build(date(2099, 1, 15)), "20990113")
 
     @unittest.skipUnless(importlib.util.find_spec("mapbox_vector_tile"), "沒有 mapbox-vector-tile（準備底圖時才裝）")
+    @unittest.skipUnless(importlib.util.find_spec("mapbox_vector_tile") and importlib.util.find_spec("PIL"), "沒有底圖工具的套件")
+    def test_preview_ignores_the_tiles_near_spots(self):
+        """預覽圖只用外圍、細緻兩組：景點附近那組只有幾塊，拿它的縮放畫的話其他地方都是海。"""
+        import mapbox_vector_tile
+        from PIL import Image
+        land = gzip.compress(mapbox_vector_tile.encode([{"name": "earth", "features": [
+            {"geometry": "POLYGON ((0 0, 4096 0, 4096 4096, 0 4096, 0 0))", "properties": {}}]}]))
+        box = [-1, -1, 1, 1]
+        self.assertIsNone(basemap_tiles.preview({"d": {(12, 2048, 2048): land}}, box))
+        image = Image.open(io.BytesIO(basemap_tiles.preview({"w": {(0, 0, 0): land}, "d": {(12, 2048, 2048): land}}, box))).convert("RGB")
+        r, g, b = image.getpixel((image.width // 2, image.height // 2))
+        self.assertGreater(r, 235)  # 陸地色（海的紅色只有 211）
+
     def test_slim_keeps_only_what_the_page_draws(self):
         import gzip
         import mapbox_vector_tile

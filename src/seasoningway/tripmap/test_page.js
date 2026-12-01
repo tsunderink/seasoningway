@@ -213,6 +213,7 @@ async function appearance(browser, url) {
 // 照片、底圖要用 fetch 取得，file:// 不行，所以用假的 http 網址提供整個資料夾；底圖只讀一部分（HTTP Range，回 206）
 async function photoCache(browser, file) {
   const fs = require('node:fs'), dir = path.dirname(file), served = [];
+  let noRange = false, failBase = 0;  // 主機不支援 Range（回整個檔）；底圖前幾次請求失敗
   const ctx = await browser.newContext({ viewport: SIZES.phone });
   try {
     await routeLeaflet(ctx);
@@ -221,7 +222,8 @@ async function photoCache(browser, file) {
       served.push(p);
       const file = path.join(dir, p);  // 其他測試的頁面沒有照片、底圖：沒有的檔回 404
       if (!fs.existsSync(file)) return route.fulfill({ status: 404, body: '' });
-      const m = range && /^bytes=(\d+)-(\d+)$/.exec(range);
+      if (p.startsWith('/base/') && failBase > 0) { failBase--; return route.fulfill({ status: 503, body: '' }); }
+      const m = !noRange && range && /^bytes=(\d+)-(\d+)$/.exec(range);
       if (!m) return route.fulfill({ path: file });
       const body = fs.readFileSync(file).subarray(Number(m[1]), Number(m[2]) + 1);
       return route.fulfill({ status: 206, body, headers: { 'Content-Range': `bytes ${m[1]}-${m[2]}/${fs.statSync(file).size}` } });
@@ -258,6 +260,14 @@ async function photoCache(browser, file) {
     await page.waitForTimeout(600);
     r.sync = await page.evaluate(() => { const g = glLayer._gl, c = map.getCenter(), d = g.getCenter();
       return { dz: map.getZoom() - g.getZoom(), dc: Math.abs(c.lat - d.lat) + Math.abs(c.lng - d.lng) < 1e-9, scaled: /scale/.test(glLayer._el.style.transform) }; });
+    // 主機不支援 Range、第一次讀底圖失敗：等一下再讀，整個檔下載一次，讀到的圖磚存起來；再開頁面不再下載
+    await page.evaluate(() => fileStore('readwrite', s => s.getAllKeys().onsuccess = e => e.target.result
+      .filter(k => k.includes(':base/')).forEach(k => s.delete(k))));
+    noRange = true; failBase = 1;
+    const before = count('/base/');
+    r.whole = (await open())[1];
+    r.whole.downloads = count('/base/') - before;
+    r.whole.again = (await open())[1].hit > 0 && count('/base/') - before === r.whole.downloads;
     return r;
   } finally {
     await ctx.close();

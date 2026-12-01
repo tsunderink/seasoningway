@@ -39,6 +39,7 @@ FINE_MAX = 12                   # 細緻範圍（整個矩形）最大到這個�
 FINE_TILES = 400                # 細緻範圍的向量圖磚張數上限（引擎自己選縮放時）；手寫的縮放超過 FINE_HARD 張擋下
 FINE_HARD = 3000
 DETAIL_MAX, DETAIL_KM = 15, 1.5  # 景點附近：最大縮放（Protomaps 向量圖磚到第 14 級＝地圖頁 15）、景點周圍幾公里
+LIMIT = 25_000_000              # data.bin 的硬上限：轉成 base64（×4/3）要在發布工具一個檔 32 MiB 內
 BUDGET = 16_000_000             # data.bin 的大小上限（轉成 base64 約 21 MB）：發布工具一個檔最多 32 MiB；景點附近的縮放加到這裡為止
 HILL_ZOOMS = (5, 9)             # 山影（256px）的縮放；外圍範圍畫到 WIDE_ZOOMS 的最大，再上去畫細緻範圍
 HILL_TILES = 400                # 山影一個縮放超過這麼多張就不畫那一級
@@ -546,13 +547,14 @@ def preview_box(spots):
 
 def preview(sets, box):
     """畫預覽圖：拿已取的向量圖磚裡，寬度約 PREVIEW_PX 的那級，只畫陸地、水、綠地和高速公路、國道（頁面會模糊顯示）。
-    回傳 WebP；那級沒有圖磚時回傳 None。"""
+    只用外圍、細緻兩組（整個範圍都有圖磚）。回傳 WebP；那級沒有圖磚時回傳 None。"""
     import mapbox_vector_tile
     from PIL import Image, ImageDraw
     w, s, e, n = box
     mx = lambda lon: (lon + 180) / 360
     my = lambda lat: (1 - math.asinh(math.tan(math.radians(lat))) / math.pi) / 2
     span = max(mx(e) - mx(w), my(s) - my(n))
+    sets = {k: sets.get(k, {}) for k in ("w", "f")}  # 景點附近那組只有景點周圍幾塊，拿來畫的話其他地方都是海
     have = sorted({k[0] for t in sets.values() for k in t})
     if not have: return None
     z = max([z for z in have if span * 512 * 2 ** z <= PREVIEW_PX * 1.5] or have[:1])
@@ -561,7 +563,7 @@ def preview(sets, box):
     W, H = max(1, round((mx(e) - mx(w)) * scale)), max(1, round((my(s) - my(n)) * scale))
     img = Image.new("RGB", (W, H), PREVIEW_COLORS["water"])
     tiles = {}
-    for name in ("w", "f", "d"):  # 上層的蓋過下層的
+    for name in ("w", "f"):  # 上層的蓋過下層的
         tiles.update({k: v for k, v in sets.get(name, {}).items() if k[0] == z})
     layers = {k: [] for k in ("earth", "landcover", "landuse", "water", "roads")}
     for (tz, x, y), data in tiles.items():
@@ -652,17 +654,21 @@ def main(argv, *, output: Path | None = None):
     print(f"外圍 {WIDE}，細緻 {FINE}，地圖頁 z{min(plan['w']) + 1}–{max(plan['f']) + 1}，景點附近最多到 z{max(plan['d'], default=max(plan['f'])) + 1}，"
           f"Protomaps {build}", flush=True)
     sets = {"w": fetch_set(src, plan["w"]), "f": fetch_set(src, plan["f"])}
-    used = sum(len(v) for s in sets.values() for v in s.values())
-    sets["d"] = fetch_set(src, plan["d"], budget=max(0, BUDGET - used)) if plan["d"] else {}
     hill = hill_tiles(Remote(args.work.resolve()), hill_plan(WIDE, FINE, b.get("wide_zooms", WIDE_ZOOMS)[1]))
     railway = rail(args.rail) if args.rail else rail_from_tiles(src)
+    rail_bytes = json.dumps(railway, separators=(",", ":")).encode() if railway["features"] else b""
+    used = sum(len(v) for s in (*sets.values(), hill) for v in s.values()) + len(rail_bytes)
+    sets["d"] = fetch_set(src, plan["d"], budget=max(0, BUDGET - used)) if plan["d"] else {}
     names = places(src, b.get("name_langs", ()))
     pv = preview(sets, preview_box(spots))
     entries = [(f"{name}/{z}/{x}/{y}", data) for name in ("w", "f", "d") for (z, x, y), data in order(sets[name])]
     entries += [(f"h/{z}/{x}/{y}", data) for (z, x, y), data in order(hill)]
-    if railway["features"]:
-        entries.append(("rail", json.dumps(railway, separators=(",", ":")).encode()))
+    if rail_bytes:
+        entries.append(("rail", rail_bytes))
     body, index = pack(entries)
+    if len(body) > LIMIT:
+        raise Problem(f"底圖有 {len(body) / 1e6:.1f} MB，轉成 base64 後超過發布工具一個檔 32 MiB 的上限："
+                      "把地圖設定 basemap 的 fine_zooms 最大值調低，或縮小 fine 範圍，再執行一次")
     zooms = lambda tiles: [min(k[0] for k in tiles), max(k[0] for k in tiles)] if tiles else None
     meta = {"format": "vector", "source": f"Protomaps {build}", "date": f"{build[:4]}-{build[4:6]}-{build[6:]}",
             "wide": range_box(WIDE), "fine": range_box(FINE),
