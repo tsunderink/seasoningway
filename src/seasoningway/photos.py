@@ -13,11 +13,12 @@ from .common import Problem
 from .files import replace_paths
 from .trips import load_trip
 
-# 卡片照片在手機上約 300–400 點寬（3 倍螢幕要 1,000 px 以上，原本 900 px 的照片也是放大顯示），桌面約 500–580 px。
-# 640 px 和 720 px 在手機上看不出差別、小約 17%；品質 72 的 WebP 平均約是原本 900 px JPEG 的四成。
+# 卡片照片在 iPhone SE 上 294 點寬（2 倍螢幕，最多顯示 588 px），iPad Pro 11 吋橫放約 460 點（要約 920 px）。
+# 寬度與品質由使用者看過 720 px 品質 10～90 的對比圖後選定：品質 30 每張平均約 35 KB，放大才看得到天空的斑塊；
+# 品質 50～60 以上畫質幾乎不再進步，檔案卻一直變大。
 # 不用 srcset 另外存小圖：手機的螢幕倍率高，照樣挑最大的那張，多一份檔案還會占掉 artifact 的 512 檔額度
-WIDTH = 640
-QUALITY = 72
+WIDTH = 720
+QUALITY = 30
 
 
 def needs_shrinking(file: str) -> bool:

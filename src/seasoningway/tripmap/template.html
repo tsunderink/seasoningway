@@ -1223,7 +1223,7 @@ function tierBadge(j) { return j ? '<span class="tier" style="background:' + tie
 function photoHTML(s) {
   if (!s.photo) return "";
   const p = s.photo;
-  return '<figure><img data-src="' + esc(p.file) + '" data-v="' + esc(p.v) + '" alt="' + esc(s.name) + '的照片" width="640" height="360">' +
+  return '<figure><img data-src="' + esc(p.file) + '" data-v="' + esc(p.v) + '" alt="' + esc(s.name) + '的照片" width="720" height="405">' +
     '<figcaption>圖片：' + esc(p.artist || "不詳") + '，<a href="' + esc(p.license_url || p.page) + '">' + esc(p.license) + '</a>，<a href="' + esc(p.page) + '">Wikimedia Commons</a></figcaption></figure>';
 }
 // 評分：依地圖設定 ratings 列的網站，一個分數一列；地點沒有這個網站的分數時，設定寫了 missing 才顯示那一列

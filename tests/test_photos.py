@@ -65,12 +65,12 @@ class PhotosTest(unittest.TestCase):
         (self.map / "photos/unused.png").write_bytes(b"x")  # photos.json 沒列的檔不動
         self.write_list({"a": {"file": "photos/big.jpg", "license": "CC0"}, "b": {"file": "photos/small.webp"}})
         out = self.run_photos()
-        self.assertIn("已把 1 張照片縮成 640 px 寬的 WebP", out)
+        self.assertIn("已把 1 張照片縮成 720 px 寬的 WebP", out)
         listed = json.loads((self.map / "photos.json").read_text(encoding="utf-8"))
         self.assertEqual(listed, {"a": {"file": "photos/big.webp", "license": "CC0"}, "b": {"file": "photos/small.webp"}})
         self.assertEqual(sorted(p.name for p in (self.map / "photos").iterdir()), ["big.webp", "small.webp", "unused.png"])
         with Image.open(self.map / "photos/big.webp") as shrunk:
-            self.assertEqual((shrunk.format, shrunk.size), ("WEBP", (640, 427)))
+            self.assertEqual((shrunk.format, shrunk.size), ("WEBP", (720, 480)))
         self.assertEqual((self.map / "photos/small.webp").read_bytes(), small)  # 夠小的 WebP 不重新壓縮
         self.assertEqual(self.run_photos(), "照片都已縮成 WebP，不用再縮\n")
 
