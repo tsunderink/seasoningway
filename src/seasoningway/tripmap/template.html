@@ -5,8 +5,23 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title><!--__TITLE__--></title>
 <script>
-// 使用者在「外觀」選的淺色／深色（每台裝置一個，所有旅程共用）：畫面出來前就套用，不先閃一下系統的配色
-try { const t = localStorage.getItem("seasoningway-theme"); if (t === "light" || t === "dark") document.documentElement.setAttribute("data-sw-theme", t); } catch (e) {}
+// 使用者在「外觀」選的版型和淺色／深色（每台裝置一個，所有旅程共用）：畫面出來前就套用，不先閃一下別的配色
+// 版型只有淺色：選了就固定淺色、不動存著的深淺設定；標題字體選了才載入，用標準版型的人不多下載
+const SW_TEMPLATES = { town: "Zen+Kaku+Gothic+New:wght@400;700;900", index: "Zen+Maru+Gothic:wght@400;700;900" };
+function swTemplate(t) {
+  const r = document.documentElement, f = Object.hasOwn(SW_TEMPLATES, t) ? SW_TEMPLATES[t] : null;
+  if (f) {
+    r.setAttribute("data-template", t); r.setAttribute("data-sw-theme", "light");
+    if (!document.getElementById("font-" + t)) { const l = document.createElement("link"); l.id = "font-" + t; l.rel = "stylesheet";
+      l.href = "https://fonts.googleapis.com/css2?family=" + f + "&display=swap"; document.head.appendChild(l); }
+    return;
+  }
+  r.removeAttribute("data-template");
+  let m = null; try { m = localStorage.getItem("seasoningway-theme"); } catch (e) {}
+  if (m === "light" || m === "dark") r.setAttribute("data-sw-theme", m); else r.removeAttribute("data-sw-theme");
+}
+let swSaved = null; try { swSaved = localStorage.getItem("seasoningway-template"); } catch (e) {}
+swTemplate(swSaved);
 </script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -540,6 +555,119 @@ path.dayline.dim { stroke-opacity: .55; }  /* 其他天淡一點但看得到全�
 }
 @media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto !important; } .day-bar, .day-bar > *, .day-bar::after, path.dayline { transform: none; transition: none; }
   .day-bar::after { transform: scaleX(var(--prog, 0)); } }
+/* 外觀選單的版型清單 */
+.appear-pop { max-height: calc(100vh - 80px); overflow: auto; }
+.appear-pop h2 + .tpl-list { margin-top: -2px; }
+.tpl-list { display: grid; gap: 8px; }
+.tpl { display: grid; grid-template-columns: 64px 1fr; gap: 10px; align-items: center; text-align: left; font: inherit; color: inherit; background: none; border: 1px solid var(--rule); border-radius: 10px; padding: 6px; cursor: pointer; }
+.tpl[aria-checked="true"] { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.tpl i { display: block; height: 40px; border-radius: 6px; border: 1px solid var(--rule); }
+.tpl b { display: block; font-size: 15px; }
+.tpl small { display: block; color: var(--muted); font-size: 12px; line-height: 1.4; }
+.appear-pop.light-only .seg[role="radiogroup"] { display: none; }
+/* ════ 模板：小鎮插畫（黑色線稿、薄荷白底、草地綠；路線和選取用墨黑，不和推薦度的紅撞色；只有淺色） ════ */
+:root[data-template="town"] {
+  --bg: #f3fbf8; --surface: #ffffff; --ink: #1a1a1a; --muted: #555b56; --rule: #1a1a1a; --hair: #cfdcd3;
+  --accent: #1a1a1a; --accent-ink: #fff; --stay: #1a1a1a; --stay-ink: #fff; --leaf: #3f6a1c; --mint: #e3f2e8; --field: #d9e9da;
+  --seg-track: var(--field); --seg-on: #ffffff; --land: #f6fbf4; --land-dim: var(--field); --halo: rgba(246,251,244,.94);
+  --font-display: "Zen Kaku Gothic New", "Noto Sans TC", sans-serif;
+}
+[data-template="town"] body { letter-spacing: .03em; }
+[data-template="town"] header.top { padding-top: 28px; }
+[data-template="town"] h1 { font-family: var(--font-display); font-weight: 900; font-size: clamp(28px, 4.2vw, 44px); line-height: 1.2; letter-spacing: .04em; }
+[data-template="town"] .lede::after { content: ""; display: inline-block; width: 34px; height: 8px; margin-left: 10px; vertical-align: middle;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 34 8'%3E%3Cpath d='M1 5c4-4 6 2 10-1s6-3 10 0 6 2 10-2' fill='none' stroke='%231a1a1a' stroke-width='1.2'/%3E%3C/svg%3E") no-repeat; }
+/* 卡片：1.5px 黑線框、大圓角；卡片裡的分隔線用淡色，不要到處都是黑線 */
+[data-template="town"] .sc, [data-template="town"] .day-head, [data-template="town"] .mini, [data-template="town"] .card, [data-template="town"] .pempty, [data-template="town"] .pstay-empty { border: 1.5px solid var(--rule); border-radius: 16px; }
+[data-template="town"] .mini.stay, [data-template="town"] .pempty, [data-template="town"] .pstay-empty { border-style: dashed; }
+[data-template="town"] .mini .mbody, [data-template="town"] .detail .sec, [data-template="town"] .detail hr, [data-template="town"] .kv, [data-template="town"] .rate .r { border-color: var(--hair) !important; }
+[data-template="town"] .sc.when, [data-template="town"] .lv-head { background: var(--field); }
+[data-template="town"] .sc h2 { color: var(--ink); font-weight: 700; }
+[data-template="town"] .sc .big { font-family: var(--font-display); font-weight: 900; }
+[data-template="town"] .toolbar, [data-template="town"] .fbar { border-bottom: 1.5px solid var(--rule); }
+[data-template="town"] .seg { border: 1.5px solid var(--rule); border-radius: 999px; background: var(--surface); padding: 3px; }
+[data-template="town"] .tab { border-radius: 999px; }
+[data-template="town"] .tab[aria-selected="true"] { background: var(--ink); color: #fff; box-shadow: none; }
+[data-template="town"] .day-head { border-left-width: 1.5px; padding: 12px 16px; }
+[data-template="town"] .dn { color: var(--leaf); }
+[data-template="town"] .day-bar .pn { color: var(--leaf); }
+[data-template="town"] .day-title { font-family: var(--font-display); font-weight: 900; letter-spacing: .05em; }
+[data-template="town"] .day.active .day-head { background: var(--mint); }
+[data-template="town"] .mini.focus { background: var(--mint); border-color: var(--rule); box-shadow: 3px 3px 0 var(--rule); }
+[data-template="town"] .mini::before { width: 0; }
+[data-template="town"] .chipbtn, [data-template="town"] .tiersel, [data-template="town"] .chips .jump, [data-template="town"] .maptoggle, [data-template="town"] .acts a { border: 1.5px solid var(--rule); color: var(--ink); }
+[data-template="town"] .chipbtn[aria-pressed="true"], [data-template="town"] .tiersel.on { background: var(--ink); color: #fff; border-color: var(--ink); }
+[data-template="town"] .appear-btn { border: 1.5px solid var(--rule); background: var(--surface); border-radius: 999px; }
+[data-template="town"] .gdir { color: var(--leaf); }
+[data-template="town"] .mapwrap { border-right: 1.5px solid var(--rule) !important; }
+[data-template="town"] #map { border-bottom: 1.5px solid var(--rule); }
+[data-template="town"] .leaflet-tile-pane { filter: saturate(.8) hue-rotate(-10deg) brightness(1.03); }
+[data-template="town"] .mc-group, [data-template="town"] .maplegend, [data-template="town"] .mapinfo { border: 1.5px solid var(--rule) !important; box-shadow: none !important; }
+[data-template="town"] .sheet { border: 1.5px solid var(--rule); }
+[data-template="town"] .sheet button.sb { border: 1.5px solid var(--rule); color: var(--ink); }
+[data-template="town"] .sheet button.sb.danger { color: #c62828; border-color: #c62828; }
+
+/* ════ 模板：彩色索引（白底細格線、每天一個彩色資料夾分頁、黑框按鈕；只有淺色） ════ */
+:root[data-template="index"] {
+  --bg: #ffffff; --surface: #ffffff; --ink: #212121; --muted: #5c5c5c; --rule: #212121;
+  --accent: #212121; --accent-ink: #fff; --stay: #212121; --stay-ink: #fff;
+  --seg-track: #eeeeee; --seg-on: #ffffff; --land: #fbfbf8; --land-dim: #eeeeee; --halo: rgba(255,255,255,.94);
+  --font-display: "Zen Maru Gothic", "Noto Sans TC", sans-serif;
+  --d0: #fe766b; --d1: #fd9b23; --d2: #47c1d3; --d3: #af8ec8; --d4: #50cd5a; --d5: #ffd711; --tab-h: 18px;
+}
+[data-template="index"] h1 { font-family: var(--font-display); font-weight: 900; font-size: clamp(28px, 4vw, 42px); letter-spacing: .02em; }
+[data-template="index"] header.top { border-bottom: 1px solid var(--rule); }
+[data-template="index"] .summary { gap: 0; border: 1px solid var(--rule); }
+[data-template="index"] .sc { border: 0; border-radius: 0; }
+[data-template="index"] .sc + .sc { border-left: 1px solid var(--rule); }
+@media (max-width: 640px) { [data-template="index"] .sc + .sc { border-left: 0; border-top: 1px solid var(--rule); } }
+[data-template="index"] .sc.when { background: var(--d5); }
+[data-template="index"] .sc.when h2, [data-template="index"] .sc.when .sub { color: #212121; }
+[data-template="index"] .sc .big, [data-template="index"] .day-title, [data-template="index"] .day-bar .pt { font-family: var(--font-display); font-weight: 900; }
+[data-template="index"] .toolbar, [data-template="index"] .fbar { border-bottom: 1px solid var(--rule); }
+[data-template="index"] .seg, [data-template="index"] .tab { border-radius: 999px; }
+[data-template="index"] .tab[aria-selected="true"] { background: var(--ink); color: #fff; box-shadow: none; }
+/* 每天：一個彩色資料夾（標頭）＋下面接著的白色格子（景點、住宿），格子之間共用一條線 */
+[data-template="index"] .day { gap: 0; }
+[data-template="index"] .day + .day { margin-top: 22px; }
+[data-template="index"] .pzone { gap: 0; }
+[data-template="index"] .day-head, [data-template="index"] .lv-head { position: relative; border: 1px solid var(--rule); border-radius: 0 10px 0 0; background: var(--dc, var(--d0)); color: #212121;
+  margin-top: calc(var(--tab-h) + 1px); padding: 12px 16px 14px; --ink: #212121; --muted: #2f2f2f; --surface: #ffffff; }
+[data-template="index"] .day-bar + .day-head { margin-top: calc(-1 * var(--pin-h) + var(--tab-h) + 1px); }
+[data-template="index"] .day-head::before, [data-template="index"] .lv-head::before { content: ""; position: absolute; left: -1px; bottom: 100%; width: min(42%, 180px); height: var(--tab-h);
+  background: var(--dc, var(--d0)); border: 1px solid var(--rule); border-bottom: 0; border-radius: 10px 16px 0 0; }
+[data-template="index"] .dn, [data-template="index"] .dn .dd, [data-template="index"] .gdir, [data-template="index"] .day-meta { color: #212121 !important; }
+[data-template="index"] .day.active .day-head { background: var(--dc, var(--d0)); box-shadow: inset 0 -4px 0 #212121; }
+[data-template="index"] .day:nth-of-type(6n+1) { --dc: var(--d0); }
+[data-template="index"] .day:nth-of-type(6n+2) { --dc: var(--d1); }
+[data-template="index"] .day:nth-of-type(6n+3) { --dc: var(--d2); }
+[data-template="index"] .day:nth-of-type(6n+4) { --dc: var(--d3); }
+[data-template="index"] .day:nth-of-type(6n+5) { --dc: var(--d4); }
+[data-template="index"] .day:nth-of-type(6n+6) { --dc: var(--d5); }
+[data-template="index"] .lv-head { --dc: var(--d5); }
+[data-template="index"] .day-bar .pn { color: #212121; }
+[data-template="index"] .day .mini, [data-template="index"] .day .pempty, [data-template="index"] .day .pstay-empty { border: 1px solid var(--rule); border-radius: 0; margin-top: -1px; }
+[data-template="index"] .day .mini.stay, [data-template="index"] .day .pempty, [data-template="index"] .day .pstay-empty { border-style: solid; }
+[data-template="index"] .grp-b { gap: 0; }
+[data-template="index"] .grp-b .mini { border: 1px solid var(--rule); border-radius: 0; margin-top: -1px; }
+[data-template="index"] .grp-b .mini:first-child { margin-top: 0; }
+[data-template="index"] .near-head.grp-h { margin-bottom: 4px; }
+[data-template="index"] .mini.focus { background: #fff8d6; border-color: var(--rule); box-shadow: none; z-index: 1; }
+[data-template="index"] .mini::before { width: 4px; }
+[data-template="index"] .chipbtn, [data-template="index"] .chips .jump, [data-template="index"] .tiersel, [data-template="index"] .maptoggle { border: 1px solid var(--rule); color: var(--ink); }
+[data-template="index"] .chipbtn[aria-pressed="true"], [data-template="index"] .tiersel.on { background: var(--ink); color: #fff; }
+[data-template="index"] .lv-actions .chipbtn, [data-template="index"] .appear-btn, [data-template="index"] .acts a { border: 1px solid var(--rule); background: #fff; color: #212121; border-radius: 999px; box-shadow: 2px 2px 0 var(--rule); }
+[data-template="index"] .mapwrap { border-right: 1px solid var(--rule) !important; }
+[data-template="index"] #map { border-bottom: 1px solid var(--rule); }
+[data-template="index"] .leaflet-tile-pane { filter: grayscale(.85) contrast(1.05) brightness(1.05); }
+[data-template="index"] .mc-group, [data-template="index"] .maplegend, [data-template="index"] .mapinfo { border: 1px solid var(--rule) !important; box-shadow: 2px 2px 0 var(--rule) !important; border-radius: 10px; }
+[data-template="index"] .sheet { border: 1px solid var(--rule); border-radius: 16px 16px 0 0; }
+[data-template="index"] .sheet button.sb { border: 1px solid var(--rule); color: #212121; }
+[data-template="index"] .sheet button.sb.pri { box-shadow: 2px 2px 0 var(--rule); }
+[data-template="index"] .sheet button.sb.danger { color: #c62828; border-color: #c62828; }
+/* 平面風格不用毛玻璃：頂端列、篩選列、精簡天數列改成實心底，下面的彩色卡片才不會透出一團色暈 */
+[data-template="town"] :is(.toolbar, .fbar, .day-bar), [data-template="index"] :is(.toolbar, .fbar, .day-bar) { background: var(--bg); -webkit-backdrop-filter: none; backdrop-filter: none; }
+[data-template="index"] .summary { align-items: stretch; }
 </style>
 </head>
 <body>
@@ -552,6 +680,13 @@ path.dayline.dim { stroke-opacity: .55; }  /* 其他天淡一點但看得到全�
       <button type="button" class="tab" role="radio" data-mode="auto"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor"/></svg>跟隨系統</button>
       <button type="button" class="tab" role="radio" data-mode="light"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>淺色</button>
       <button type="button" class="tab" role="radio" data-mode="dark"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5z"/></svg>深色</button>
+    </div>
+    <p class="lo-note" id="lo-note" hidden>這款版型只有淺色。</p>
+    <h2 id="tpl-title">版型</h2>
+    <div class="tpl-list" role="radiogroup" aria-labelledby="tpl-title">
+      <button type="button" class="tpl" role="radio" data-tpl="" aria-labelledby="tpl-std" aria-describedby="tpl-std-d"><i aria-hidden="true" style="background: linear-gradient(90deg, #d3e1eb 50%, #171e27 50%)"></i><span><b id="tpl-std">標準</b><small id="tpl-std-d">藍色介面，有淺色和深色</small></span></button>
+      <button type="button" class="tpl" role="radio" data-tpl="town" aria-labelledby="tpl-town" aria-describedby="tpl-town-d"><i aria-hidden="true" style="background: linear-gradient(90deg, #d9e9da 50%, #f3fbf8 50%)"></i><span><b id="tpl-town">小鎮插畫</b><small id="tpl-town-d">黑色線稿卡片、薄荷綠底</small></span></button>
+      <button type="button" class="tpl" role="radio" data-tpl="index" aria-labelledby="tpl-index" aria-describedby="tpl-index-d"><i aria-hidden="true" style="background: linear-gradient(90deg, #fe766b 25%, #fd9b23 25% 50%, #47c1d3 50% 75%, #af8ec8 75%)"></i><span><b id="tpl-index">彩色索引</b><small id="tpl-index-d">白底格線、每天一種顏色的分頁</small></span></button>
     </div>
     <p>只存在這台裝置，所有旅程共用。</p>
   </div>
@@ -1574,7 +1709,7 @@ function renderList() {
   let html = '<section class="lv" id="lv"><header class="day-head lv-head" id="lvhead">' +
     '<div class="dn">景點清單</div><h2 class="day-title">全部 ' + all.length + " 個景點</h2>" +
     '<div class="day-meta">顯示 ' + vis.length + " 個・已排進行程 " + PI.n + " 個・已加星號 <b data-starcount>" + starSet.size + "</b> 個</div>" +
-    '<p class="day-note">按住每列左邊的 ⠿，拖到下面的日期就排進那天；或按 ＋ 選日期。住宿在「住宿清單」。排好的 ＋ 會變成藍色 ✓，按它可以移到別天、移除，或跳到它在我的行程的位置。☆ 星號只是「想去」的記號，可以用上面的「已加星號」篩出來。</p>' +
+    '<p class="day-note">按住每列左邊的 ⠿，拖到下面的日期就排進那天；或按 ＋ 選日期。住宿在「住宿清單」。排好的 ＋ 會變成 ✓，按它可以移到別天、移除，或跳到它在我的行程的位置。☆ 星號只是「想去」的記號，可以用上面的「已加星號」篩出來。</p>' +
     '<div class="lv-actions"><button type="button" class="chipbtn" data-act="fold-all"></button><button type="button" class="chipbtn" data-act="copy-stars">複製星號清單</button><span class="lv-sync" id="starsync">' + esc(syncText) + "</span></div>" +
     '<textarea class="lv-copy" id="starcopy" readonly hidden aria-label="星號清單"></textarea></header>';
   prefs.forEach((pf, gi) => {
@@ -2227,24 +2362,33 @@ mt.addEventListener("click", () => { const h = document.body.classList.toggle("m
 drawBase(); filters(); legend(); render(); fitAll(); setTb(); loadRoads();
 const rerender = () => { drawBase(); legend(); render(); };
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change", rerender);
-new MutationObserver(rerender).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme", "data-sw-theme"] });
-// 外觀：跟隨系統／淺色／深色，存在 localStorage seasoningway-theme（不加旅程前綴：每台裝置一個設定）
+new MutationObserver(rerender).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme", "data-sw-theme", "data-template"] });
+// 外觀：版型和跟隨系統／淺色／深色，存在 localStorage seasoningway-template、seasoningway-theme（不加旅程前綴：每台裝置一個設定）
 {
-  const btn = document.getElementById("appear-btn"), pop = document.getElementById("appear-pop"), root = document.documentElement;
-  const modes = [...pop.querySelectorAll("[data-mode]")];
-  const sync = () => { const m = root.getAttribute("data-sw-theme") || "auto";
-    modes.forEach(b => { const on = b.dataset.mode === m; b.setAttribute("aria-checked", String(on)); b.tabIndex = on ? 0 : -1; }); };
-  const show = open => { pop.hidden = !open; btn.setAttribute("aria-expanded", String(open)); if (open) { sync(); modes.find(b => b.tabIndex === 0).focus(); } };
-  const pick = b => { const m = b.dataset.mode;
-    if (m === "auto") root.removeAttribute("data-sw-theme"); else root.setAttribute("data-sw-theme", m);
-    try { if (m === "auto") localStorage.removeItem("seasoningway-theme"); else localStorage.setItem("seasoningway-theme", m); } catch (e) {}
+  const btn = document.getElementById("appear-btn"), pop = document.getElementById("appear-pop"), root = document.documentElement, loNote = document.getElementById("lo-note");
+  const groups = [...pop.querySelectorAll('[role="radiogroup"]')].map(g => [...g.querySelectorAll('[role="radio"]')]);
+  const sync = () => { const m = root.getAttribute("data-sw-theme") || "auto", t = root.getAttribute("data-template") || "";
+    groups.flat().forEach(b => { const on = b.dataset.mode !== undefined ? b.dataset.mode === m : b.dataset.tpl === t;
+      b.setAttribute("aria-checked", String(on)); b.tabIndex = on ? 0 : -1; });
+    pop.classList.toggle("light-only", !!t); loNote.hidden = !t; };
+  const show = open => { pop.hidden = !open; btn.setAttribute("aria-expanded", String(open));
+    if (open) { sync(); groups.flat().find(b => b.tabIndex === 0 && b.offsetParent).focus(); } };
+  const pick = b => {
+    if (b.dataset.mode !== undefined) { const m = b.dataset.mode;
+      if (m === "auto") root.removeAttribute("data-sw-theme"); else root.setAttribute("data-sw-theme", m);
+      try { if (m === "auto") localStorage.removeItem("seasoningway-theme"); else localStorage.setItem("seasoningway-theme", m); } catch (e) {}
+    } else { const t = b.dataset.tpl;
+      swTemplate(t);
+      try { if (t) localStorage.setItem("seasoningway-template", t); else localStorage.removeItem("seasoningway-template"); } catch (e) {}
+      map.invalidateSize();
+    }
     sync(); b.focus(); };
   btn.addEventListener("click", () => show(pop.hidden));
-  modes.forEach((b, i) => {
+  groups.forEach(g => g.forEach((b, i) => {
     b.addEventListener("click", () => pick(b));
     b.addEventListener("keydown", e => { const d = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
-      if (d) { e.preventDefault(); pick(modes[(i + d + modes.length) % modes.length]); } });
-  });
+      if (d) { e.preventDefault(); pick(g[(i + d + g.length) % g.length]); } });
+  }));
   pop.addEventListener("keydown", e => { if (e.key === "Escape") { show(false); btn.focus(); } });
   document.addEventListener("pointerdown", e => { if (!pop.hidden && !pop.contains(e.target) && !btn.contains(e.target)) show(false); });
   sync();
