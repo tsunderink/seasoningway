@@ -77,10 +77,14 @@ def cmd_photos(args: argparse.Namespace, root: Path, today: date) -> int:
         shutil.copytree(source, out)
         before = after = changed = 0
         names = {}
+        done = {}  # 已處理的原檔 → 新的路徑：幾個地點共用同一張照片時只縮一次
         for pid, photo in photos.items():
             relative = PurePosixPath(photo["file"])
             if relative.parts[:1] != ("photos",) or len(relative.parts) != 2 or ".." in relative.parts:
                 raise Problem(f"{where}：{pid} 的照片要指向 photos/ 裡的檔案")
+            if relative in done:
+                photo["file"] = done[relative]
+                continue
             path = out / relative.name
             if not path.is_file():
                 raise Problem(f"{where}：找不到 {pid} 的照片 {relative}")
@@ -94,6 +98,7 @@ def cmd_photos(args: argparse.Namespace, root: Path, today: date) -> int:
                 raise Problem(f"{where}：{pid} 的照片 {relative} 讀不到（{error}）") from None
             before += len(data)
             after += len(webp)
+            done[relative] = str(target)
             if did or target != relative:
                 changed += 1
                 path.unlink()

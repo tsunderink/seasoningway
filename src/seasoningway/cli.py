@@ -21,7 +21,7 @@ from .config import FORMAT, find_root, load_config
 from .fetch import cmd_fetch, configure_fetch
 from .guides import TOPICS, cmd_guide
 from .hooks import cmd_hook
-from .photos import cmd_photos
+from .photos import WIDTH as PHOTO_WIDTH, cmd_photos
 from .project import cmd_migrate, cmd_new
 from .published import cmd_published
 from .render import cmd_render
@@ -99,7 +99,7 @@ COMMANDS = (
     Command("save", "驗證、commit、依 git.mode 同步；--check 只檢查不保存", cmd_save, configure=configure_save),
     Command("fetch", "抓要連網的快取（路線、底圖、地點 ID），寫進旅程的 cache/", cmd_fetch, Needs.CURRENT,
             configure_fetch),
-    Command("photos", "把地圖頁的照片縮成 720 px 寬的 WebP，減少打開頁面的流量", cmd_photos, Needs.CURRENT,
+    Command("photos", f"把地圖頁的照片縮成 {PHOTO_WIDTH} px 寬的 WebP，減少打開頁面的流量", cmd_photos, Needs.CURRENT,
             slug_argument("旅程代號")),
     Command("new", "從範本開一趟新旅程", cmd_new, Needs.CURRENT, configure_new),
     Command("budget", "計算預算並印出合計", cmd_budget, Needs.CURRENT, slug_argument("旅程代號")),

@@ -75,6 +75,15 @@ class PhotosTest(unittest.TestCase):
         self.assertEqual(self.run_photos(), "照片都已縮成 WebP，不用再縮\n")
 
     @unittest.skipUnless(HAS_PIL, "沒有 Pillow")
+    def test_places_can_share_a_photo(self):
+        (self.map / "photos/x.jpg").write_bytes(image(800, 600, "JPEG"))
+        self.write_list({"a": {"file": "photos/x.jpg"}, "b": {"file": "photos/x.jpg"}})
+        self.assertIn("已把 1 張照片", self.run_photos())
+        listed = json.loads((self.map / "photos.json").read_text(encoding="utf-8"))
+        self.assertEqual(listed, {"a": {"file": "photos/x.webp"}, "b": {"file": "photos/x.webp"}})
+        self.assertEqual([p.name for p in (self.map / "photos").iterdir()], ["x.webp"])
+
+    @unittest.skipUnless(HAS_PIL, "沒有 Pillow")
     def test_refuses_names_that_collide_after_conversion(self):
         (self.map / "photos/a.jpg").write_bytes(image(10, 10, "JPEG"))
         (self.map / "photos/a.png").write_bytes(image(10, 10, "PNG"))
