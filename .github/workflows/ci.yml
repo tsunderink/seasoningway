@@ -16,7 +16,7 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.13"  # 只測最低支援版本
-      - run: pip install -e .
+      - run: pip install -e . pillow  # test_photos 要縮照片；引擎本身不依賴 Pillow，photos 指令缺了才裝
       - name: 驗證 GitHub Release 安裝包
         shell: bash
         run: |

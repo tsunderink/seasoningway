@@ -11,6 +11,7 @@ from uuid import uuid4
 from .checks import LINK_RE, inspect_data, print_issues
 from .common import OUT, Problem
 from .config import load_config
+from .photos import needs_shrinking
 from .tripmap import render as map_render
 from .files import replace_paths
 from .storage import shared_folder
@@ -104,6 +105,13 @@ def blank_basemap_notes(pages: dict, publish: bool = True) -> list[str]:
             "畫不了時告訴使用者這頁沒有底圖和原因" for slug, page in pages.items() if page.base.get("blank")]
 
 
+def photo_notes(pages: dict) -> list[str]:
+    """照片還沒縮成 WebP 的地圖頁：使用者展開卡片時每張多下載一倍左右，漫遊時很耗流量。"""
+    return [f"trips/{slug} 的地圖頁有 {count} 張照片還沒縮小：執行 `python3 sw.py photos {slug}` 後重新 render"
+            for slug, page in pages.items()
+            if (count := sum(needs_shrinking(s["photo"]["file"]) for s in page.data["spots"] if "photo" in s))]
+
+
 def cmd_render(args: argparse.Namespace, root: Path, today: date) -> int:
     copy_to = getattr(args, "copy_to", None)
     copy_dir = copy_target(copy_to, root) if copy_to else None
@@ -151,5 +159,6 @@ def cmd_render(args: argparse.Namespace, root: Path, today: date) -> int:
         print(f"地圖頁在 {OUT}/{slug}/map/" + (f"，發布時{publish_files(out / slug / 'map')}" if publish else ""))
     if copy_dir:
         copy_out(maps, out, copy_dir)
-    print_issues([], blank_basemap_notes({slug: report.maps[slug] for slug in maps}, publish))
+    pages = {slug: report.maps[slug] for slug in maps}
+    print_issues([], blank_basemap_notes(pages, publish) + photo_notes(pages))
     return 0

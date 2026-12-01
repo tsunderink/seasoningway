@@ -7,6 +7,8 @@
 <script>
 // 使用者在「外觀」選的版型和淺色／深色（每台裝置一個，所有旅程共用）：畫面出來前就套用，不先閃一下別的配色
 // 版型只有淺色：選了就固定淺色、不動存著的深淺設定；標題字體選了才載入，用標準版型的人不多下載
+// 標題字體只載入頁面上會用到的字（SW_FONT_TEXT，render 時算好、分成幾組）：整套中文字體有幾 MB，漫遊時很耗流量
+const SW_FONT_TEXT = /*__FONT_TEXT__*/[];
 const SW_TEMPLATES = { town: "Zen+Kaku+Gothic+New:wght@400;700;900", index: "Zen+Maru+Gothic:wght@400;700;900" };
 // 深淺設定也記在變數裡：瀏覽器不讓網頁存資料時，選回標準版型仍恢復這次選的深淺
 let swTheme = null; try { swTheme = localStorage.getItem("seasoningway-theme"); } catch (e) {}
@@ -14,8 +16,8 @@ function swTemplate(t) {
   const r = document.documentElement, f = Object.prototype.hasOwnProperty.call(SW_TEMPLATES, t) ? SW_TEMPLATES[t] : null;
   if (f) {
     r.setAttribute("data-template", t); r.setAttribute("data-sw-theme", "light");
-    if (!document.getElementById("font-" + t)) { const l = document.createElement("link"); l.id = "font-" + t; l.rel = "stylesheet";
-      l.href = "https://fonts.googleapis.com/css2?family=" + f + "&display=swap"; document.head.appendChild(l); }
+    if (!document.getElementById("font-" + t + "-0")) SW_FONT_TEXT.forEach((x, i) => { const l = document.createElement("link"); l.id = "font-" + t + "-" + i; l.rel = "stylesheet";
+      l.href = "https://fonts.googleapis.com/css2?family=" + f + "&text=" + encodeURIComponent(x) + "&display=swap"; document.head.appendChild(l); });
     return;
   }
   r.removeAttribute("data-template");
@@ -26,7 +28,7 @@ try { swTemplate(swSaved); } catch (e) {}  // 出錯也要讓頁面照常顯示�
 </script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&family=Noto+Serif+TC:wght@600;700&display=swap" rel="stylesheet">
+<!--__DISPLAY_FONT__-->
 <style>
 /*__LEAFLET_CSS__*/
 </style>
@@ -46,7 +48,8 @@ try { swTemplate(swSaved); } catch (e) {}  // 出錯也要讓頁面照常顯示�
   --seg-track: rgba(24,33,44,.07); --seg-on: #ffffff;
   --warn: #9a5b00;
   --font-display: "Noto Serif TC", "Songti TC", "PMingLiU", serif;
-  --font-body: "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", system-ui, sans-serif;
+  /* 內文用裝置內建的字體（iPhone、Mac 的蘋方，Android 的思源黑體，Windows 的微軟正黑體），不下載 */
+  --font-body: "PingFang TC", "Noto Sans TC", "Noto Sans CJK TC", "Microsoft JhengHei", system-ui, sans-serif;
   --pin-h: 44px;  /* 「第 X 天」精簡列高度（最小觸控高度） */
   color-scheme: light;
 }
@@ -577,7 +580,7 @@ path.dayline.dim { stroke-opacity: .55; }  /* 其他天淡一點但看得到全�
   --bg: #f3fbf8; --surface: #ffffff; --ink: #1a1a1a; --muted: #555b56; --rule: #1a1a1a; --hair: #cfdcd3;
   --accent: #1a1a1a; --accent-ink: #fff; --stay: #1a1a1a; --stay-ink: #fff; --leaf: #3f6a1c; --mint: #e3f2e8; --field: #d9e9da;
   --seg-track: var(--field); --seg-on: #ffffff; --land: #f6fbf4; --land-dim: var(--field); --halo: rgba(246,251,244,.94);
-  --font-display: "Zen Kaku Gothic New", "Noto Sans TC", sans-serif;
+  --font-display: "Zen Kaku Gothic New", "PingFang TC", "Noto Sans TC", "Noto Sans CJK TC", "Microsoft JhengHei", sans-serif;
 }
 [data-template="town"] body { letter-spacing: .03em; }
 [data-template="town"] header.top { padding-top: 28px; }
@@ -619,7 +622,7 @@ path.dayline.dim { stroke-opacity: .55; }  /* 其他天淡一點但看得到全�
   --bg: #ffffff; --surface: #ffffff; --ink: #212121; --muted: #5c5c5c; --rule: #212121;
   --accent: #212121; --accent-ink: #fff; --stay: #212121; --stay-ink: #fff;
   --seg-track: #eeeeee; --seg-on: #ffffff; --land: #fbfbf8; --land-dim: #eeeeee; --halo: rgba(255,255,255,.94);
-  --font-display: "Zen Maru Gothic", "Noto Sans TC", sans-serif;
+  --font-display: "Zen Maru Gothic", "PingFang TC", "Noto Sans TC", "Noto Sans CJK TC", "Microsoft JhengHei", sans-serif;
   --d0: #fe766b; --d1: #fd9b23; --d2: #47c1d3; --d3: #af8ec8; --d4: #50cd5a; --d5: #ffd711; --tab-h: 18px;
 }
 [data-template="index"] h1 { font-family: var(--font-display); font-weight: 900; font-size: clamp(28px, 4vw, 42px); letter-spacing: .02em; }
@@ -784,6 +787,29 @@ const ICONS = {
 // 沒有內建圖示的類別畫圓點
 const icon = (k, cls) => '<svg class="ic' + (cls ? " " + cls : "") + '" viewBox="0 0 24 24" aria-hidden="true">' + (ICONS[k] || '<circle cx="12" cy="12" r="4"/>') + "</svg>";
 const BASE = /*__BASE__*/null;  // 底圖：外圍、細緻兩層圖磚的範圍、有哪些圖磚（base/tiles.json），和地名（base/places.json）
+// 看過的照片和底圖大圖存在瀏覽器（IndexedDB），再打開頁面時不用重新下載，漫遊時省流量。artifact 不允許 service worker，只能這樣存。
+// 每個檔以「旅程・路徑・內容雜湊」為鍵：同一個網域可能放著別的旅程的頁面，照片換了內容也不會拿到舊的。
+// 瀏覽器不讓網頁存資料（或存取出錯）時照常從網路載入
+const fileDB = new Promise(res => {
+  try { const q = indexedDB.open("seasoningway-files", 1); q.onupgradeneeded = () => q.result.createObjectStore("files"); q.onsuccess = () => res(q.result); q.onerror = q.onblocked = () => res(null); }
+  catch (e) { res(null); }
+});
+function fileStore(mode, f) {
+  return fileDB.then(db => db && new Promise(res => {
+    try { const tx = db.transaction("files", mode), q = f(tx.objectStore("files")); tx.oncomplete = () => res(q.result); tx.onerror = tx.onabort = () => res(null); }
+    catch (e) { res(null); }
+  }));
+}
+const fileKey = (url, v) => DATA.page.storage + ":" + url + "#" + v;
+// 回傳可以放進 src 的網址：存過的用 blob: 網址，沒存過的下載後存起來；都不行就用原本的網址
+async function cachedURL(url, v) {
+  const key = fileKey(url, v), saved = await fileStore("readonly", s => s.get(key));
+  if (saved instanceof Blob) return URL.createObjectURL(saved);
+  try {
+    const r = await fetch(url); if (!r.ok) return url;
+    const blob = await r.blob(); fileStore("readwrite", s => s.put(blob, key)); return URL.createObjectURL(blob);
+  } catch (e) { return url; }
+}
 // 優先順序和 CSS 一樣：外觀選單（data-sw-theme）→ claude.ai 檢視器（data-theme）→ 系統
 const isDark = () => { const r = document.documentElement, t = r.getAttribute("data-sw-theme") || r.getAttribute("data-theme");
   return t === "dark" || t === "light" ? t === "dark" : matchMedia("(prefers-color-scheme: dark)").matches; };
@@ -830,10 +856,11 @@ const HAVE = new Set(Object.entries(BASE.blank ? {} : BASE.tiles.have).flatMap((
 // 只留最近用到的幾張（一張解碼後約 16 MB，全部留著手機會被系統關掉分頁）；丟掉的再用到時從瀏覽器快取重新載入。
 // 還有圖磚在等的不丟（畫面上同時要用的大圖可能比 ATLAS_KEEP 多，丟了會一直重新解碼）
 const atlasLoad = new Map(), ATLAS_KEEP = 6;
-const loadAtlas = url => {
+// 大圖從瀏覽器的存檔（cachedURL）取得，img.src 是 blob: 網址；淺色圖磚的背景也用它，不再向網路要一次
+const loadAtlas = (url, v) => {
   let a = atlasLoad.get(url);
   if (a) atlasLoad.delete(url);
-  else a = { n: 0, p: new Promise(res => { const i = new Image(); i.onload = () => res(i); i.onerror = () => res(null); i.src = url; }) };
+  else a = { n: 0, p: cachedURL(url, v).then(src => new Promise(res => { const i = new Image(); i.onload = () => res(i); i.onerror = () => res(null); i.src = src; })) };
   atlasLoad.set(url, a); a.n++; trimAtlas();
   return a.p.then(img => { a.n--; trimAtlas(); return img; });  // 等的圖磚都拿到了：這時才丟得掉
 };
@@ -876,11 +903,11 @@ const BaseTiles = L.TileLayer.extend({ createTile(c, done) {
     if (dark && this.options.className.includes("sea")) d.style.backgroundColor = darkSea();
     setTimeout(() => done(null, d), 0); return d;
   }
-  const url = this._url.replace("{z}", c.z).replace("{a}", ax + "-" + ay);
+  const url = this._url.replace("{z}", c.z).replace("{a}", ax + "-" + ay), v = BASE.tiles.v[c.z + "/" + ax + "-" + ay];
   if (!dark) {
-    d.style.backgroundImage = "url(" + url + ")"; d.style.backgroundSize = (A * 256 + 2) + "px";
+    d.style.backgroundSize = (A * 256 + 2) + "px";
     d.style.backgroundPosition = -(i % A) * 256 + "px " + -(j % A) * 256 + "px";
-    loadAtlas(url).then(() => done(null, d));
+    loadAtlas(url, v).then(img => { d.style.backgroundImage = "url(" + (img ? img.src : url) + ")"; done(null, d); });
     return d;
   }
   // 深色：從大圖切這塊（512px 加 1px 讓圖磚多蓋到鄰居上），換色後畫進這塊的 canvas
@@ -890,7 +917,7 @@ const BaseTiles = L.TileLayer.extend({ createTile(c, done) {
     darkTiles.delete(key); darkTiles.set(key, hit);
     x.putImageData(hit, 0, 0); setTimeout(() => done(null, d), 0); return d;
   }
-  loadAtlas(url).then(img => {
+  loadAtlas(url, v).then(img => {
     if (img) {
       x.drawImage(img, (i % A) * 512, (j % A) * 512, 513, 513, 0, 0, 513, 513);
       try {
@@ -1192,10 +1219,11 @@ function stars(n, max) { let s = ""; for (let i = 1; i <= max; i++) s += i <= n 
 function dots(n, max) { let s = ""; for (let i = 1; i <= max; i++) s += i <= n ? "●" : '<span class="off">●</span>'; return '<span class="stars" aria-hidden="true">' + s + "</span>"; }
 function tierBadge(j) { return j ? '<span class="tier" style="background:' + tierBg(j) + ";color:" + tierInk(j) + '">' + stars(j, 5) + " " + TIER[j] + "</span>" : ""; }
 
+// 照片先不給 src，放進頁面後由 showPhotos 從瀏覽器的存檔或網路取得
 function photoHTML(s) {
   if (!s.photo) return "";
   const p = s.photo;
-  return '<figure><img src="' + esc(p.file) + '" alt="' + esc(s.name) + '的照片" loading="lazy" width="900" height="506">' +
+  return '<figure><img data-src="' + esc(p.file) + '" data-v="' + esc(p.v) + '" alt="' + esc(s.name) + '的照片" width="720" height="405">' +
     '<figcaption>圖片：' + esc(p.artist || "不詳") + '，<a href="' + esc(p.license_url || p.page) + '">' + esc(p.license) + '</a>，<a href="' + esc(p.page) + '">Wikimedia Commons</a></figcaption></figure>';
 }
 // 評分：依地圖設定 ratings 列的網站，一個分數一列；地點沒有這個網站的分數時，設定寫了 missing 才顯示那一列
@@ -1345,6 +1373,16 @@ function fillMini(c) {
   const s = byId[c.dataset.id], kind = c.dataset.kind, where = statusOf[s.id];
   const tag = kind === "stay" ? "住宿" : kind === "plan" ? "第 " + (Number(c.dataset.day) + 1) + " 天" : where ? where.t : s.lodging ? "還沒設成住宿" : "還沒排進行程";
   body.innerHTML = photoHTML(s) + '<div class="body">' + chipsHTML(s, esc(tag), jumpHTML(kind === "list" ? "days" : listOf(s), !!where)) + detailHTML(s) + "</div>";
+  showPhotos(body);
+}
+function showPhotos(el) {
+  el.querySelectorAll("img[data-src]").forEach(img => { const url = img.dataset.src; img.removeAttribute("data-src"); cachedURL(url, img.dataset.v).then(u => { img.src = u; }); });
+}
+// 刪掉存著、但這一版頁面已經不用的照片和大圖（換掉或刪除的）：只看這趟旅程的，別的旅程的檔不動
+function pruneFiles() {
+  const keep = new Set(DATA.spots.filter(s => s.photo).map(s => fileKey(s.photo.file, s.photo.v))), mine = DATA.page.storage + ":";
+  if (!BASE.blank) for (const [k, v] of Object.entries(BASE.tiles.v)) keep.add(fileKey("base/tiles/light/" + k + ".webp", v));
+  fileStore("readwrite", s => { const q = s.openKeyCursor(); q.onsuccess = () => { const c = q.result; if (!c) return; if (typeof c.key === "string" && c.key.startsWith(mine) && !keep.has(c.key)) s.delete(c.key); c.continue(); }; return q; });
 }
 // 到另一頁看同一個點的按鈕；景點清單裡還沒排的點沒有（行程裡找不到）
 function jumpHTML(to, planned) {
@@ -2487,6 +2525,7 @@ new MutationObserver(rerender).observe(document.documentElement, { attributes: t
   });
   sync();
 }
+setTimeout(pruneFiles, 5000);  // 頁面顯示好再整理，不跟開頁搶時間
 </script>
 </body>
 </html>

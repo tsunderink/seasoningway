@@ -83,7 +83,8 @@ def prepare_basemap_tools(work: Path) -> None:
                       "畫不了就告訴使用者這頁沒有底圖和原因")
 
 
-def install(command: list[str], what: str) -> None:
+def install(command: list[str], what: str, purpose: str = "畫底圖",
+            fallback: str = "畫不了就告訴使用者這頁沒有底圖和原因") -> None:
     try:
         output = sys.stderr.fileno()
     except (AttributeError, OSError, ValueError):  # stderr 被換成沒有檔案描述子的物件（例如測試）
@@ -91,8 +92,7 @@ def install(command: list[str], what: str) -> None:
     try:
         subprocess.run(command, check=True, stdout=output)
     except subprocess.CalledProcessError as error:
-        raise Problem(f"安裝畫底圖用的{what}失敗（結束碼 {error.returncode}）：可能沒有網路或環境不允許安裝；"
-                      "畫不了就告訴使用者這頁沒有底圖和原因") from None
+        raise Problem(f"安裝{purpose}用的{what}失敗（結束碼 {error.returncode}）：可能沒有網路或環境不允許安裝；{fallback}") from None
 
 
 def check_browser(work: Path) -> tuple[int, str]:
