@@ -216,7 +216,8 @@ async function photoCache(browser, file) {
     await ctx.route('http://page.test/**', route => {
       const p = decodeURIComponent(new URL(route.request().url()).pathname);
       served.push(p);
-      return route.fulfill({ path: path.join(dir, p) });
+      const file = path.join(dir, p);  // 其他測試的頁面沒有照片、大圖：沒有的檔回 404
+      return require('node:fs').existsSync(file) ? route.fulfill({ path: file }) : route.fulfill({ status: 404, body: '' });
     });
     const page = await ctx.newPage();
     const open = async () => {
