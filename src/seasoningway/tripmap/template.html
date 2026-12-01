@@ -827,8 +827,18 @@ let baseLayers = [], dayLayers = [], pinLayer, pinIndex = {}, cityMarks = [];
 // 全是海的大圖沒有存檔（tiles.json 的 have 沒列），圖磚只填海色
 const HAVE = new Set(Object.entries(BASE.blank ? {} : BASE.tiles.have).flatMap(([z, l]) => l.map(k => z + "/" + k)));
 // 圖片載入後留著：深色時每張圖磚從這裡取像素換色
-const atlasLoad = {};
-const loadAtlas = url => atlasLoad[url] || (atlasLoad[url] = new Promise(res => { const i = new Image(); i.onload = () => res(i); i.onerror = () => res(null); i.src = url; }));
+// 只留最近用到的幾張（一張解碼後約 16 MB，全部留著手機會被系統關掉分頁）；丟掉的再用到時從瀏覽器快取重新載入
+const atlasLoad = new Map(), ATLAS_KEEP = 6;
+const loadAtlas = url => {
+  let p = atlasLoad.get(url);
+  if (p) atlasLoad.delete(url);
+  else p = new Promise(res => { const i = new Image(); i.onload = () => res(i); i.onerror = () => res(null); i.src = url; });
+  atlasLoad.set(url, p);
+  while (atlasLoad.size > ATLAS_KEEP) atlasLoad.delete(atlasLoad.keys().next().value);
+  return p;
+};
+// 換好色的圖磚也留最近的一些（一塊約 1 MB）：來回移動時不用每次重算
+const darkTiles = new Map(), DARK_KEEP = 48;
 // 深色底圖：不另外畫一套，淺色圖磚逐點換成深色配色。淺色配色（basemap_tiles.html）的每個顏色對到地圖頁深色的對應色，
 // 像素取附近配色的加權平均，再保留和配色的差（乘 DARK_K）：山影、反鋸齒的明暗方向不變，路還是比陸地亮
 const DARK_PAIRS = [["d3e1eb", "0e1b25"], ["f5f3ee", "1e2833"], ["e6ecdc", "1d2a2e"], ["e1ead8", "1d2a2e"], ["f2f1e8", "212b35"], ["ebe8e2", "262f39"],
@@ -874,11 +884,19 @@ const BaseTiles = L.TileLayer.extend({ createTile(c, done) {
   }
   // 深色：從大圖切這塊（512px 加 1px 讓圖磚多蓋到鄰居上），換色後畫進這塊的 canvas
   d.width = d.height = 513;
+  const key = c.z + "/" + c.x + "/" + c.y, x = d.getContext("2d", { willReadFrequently: true }), hit = darkTiles.get(key);
+  if (hit) {
+    darkTiles.delete(key); darkTiles.set(key, hit);
+    x.putImageData(hit, 0, 0); setTimeout(() => done(null, d), 0); return d;
+  }
   loadAtlas(url).then(img => {
     if (img) {
-      const x = d.getContext("2d", { willReadFrequently: true });
       x.drawImage(img, (i % A) * 512, (j % A) * 512, 513, 513, 0, 0, 513, 513);
-      try { const px = x.getImageData(0, 0, 513, 513); darken(px.data); x.putImageData(px, 0, 0); } catch (e) { d.classList.add("inv"); }
+      try {
+        const px = x.getImageData(0, 0, 513, 513); darken(px.data); x.putImageData(px, 0, 0);
+        darkTiles.set(key, px);
+        while (darkTiles.size > DARK_KEEP) darkTiles.delete(darkTiles.keys().next().value);
+      } catch (e) { d.classList.add("inv"); }
     }
     done(null, d);
   });

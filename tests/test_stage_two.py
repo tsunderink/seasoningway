@@ -250,16 +250,20 @@ class StageTwoTest(unittest.TestCase):
 
     def test_check_hosts_lists_every_blocked_host_at_once(self):
         """被網路設定擋下（連不上伺服器）的網域一次列出；伺服器回錯誤狀態碼也算連得到。"""
+        import ssl
         import urllib.error
 
         def urlopen(request, timeout):
             if "a.example" in request.full_url:
                 raise urllib.error.HTTPError(request.full_url, 403, "Forbidden", {}, None)
+            if "d.example" in request.full_url:  # 系統 CA 不認得憑證：連到了，下載用 requests 的 CA 設定不一定失敗
+                raise urllib.error.URLError(ssl.SSLCertVerificationError("certificate verify failed"))
             raise urllib.error.URLError("Tunnel connection failed: 403 Forbidden")
         with mock.patch("urllib.request.urlopen", urlopen), self.assertRaises(Problem) as caught:
-            CHECK_HOSTS({"a.example": "https://a.example/", "b.example": "https://b.example/", "c.example": "https://c.example/"})
+            CHECK_HOSTS({"a.example": "https://a.example/", "b.example": "https://b.example/", "c.example": "https://c.example/", "d.example": "https://d.example/"})
         self.assertIn("連不上 b.example、c.example", str(caught.exception))
         self.assertNotIn("a.example", str(caught.exception))
+        self.assertNotIn("d.example", str(caught.exception))
 
     def test_fetch_basemap_installs_missing_tools(self):
         """缺的底圖工具自動安裝：Python 套件裝進執行引擎的環境，Node 套件裝進工作目錄；已有、能用的不重裝。"""

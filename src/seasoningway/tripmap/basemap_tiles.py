@@ -24,7 +24,7 @@ basemap_tiles_render.mjs 用無頭 Chromium 打開 basemap_tiles.html（配色�
 依 CPU 核心數開幾個程序一起畫，再切成 512px 的圖磚（螢幕上顯示成 256px，iPad、手機上字才清楚），每 4×4 張拼成一張大圖：
 artifact 一個版本最多 512 個檔，一張一檔放不下。
 大圖右邊、下面多留 4px 鄰居的內容，地圖頁每張圖磚多蓋 0.6px 時才有東西可蓋（分數縮放時圖磚之間不露縫）。全是海的大圖不存，地圖頁直接露出背景色。"""
-import argparse, datetime, hashlib, time
+import argparse, datetime, hashlib, ssl, time
 import functools, gzip, json, math, os, shutil, subprocess, sys, threading, urllib.request
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from importlib.resources import as_file, files
@@ -193,8 +193,9 @@ def check_hosts(hosts=HOSTS):
             urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "seasoningway", "Range": "bytes=0-0"}), timeout=20).close()
         except urllib.error.HTTPError:
             pass
-        except (urllib.error.URLError, OSError):
-            blocked.append(host)
+        except (urllib.error.URLError, OSError) as error:
+            # 憑證驗證失敗表示連到了伺服器：urllib 只認系統的 CA，真正下載用的 requests 用 certifi 或 REQUESTS_CA_BUNDLE
+            if not isinstance(getattr(error, "reason", error), ssl.SSLError): blocked.append(host)
     if blocked:
         raise Problem(f"連不上 {'、'.join(blocked)}：畫底圖要連這些網域。雲端環境請使用者把它們一次加進網路的允許清單，"
                       "其他環境確認網路後再執行一次")
@@ -634,7 +635,7 @@ def main(argv, *, output: Path | None = None):
             ranges[str(z)] = rng
     meta = {"source": f"Protomaps {build}", "date": f"{build[:4]}-{build[4:6]}-{build[6:]}", "fine_min": fine_min,
             "atlas": A, "ranges": ranges, "have": {z: sorted(v) for z, v in have.items()}}
-    if detail_min and str(detail_min) in ranges:
+    if detail_min and any(int(z) >= detail_min for z in ranges):  # 時間到停下時，最低的補細節縮放可能一張都沒畫好
         meta["detail_min"] = detail_min
         ranges.update({str(z): plan[z][0] for z in range(detail_min, max(map(int, ranges)) + 1)})  # 中間沒畫好的縮放也要有範圍，頁面才往下層找
     (BASE_DIR / "tiles.json").write_text(json.dumps(meta, separators=(",", ":")), encoding="utf-8", newline="\n")
