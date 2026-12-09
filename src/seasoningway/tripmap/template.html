@@ -2374,7 +2374,7 @@ async function connectDoc(db, path, o) {
     const d = snap.exists ? snap.data() : null;
     o.setRef(ref);
     if (o.remote(d)) o.ui("已同步到 claude.ai，Claude 讀得到");
-    else if ((!d && o.hasLocal()) || (d && String(d.updated || "") < o.at())) o.push();  // 瀏覽器裡的比較新
+    else if ((!d && o.hasLocal()) || (d && (o.older ? o.older(d) : String(d.updated || "") < o.at()))) o.push();  // 瀏覽器裡的比較新
     else o.ui("已連上 claude.ai，Claude 讀得到");
     ref.onSnapshot(x => { if (!x.metadata.hasPendingWrites && x.exists) o.remote(x.data()); }, () => {});  // 別的裝置改了
   } catch (e) { clearTimeout(timer); o.ui("連不上 claude.ai，" + o.what + "只存在這個瀏覽器"); }
@@ -2712,8 +2712,9 @@ new MutationObserver(rerender).observe(document.documentElement, { attributes: t
     lookAt = new Date(Math.max(Date.now(), (Date.parse(lookAt) || 0) + 1)).toISOString(); try { localStorage.setItem(AT, lookAt); } catch (e) {}
     queueLook(); sync(); b.focus(); };
   // 資料庫裡的比較新（另一台裝置選的，或這台的瀏覽器沒留住）：照它換
+  const lookTime = x => Date.parse(x) || 0;  // 新舊照時間比，不照字串（有沒有毫秒都一樣）
   const remoteLook = d => {
-    if (!d || (Date.parse(d.updated) || 0) <= (Date.parse(lookAt) || 0)) return false;  // 照時間比，不照字串（有沒有毫秒）
+    if (!d || lookTime(d.updated) <= lookTime(lookAt)) return false;
     const m = ["light", "dark"].includes(d.theme) ? d.theme : null, t = Object.prototype.hasOwnProperty.call(SW_TEMPLATES, d.template) ? d.template : null;
     swTheme = m; lookAt = String(d.updated);
     try {
@@ -2749,7 +2750,7 @@ new MutationObserver(rerender).observe(document.documentElement, { attributes: t
     let db = null;
     try { db = await window.claude.use("db"); } catch (e) {}
     if (!db) return;
-    connectDoc(db, "prefs/appearance", { what: "外觀", setRef: r => { lookRef = r; }, remote: remoteLook, hasLocal: () => !!lookAt, at: () => lookAt, push: () => pushLook(), ui: lookUI });
+    connectDoc(db, "prefs/appearance", { what: "外觀", setRef: r => { lookRef = r; }, remote: remoteLook, hasLocal: () => !!lookAt, at: () => lookAt, older: d => lookTime(d.updated) < lookTime(lookAt), push: () => pushLook(), ui: lookUI });
   })();
 }
 setTimeout(pruneFiles, 5000);  // 頁面顯示好再整理，不跟開頁搶時間
