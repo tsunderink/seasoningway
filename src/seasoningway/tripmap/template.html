@@ -172,7 +172,8 @@ if (SWB) {
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; }
-body { background: var(--bg); color: var(--ink); font-family: var(--font-body); font-size: 15px; line-height: 1.65; }
+/* 網址這類沒有空格的長字串放不下時斷行：撐寬頁面的話，手機上下滑時會左右飄 */
+body { background: var(--bg); color: var(--ink); font-family: var(--font-body); font-size: 15px; line-height: 1.65; overflow-wrap: break-word; }
 a { color: var(--accent); }
 a:focus-visible, button:focus-visible, select:focus-visible, [tabindex]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 header.top { padding: 20px 20px 12px; max-width: 1400px; margin: 0 auto; display: grid; gap: 10px; position: relative; }
