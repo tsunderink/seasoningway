@@ -67,6 +67,59 @@ async function savedPlans(browser, url) {
   return { local, remote: fromDb, newerLocal, fallback, fallbackWrites };
 }
 
+// 外觀存在 artifact 資料庫（prefs/appearance）：瀏覽器沒留住時照資料庫的；瀏覽器裡的比較新就寫回資料庫；在頁面上選了也寫進去
+async function savedLooks(browser, url) {
+  const run = async (local, saved, click, fail) => {
+    const ctx = await browser.newContext({ viewport: SIZES.phone, colorScheme: 'dark' });
+    try {
+      await routeLeaflet(ctx);
+      await ctx.addInitScript(({ local, saved, fail }) => {
+        if (!sessionStorage.getItem('test-init')) {  // 重新整理時不重設
+          sessionStorage.setItem('test-init', '1');
+          Object.entries(local || {}).forEach(([k, v]) => localStorage.setItem(k, v));
+        }
+        window.testLooks = [];
+        window.claude = { use: async () => ({ doc: path => ({
+          get: async () => { const v = path === 'prefs/appearance' ? saved : null; return { exists: v !== null, data: () => v }; },
+          onSnapshot: () => {},
+          set: async d => { if (path !== 'prefs/appearance') return; if (fail) throw { code: 'permission-denied' }; window.testLooks.push(d); },
+        }) }) };
+      }, { local, saved, fail });
+      const page = await ctx.newPage();
+      const errors = [];
+      page.on('pageerror', e => errors.push(String(e)));
+      await page.goto(url, { waitUntil: 'domcontentloaded' });
+      await page.waitForFunction(() => document.querySelector('#plansync')?.textContent.startsWith('已'));
+      await page.waitForTimeout(300);
+      if (click) {
+        await page.getByRole('button', { name: '外觀' }).click();
+        await page.getByRole('radio', { name: click }).click();
+        await page.waitForTimeout(1200);  // 連按幾下只寫一次，等 700 毫秒才寫
+      }
+      const r = await page.evaluate(() => ({ attr: document.documentElement.getAttribute('data-sw-theme'), tpl: document.documentElement.getAttribute('data-template'),
+        savedTpl: localStorage.getItem('seasoningway-template'), note: document.getElementById('look-note').textContent,
+        writes: window.testLooks.map(d => [d.theme, d.template]), lastAt: window.testLooks.length ? window.testLooks.at(-1).updated : null }));
+      if (errors.length) throw new Error(errors.join('\n'));
+      return r;
+    } finally {
+      await ctx.close();
+    }
+  };
+  const remote = { theme: 'auto', template: 'index', updated: '2099-01-02T00:00:00Z' };
+  return {
+    fromDb: await run(null, remote),
+    newerLocal: await run({ 'seasoningway-theme': 'light', 'seasoningway-appearance-at': '2099-01-03T00:00:00Z' }, remote),
+    oldLocal: await run({ 'seasoningway-theme': 'light' }, null),
+    picked: await run(null, null, '深色'),
+    ahead: await run(null, { ...remote, template: '' }, '深色'),  // 資料庫的時間比這台裝置的時鐘晚：這次選的仍要記成較新的
+    failed: await run(null, null, '深色', true),
+    bad: await run(null, { theme: '<b>', template: 'nope', updated: '2099-01-02T00:00:00Z' }),
+    migrated: await run(null, { theme: 'light', template: '', updated: '1970-01-01T00:00:00.000Z' }),  // 另一台裝置寫進去的、這版以前選的
+    noTime: await run({ 'seasoningway-theme': 'light' }, { theme: 'dark', template: '' }),  // 資料庫沒有時間：比這版以前選的還舊
+    olderDb: await run({ 'seasoningway-theme': 'dark', 'seasoningway-appearance-at': '2099-01-02T00:00:00.500Z' }, remote),  // 字串比會以為資料庫的較新
+  };
+}
+
 async function transferPlan(browser, url) {
   const source = await browser.newContext({ viewport: SIZES.desktop });
   await routeLeaflet(source);
@@ -341,6 +394,7 @@ async function photoCache(browser, file) {
   out.desktop.transfer = await transferPlan(browser, url);
   out.desktop.cards = await headerCards(browser, url);
   out.phone.appearance = await appearance(browser, url);
+  out.phone.savedLooks = await savedLooks(browser, url);
   out.phone.photos = await photoCache(browser, process.argv[2]);
   await browser.close();
   console.log(JSON.stringify(out));

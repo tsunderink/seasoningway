@@ -652,6 +652,19 @@ class MapTest(unittest.TestCase):
         self.assertFalse(look["escOnButton"]["open"])
         self.assertEqual((look["synced"]["attr"], look["synced"]["dark"]), ("light", False))  # 其他分頁改了跟著換
         self.assertEqual((look["blocked"]["attr"], look["blocked"]["tpl"], look["blocked"]["dark"]), ("dark", None, True))
+        looks = result["phone"]["savedLooks"]  # 外觀也存在 artifact 資料庫
+        synced = "記在 claude.ai 上，用其他裝置打開這頁也一樣。"
+        self.assertEqual(looks["fromDb"], {"attr": "light", "tpl": "index", "savedTpl": "index", "note": synced, "writes": [], "lastAt": None})
+        self.assertEqual(looks["newerLocal"], {"attr": "light", "tpl": None, "savedTpl": None, "note": synced, "writes": [["light", ""]], "lastAt": "2099-01-03T00:00:00Z"})
+        self.assertEqual(looks["oldLocal"]["writes"], [["light", ""]])  # 這版以前選的也寫進資料庫
+        self.assertEqual((looks["picked"]["attr"], looks["picked"]["writes"]), ("dark", [["dark", ""]]))
+        self.assertEqual((looks["bad"]["attr"], looks["bad"]["tpl"]), (None, None))  # 看不懂的值當成預設
+        self.assertEqual(looks["ahead"]["writes"], [["dark", ""]])
+        self.assertEqual((looks["migrated"]["attr"], looks["migrated"]["writes"]), ("light", []))
+        self.assertEqual((looks["noTime"]["attr"], looks["noTime"]["writes"]), ("light", [["light", ""]]))
+        self.assertEqual((looks["olderDb"]["attr"], looks["olderDb"]["writes"]), ("dark", [["dark", ""]]))  # 瀏覽器的晚 0.5 秒：寫回資料庫
+        self.assertEqual(looks["ahead"]["lastAt"], "2099-01-02T00:00:00.001Z")  # 資料庫的再加 1 毫秒
+        self.assertEqual((looks["failed"]["attr"], looks["failed"]["note"]), ("dark", "記在這台裝置的瀏覽器裡。"))  # 寫不進資料庫就不說記在 claude.ai
         photos = result["phone"]["photos"]  # 看過的照片、底圖存在瀏覽器，第二次打開不再下載；整理時只刪這趟旅程用不到的
         self.assertEqual(photos["first"], ["blob:", {"gl": True, "drawn": True, "hit": 0, "fail": 0}])  # 向量底圖畫得出來
         self.assertEqual(photos["second"][0], "blob:")
