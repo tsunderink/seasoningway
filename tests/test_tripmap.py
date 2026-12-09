@@ -550,6 +550,12 @@ class MapTest(unittest.TestCase):
         要 Node 的 playwright 和 leaflet 套件。CI 設 SEASONINGWAY_BROWSER_TEST=require，缺了就算失敗。"""
         self.write_map_inputs()
         self.write("places/garden.json", place("garden"))
+        bookings = json.loads((self.trip / "bookings.json").read_text(encoding="utf-8"))
+        bookings["items"].append({"id": "apply", "item": "參觀申請（[申請頁](https://example.com/" + "a" * 60 + ")）",
+                                  "status": "看需要"})  # 沒有空格的長網址要斷行，不能撐寬頁面
+        self.write("bookings.json", bookings)
+        config = json.loads((self.trip / "map/config.json").read_text(encoding="utf-8"))
+        self.write("map/config.json", {**config, "notes": {"2099-01-02": "https://example.com/" + "b" * 80}})  # 每天的備註也是
         coordinates = {1: (35.0, 135.0), 2: (35.0, 135.01)}
         edges = [(1, 2, 5, False, False, 1.0, [])]
         roads.write_bin(coordinates, edges, self.trip / "cache/roads.txt")
@@ -581,6 +587,7 @@ class MapTest(unittest.TestCase):
                 self.assertIn("第 2 天・1/2（五）", spots)
                 self.assertIn("已定住宿 2 / 32 晚", hotels)
                 self.assertEqual(r["maptoggle"], size == "phone")
+                self.assertEqual(r["wider"], {"view-list": 0, "view-hotels": 0, "view-days": 0}, size)  # 長網址把頁面撐寬，手機上下滑時會左右飄
                 card = " ".join(r["card"].split())
                 order = ["已訂", "第 3 級", "（1 月，Claude 評估）", "理由", "1 月要注意", "注意一", "你的預訂", "日期 1/2（五）", "時段 18:30", "平台 現場",
                          "營業 9:00–17:00", "費用 條件", "大人 ¥500",
