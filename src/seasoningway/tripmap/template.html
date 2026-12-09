@@ -2677,15 +2677,18 @@ new MutationObserver(rerender).observe(document.documentElement, { attributes: t
   const groups = [...pop.querySelectorAll('[role="radiogroup"]')].map(g => [...g.querySelectorAll('[role="radio"]')]);
   const AT = "seasoningway-appearance-at";
   let lookAt = "", lookRef = null, lookTimer = 0, lookBusy = false, lookAgain = false;
-  try { lookAt = localStorage.getItem(AT) || ((swTheme || swSaved) ? "1970-01-01T00:00:00Z" : ""); } catch (e) {}  // 這版以前選的：當成最舊的
+  try { lookAt = localStorage.getItem(AT) || ((swTheme || swSaved) ? "1970-01-01T00:00:00.000Z" : ""); } catch (e) {}  // 這版以前選的：當成最舊的
   const lookDoc = () => ({ theme: swTheme || "auto", template: root.getAttribute("data-template") || "", updated: lookAt });
-  async function pushLook() {  // 同一份文件一次只寫一筆
+  async function pushLook(retry) {  // 同一份文件一次只寫一筆；暫時連不上就再試一次，失敗時說明改回只存在瀏覽器
     if (!lookRef) return;
     if (lookBusy) { lookAgain = true; return; }
     lookBusy = true;
-    try { await lookRef.set(lookDoc()); lookUI("已同步"); } catch (e) {}
+    let again = false;
+    try { await lookRef.set(lookDoc()); lookUI("已同步"); }
+    catch (e) { if (e && e.code === "unavailable" && !retry) again = true; else lookUI("同步失敗"); }
     lookBusy = false;
-    if (lookAgain) { lookAgain = false; pushLook(); }
+    if (again) setTimeout(() => pushLook(true), 1200 + Math.random() * 1200);
+    else if (lookAgain) { lookAgain = false; pushLook(); }
   }
   const lookUI = t => { document.getElementById("look-note").textContent = t.startsWith("已") ? "記在 claude.ai 上，用其他裝置打開這頁也一樣。" : "記在這台裝置的瀏覽器裡。"; };
   const queueLook = () => { if (!lookRef) return; clearTimeout(lookTimer); lookTimer = setTimeout(pushLook, 700); };
@@ -2705,11 +2708,12 @@ new MutationObserver(rerender).observe(document.documentElement, { attributes: t
       try { if (t) localStorage.setItem("seasoningway-template", t); else localStorage.removeItem("seasoningway-template"); } catch (e) {}
       map.invalidateSize();
     }
-    lookAt = new Date().toISOString(); try { localStorage.setItem(AT, lookAt); } catch (e) {}
+    // 比目前記著的（可能是時鐘較快的另一台裝置寫的）晚，這次選的才算最新
+    lookAt = new Date(Math.max(Date.now(), (Date.parse(lookAt) || 0) + 1)).toISOString(); try { localStorage.setItem(AT, lookAt); } catch (e) {}
     queueLook(); sync(); b.focus(); };
   // 資料庫裡的比較新（另一台裝置選的，或這台的瀏覽器沒留住）：照它換
   const remoteLook = d => {
-    if (!d || String(d.updated || "") <= lookAt) return false;
+    if (!d || (Date.parse(d.updated) || 0) <= (Date.parse(lookAt) || 0)) return false;  // 照時間比，不照字串（有沒有毫秒）
     const m = ["light", "dark"].includes(d.theme) ? d.theme : null, t = Object.prototype.hasOwnProperty.call(SW_TEMPLATES, d.template) ? d.template : null;
     swTheme = m; lookAt = String(d.updated);
     try {

@@ -69,11 +69,11 @@ async function savedPlans(browser, url) {
 
 // 外觀存在 artifact 資料庫（prefs/appearance）：瀏覽器沒留住時照資料庫的；瀏覽器裡的比較新就寫回資料庫；在頁面上選了也寫進去
 async function savedLooks(browser, url) {
-  const run = async (local, saved, click) => {
+  const run = async (local, saved, click, fail) => {
     const ctx = await browser.newContext({ viewport: SIZES.phone, colorScheme: 'dark' });
     try {
       await routeLeaflet(ctx);
-      await ctx.addInitScript(({ local, saved }) => {
+      await ctx.addInitScript(({ local, saved, fail }) => {
         if (!sessionStorage.getItem('test-init')) {  // 重新整理時不重設
           sessionStorage.setItem('test-init', '1');
           Object.entries(local || {}).forEach(([k, v]) => localStorage.setItem(k, v));
@@ -82,9 +82,9 @@ async function savedLooks(browser, url) {
         window.claude = { use: async () => ({ doc: path => ({
           get: async () => { const v = path === 'prefs/appearance' ? saved : null; return { exists: v !== null, data: () => v }; },
           onSnapshot: () => {},
-          set: async d => { if (path === 'prefs/appearance') window.testLooks.push(d); },
+          set: async d => { if (path !== 'prefs/appearance') return; if (fail) throw { code: 'permission-denied' }; window.testLooks.push(d); },
         }) }) };
-      }, { local, saved });
+      }, { local, saved, fail });
       const page = await ctx.newPage();
       const errors = [];
       page.on('pageerror', e => errors.push(String(e)));
@@ -98,7 +98,7 @@ async function savedLooks(browser, url) {
       }
       const r = await page.evaluate(() => ({ attr: document.documentElement.getAttribute('data-sw-theme'), tpl: document.documentElement.getAttribute('data-template'),
         savedTpl: localStorage.getItem('seasoningway-template'), note: document.getElementById('look-note').textContent,
-        writes: window.testLooks.map(d => [d.theme, d.template]) }));
+        writes: window.testLooks.map(d => [d.theme, d.template]), lastAt: window.testLooks.length ? window.testLooks.at(-1).updated : null }));
       if (errors.length) throw new Error(errors.join('\n'));
       return r;
     } finally {
@@ -111,6 +111,8 @@ async function savedLooks(browser, url) {
     newerLocal: await run({ 'seasoningway-theme': 'light', 'seasoningway-appearance-at': '2099-01-03T00:00:00Z' }, remote),
     oldLocal: await run({ 'seasoningway-theme': 'light' }, null),
     picked: await run(null, null, '深色'),
+    ahead: await run(null, { ...remote, template: '' }, '深色'),  // 資料庫的時間比這台裝置的時鐘晚：這次選的仍要記成較新的
+    failed: await run(null, null, '深色', true),
     bad: await run(null, { theme: '<b>', template: 'nope', updated: '2099-01-02T00:00:00Z' }),
   };
 }
