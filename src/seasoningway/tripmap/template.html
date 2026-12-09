@@ -2710,10 +2710,11 @@ new MutationObserver(rerender).observe(document.documentElement, { attributes: t
       map.invalidateSize();
     }
     // 比目前記著的（可能是時鐘較快的另一台裝置寫的）晚，這次選的才算最新
-    lookAt = new Date(Math.max(Date.now(), (Date.parse(lookAt) || 0) + 1)).toISOString(); try { localStorage.setItem(AT, lookAt); } catch (e) {}
+    lookAt = new Date(Math.max(Date.now(), lookTime(lookAt) + 1)).toISOString(); try { localStorage.setItem(AT, lookAt); } catch (e) {}
     queueLook(); sync(); b.focus(); };
   // 資料庫裡的比較新（另一台裝置選的，或這台的瀏覽器沒留住）：照它換
-  const lookTime = x => Date.parse(x) || 0;  // 新舊照時間比，不照字串（有沒有毫秒都一樣）
+  // 新舊照時間比，不照字串（有沒有毫秒都一樣）；沒有或看不懂的時間比 1970（這版以前選的）還舊
+  const lookTime = x => { const t = Date.parse(x); return Number.isFinite(t) ? t : -1; };
   const remoteLook = d => {
     if (!d || lookTime(d.updated) <= lookTime(lookAt)) return false;
     const m = ["light", "dark"].includes(d.theme) ? d.theme : null, t = Object.prototype.hasOwnProperty.call(SW_TEMPLATES, d.template) ? d.template : null;

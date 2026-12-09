@@ -114,6 +114,8 @@ async function savedLooks(browser, url) {
     ahead: await run(null, { ...remote, template: '' }, '深色'),  // 資料庫的時間比這台裝置的時鐘晚：這次選的仍要記成較新的
     failed: await run(null, null, '深色', true),
     bad: await run(null, { theme: '<b>', template: 'nope', updated: '2099-01-02T00:00:00Z' }),
+    migrated: await run(null, { theme: 'light', template: '', updated: '1970-01-01T00:00:00.000Z' }),  // 另一台裝置寫進去的、這版以前選的
+    noTime: await run({ 'seasoningway-theme': 'light' }, { theme: 'dark', template: '' }),  // 資料庫沒有時間：比這版以前選的還舊
     olderDb: await run({ 'seasoningway-theme': 'dark', 'seasoningway-appearance-at': '2099-01-02T00:00:00.500Z' }, remote),  // 字串比會以為資料庫的較新
   };
 }

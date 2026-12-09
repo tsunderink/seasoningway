@@ -660,6 +660,8 @@ class MapTest(unittest.TestCase):
         self.assertEqual((looks["picked"]["attr"], looks["picked"]["writes"]), ("dark", [["dark", ""]]))
         self.assertEqual((looks["bad"]["attr"], looks["bad"]["tpl"]), (None, None))  # 看不懂的值當成預設
         self.assertEqual(looks["ahead"]["writes"], [["dark", ""]])
+        self.assertEqual((looks["migrated"]["attr"], looks["migrated"]["writes"]), ("light", []))
+        self.assertEqual((looks["noTime"]["attr"], looks["noTime"]["writes"]), ("light", [["light", ""]]))
         self.assertEqual((looks["olderDb"]["attr"], looks["olderDb"]["writes"]), ("dark", [["dark", ""]]))  # 瀏覽器的晚 0.5 秒：寫回資料庫
         self.assertEqual(looks["ahead"]["lastAt"], "2099-01-02T00:00:00.001Z")  # 資料庫的再加 1 毫秒
         self.assertEqual((looks["failed"]["attr"], looks["failed"]["note"]), ("dark", "記在這台裝置的瀏覽器裡。"))  # 寫不進資料庫就不說記在 claude.ai
