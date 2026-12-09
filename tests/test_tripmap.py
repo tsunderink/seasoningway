@@ -645,6 +645,13 @@ class MapTest(unittest.TestCase):
         self.assertFalse(look["escOnButton"]["open"])
         self.assertEqual((look["synced"]["attr"], look["synced"]["dark"]), ("light", False))  # 其他分頁改了跟著換
         self.assertEqual((look["blocked"]["attr"], look["blocked"]["tpl"], look["blocked"]["dark"]), ("dark", None, True))
+        looks = result["phone"]["savedLooks"]  # 外觀也存在 artifact 資料庫
+        synced = "記在 claude.ai 上，用其他裝置打開這頁也一樣。"
+        self.assertEqual(looks["fromDb"], {"attr": "light", "tpl": "index", "savedTpl": "index", "note": synced, "writes": []})
+        self.assertEqual(looks["newerLocal"], {"attr": "light", "tpl": None, "savedTpl": None, "note": synced, "writes": [["light", ""]]})
+        self.assertEqual(looks["oldLocal"]["writes"], [["light", ""]])  # 這版以前選的也寫進資料庫
+        self.assertEqual((looks["picked"]["attr"], looks["picked"]["writes"]), ("dark", [["dark", ""]]))
+        self.assertEqual((looks["bad"]["attr"], looks["bad"]["tpl"]), (None, None))  # 看不懂的值當成預設
         photos = result["phone"]["photos"]  # 看過的照片、底圖存在瀏覽器，第二次打開不再下載；整理時只刪這趟旅程用不到的
         self.assertEqual(photos["first"], ["blob:", {"gl": True, "drawn": True, "hit": 0, "fail": 0}])  # 向量底圖畫得出來
         self.assertEqual(photos["second"][0], "blob:")

@@ -791,7 +791,7 @@ path.dayline.dim { stroke-opacity: .55; }  /* 其他天淡一點但看得到全�
       <button type="button" class="tpl" role="radio" data-tpl="town" aria-labelledby="tpl-town" aria-describedby="tpl-town-d"><i aria-hidden="true" style="background: linear-gradient(90deg, #d9e9da 50%, #f3fbf8 50%)"></i><span><b id="tpl-town">小鎮插畫</b><small id="tpl-town-d">黑色線稿卡片、薄荷綠底</small></span></button>
       <button type="button" class="tpl" role="radio" data-tpl="index" aria-labelledby="tpl-index" aria-describedby="tpl-index-d"><i aria-hidden="true" style="background: linear-gradient(90deg, #fe766b 25%, #fd9b23 25% 50%, #47c1d3 50% 75%, #af8ec8 75%)"></i><span><b id="tpl-index">彩色索引</b><small id="tpl-index-d">白底格線、每天一種顏色的分頁</small></span></button>
     </div>
-    <p>記在這台裝置的瀏覽器裡，不會同步到其他裝置。</p>
+    <p id="look-note">記在這台裝置的瀏覽器裡。</p>
   </div>
   <p class="lede"><!--__DATES__-->從「景點清單」「住宿清單」把想去的地方拖進日期，在「我的行程」排出每一天。</p>
   <div class="summary" id="summary"></div>
@@ -2668,11 +2668,27 @@ drawBase(); filters(); legend(); render(); setTb(); fitAll(true); loadRoads();
 const rerender = () => { drawBase(); legend(); render(); };
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change", rerender);
 new MutationObserver(rerender).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme", "data-sw-theme", "data-template"] });
-// 外觀：版型和跟隨系統／淺色／深色，存在 localStorage seasoningway-template、seasoningway-theme（不加旅程前綴；每個網域一份）。
+// 外觀：版型和跟隨系統／淺色／深色，存在 localStorage seasoningway-template、seasoningway-theme（不加旅程前綴；每個網域一份），
+// 在 claude.ai 上也存進 artifact 資料庫（prefs/appearance）：iPhone、iPad 的 claude.ai 不一定留得住瀏覽器裡的資料。
+// 較新的勝（seasoningway-appearance-at 記選的時間），所以其他裝置打開同一頁也照這次選的。
 // 「跟隨系統」在 claude.ai 裡先看檢視器的 data-theme（檢視器預設也跟隨系統），刻意不改名，見 docs/tripmap-ui.md
 {
   const btn = document.getElementById("appear-btn"), pop = document.getElementById("appear-pop"), root = document.documentElement, loNote = document.getElementById("lo-note");
   const groups = [...pop.querySelectorAll('[role="radiogroup"]')].map(g => [...g.querySelectorAll('[role="radio"]')]);
+  const AT = "seasoningway-appearance-at";
+  let lookAt = "", lookRef = null, lookTimer = 0, lookBusy = false, lookAgain = false;
+  try { lookAt = localStorage.getItem(AT) || ((swTheme || swSaved) ? "1970-01-01T00:00:00Z" : ""); } catch (e) {}  // 這版以前選的：當成最舊的
+  const lookDoc = () => ({ theme: swTheme || "auto", template: root.getAttribute("data-template") || "", updated: lookAt });
+  async function pushLook() {  // 同一份文件一次只寫一筆
+    if (!lookRef) return;
+    if (lookBusy) { lookAgain = true; return; }
+    lookBusy = true;
+    try { await lookRef.set(lookDoc()); lookUI("已同步"); } catch (e) {}
+    lookBusy = false;
+    if (lookAgain) { lookAgain = false; pushLook(); }
+  }
+  const lookUI = t => { document.getElementById("look-note").textContent = t.startsWith("已") ? "記在 claude.ai 上，用其他裝置打開這頁也一樣。" : "記在這台裝置的瀏覽器裡。"; };
+  const queueLook = () => { if (!lookRef) return; clearTimeout(lookTimer); lookTimer = setTimeout(pushLook, 700); };
   const sync = () => { const m = root.getAttribute("data-sw-theme") || "auto", t = root.getAttribute("data-template") || "";
     groups.flat().forEach(b => { const on = b.dataset.mode !== undefined ? b.dataset.mode === m : b.dataset.tpl === t;
       b.setAttribute("aria-checked", String(on)); b.tabIndex = on ? 0 : -1; });
@@ -2689,7 +2705,21 @@ new MutationObserver(rerender).observe(document.documentElement, { attributes: t
       try { if (t) localStorage.setItem("seasoningway-template", t); else localStorage.removeItem("seasoningway-template"); } catch (e) {}
       map.invalidateSize();
     }
-    sync(); b.focus(); };
+    lookAt = new Date().toISOString(); try { localStorage.setItem(AT, lookAt); } catch (e) {}
+    queueLook(); sync(); b.focus(); };
+  // 資料庫裡的比較新（另一台裝置選的，或這台的瀏覽器沒留住）：照它換
+  const remoteLook = d => {
+    if (!d || String(d.updated || "") <= lookAt) return false;
+    const m = ["light", "dark"].includes(d.theme) ? d.theme : null, t = Object.prototype.hasOwnProperty.call(SW_TEMPLATES, d.template) ? d.template : null;
+    swTheme = m; lookAt = String(d.updated);
+    try {
+      if (m) localStorage.setItem("seasoningway-theme", m); else localStorage.removeItem("seasoningway-theme");
+      if (t) localStorage.setItem("seasoningway-template", t); else localStorage.removeItem("seasoningway-template");
+      localStorage.setItem(AT, lookAt);
+    } catch (e) {}
+    swTemplate(t); map.invalidateSize(); sync();
+    return true;
+  };
   btn.addEventListener("click", () => show(pop.hidden));
   groups.forEach(g => g.forEach((b, i) => {
     b.addEventListener("click", () => pick(b));
@@ -2706,9 +2736,17 @@ new MutationObserver(rerender).observe(document.documentElement, { attributes: t
   addEventListener("storage", e => {
     if (e.key !== null && e.key !== "seasoningway-theme" && e.key !== "seasoningway-template") return;
     let t = null; try { swTheme = localStorage.getItem("seasoningway-theme"); t = localStorage.getItem("seasoningway-template"); } catch (err) { return; }
+    try { lookAt = localStorage.getItem(AT) || lookAt; } catch (err) {}
     swTemplate(t); map.invalidateSize(); sync();
   });
   sync();
+  (async () => {
+    if (!window.claude || typeof window.claude.use !== "function") return;
+    let db = null;
+    try { db = await window.claude.use("db"); } catch (e) {}
+    if (!db) return;
+    connectDoc(db, "prefs/appearance", { what: "外觀", setRef: r => { lookRef = r; }, remote: remoteLook, hasLocal: () => !!lookAt, at: () => lookAt, push: () => pushLook(), ui: lookUI });
+  })();
 }
 setTimeout(pruneFiles, 5000);  // 頁面顯示好再整理，不跟開頁搶時間
 </script>
