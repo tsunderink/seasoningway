@@ -296,8 +296,6 @@ async function photoCache(browser, file) {
     for (const id of ['view-list', 'view-hotels', 'view-days']) {
       await page.click('#' + id);
       r.views[id] = await text('#list');
-      // 頁面不能比視窗寬：多出來的寬度讓手機上下滑時左右飄
-      r.wider = (r.wider || 0) + await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
       if (id === 'view-list') r.card = await page.evaluate(() => {  // 展開一張卡片，看卡片各段的文字
         const card = document.getElementById('card-temple');
         card.open = true;
@@ -329,6 +327,8 @@ async function photoCache(browser, file) {
         box.remove();
         return out;
       });
+      // 頁面不能比視窗寬（景點清單量的時候卡片已展開）：多出來的寬度讓手機上下滑時左右飄
+      (r.wider ||= {})[id] = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     }
     r.plan = await planCards(page);
     r.maptoggle = await page.isVisible('#maptoggle');  // 只有窄螢幕有「收起地圖」
