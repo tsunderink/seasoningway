@@ -157,6 +157,20 @@ class CommandTest(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("SEASONINGWAY_BROWSER", out)
 
+    @unittest.skipIf(os.name == "nt", "假的瀏覽器是 shell 腳本")
+    def test_retries_without_sandbox(self):
+        browser = Path(self.tmp.name) / "browser"
+        browser.write_text("""#!/bin/sh
+case "$*" in *--no-sandbox*) ;; *) echo "[1:FATAL:zygote.cc] No usable sandbox!" >&2; echo "r14: 0" >&2; exit 134;; esac
+for a in "$@"; do case "$a" in --print-to-pdf=*) echo %PDF > "${a#--print-to-pdf=}";; esac; done
+echo 'seasoningway-booklet {"sheets": 1}' >&2
+""", encoding="utf-8")
+        browser.chmod(0o755)
+        folder = Path(self.tmp.name)
+        with mock.patch.object(os, "geteuid", return_value=1000):
+            self.assertEqual(build.print_pdf(str(browser), folder / "page.html", folder / "a.pdf", folder / "profile"), {"sheets": 1})
+        self.assertIn("No usable sandbox", build.browser_error("[1:FATAL:zygote.cc] No usable sandbox!\n" + "r14: 0\n" * 9))
+
     def test_failed_print_leaves_nothing(self):
         with mock.patch.object(build, "find_browser", return_value="/bin/false"), \
                 mock.patch.object(build, "compose", return_value=("<p>", [])):

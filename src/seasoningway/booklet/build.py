@@ -388,20 +388,34 @@ def find_browser() -> str | None:
     return next((path for path in BROWSER_PATHS if Path(path).is_file()), None)
 
 
+def run_browser(command: list[str]) -> subprocess.CompletedProcess:
+    try:
+        return subprocess.run(command, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120)
+    except (OSError, subprocess.TimeoutExpired) as error:
+        raise Problem(f"瀏覽器印不出手冊（{error}）") from None
+
+
+def browser_error(stderr: str) -> str:
+    """瀏覽器當掉時最後幾百字是暫存器的傾印，原因在前面的 FATAL 行。"""
+    lines = stderr.strip().splitlines()
+    return "\n".join([line for line in lines if "FATAL" in line][:3] or lines[-5:])[:800]
+
+
 def print_pdf(browser: str, page: Path, pdf: Path, profile: Path) -> dict:
     """印成 PDF，回傳排頁結果（template.html 印在 console 的 JSON）。"""
     command = [browser, "--headless", "--disable-gpu", "--disable-extensions", "--no-first-run", f"--user-data-dir={profile}",
                "--enable-logging=stderr", "--virtual-time-budget=20000", "--no-pdf-header-footer", "--generate-pdf-document-outline",
                f"--print-to-pdf={pdf}"]
-    if hasattr(os, "geteuid") and os.geteuid() == 0:  # 容器裡以 root 執行時 Chromium 的沙箱開不起來；頁面是自己產生的，也不連網
+    # 以 root 執行，或系統不准一般程式開沙箱（Ubuntu 的 AppArmor、部分容器）時，Chromium 不關沙箱就不啟動。
+    # 頁面是自己產生的，也不連網，所以只在這兩種情況關掉
+    if hasattr(os, "geteuid") and os.geteuid() == 0:
         command.append("--no-sandbox")
-    try:
-        done = subprocess.run([*command, page.as_uri()], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120)
-    except (OSError, subprocess.TimeoutExpired) as error:
-        raise Problem(f"瀏覽器印不出手冊（{error}）") from None
+    done = run_browser([*command, page.as_uri()])
+    if done.returncode and "No usable sandbox" in done.stderr:
+        done = run_browser([*command, "--no-sandbox", page.as_uri()])
     found = re.search(re.escape(READY) + r" (\{.*?\})", done.stderr)
     if done.returncode or not found or not pdf.is_file():
-        raise Problem(f"瀏覽器印不出手冊（結束碼 {done.returncode}）：{done.stderr.strip()[-400:]}")
+        raise Problem(f"瀏覽器印不出手冊（結束碼 {done.returncode}）：{browser_error(done.stderr)}")
     return json.loads(found[1])
 
 
