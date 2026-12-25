@@ -27,7 +27,7 @@ def configure_fetch(parser: argparse.ArgumentParser) -> None:
     base.add_argument("--work", type=Path, default=BASEMAP_WORK,
                       help=f"放下載快取的工作目錄，再執行時下載過的不重抓（預設 {BASEMAP_WORK}）")
     base.add_argument("--date", help="Protomaps 建置日期（YYYYMMDD）；沒給就用最近的")
-    place = kinds.add_parser("place-ids", help="查 Google 地圖的 Place ID")
+    place = kinds.add_parser("place-ids", help=f"查 Google 地圖的 Place ID（一次最多 {place_ids.MAX_LOOKUPS} 個點）")
     selection = place.add_mutually_exclusive_group()
     selection.add_argument("--ids", nargs="+", help="只查指定的地點")
     selection.add_argument("--all", action="store_true", help="重查全部")
@@ -132,13 +132,11 @@ def cmd_fetch(args: argparse.Namespace, root: Path, today: date) -> int:
                     raise Problem("底圖工具缺少 tiles.json、places.json 或 data.bin")
                 outputs = ["base"]
             else:
-                name = "place_ids.json"
-                changed = place_ids.refresh(trip.path, cache / name, stage / name, today,
+                # 邊查邊寫進快取，不經過 stage：中途出錯時，查到的不必重查
+                changed = place_ids.refresh(trip.path, cache / "place_ids.json", today,
                                             ids=args.ids, all_places=args.all, accept=set(args.accept))
-                if not changed:
-                    print("快取已包含要查詢的地點")
-                    return 0
-                outputs = [name]
+                print(f"已更新 trips/{trip.slug}/cache/ 的 place_ids.json" if changed else "快取已包含要查詢的地點")
+                return 0
             missing = [name for name in outputs if not (stage / name).exists()]
             if missing:
                 raise Problem(f"快取工具沒有產生 {'、'.join(missing)}")

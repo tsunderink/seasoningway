@@ -140,7 +140,7 @@ class MapTest(unittest.TestCase):
         self.assertEqual(station["facts"], [{"l": "地址", "v": "某處 1-1"}, {"l": "電話", "v": "+81-3-0000-0000"}])
         self.assertNotIn("tier", station)
         self.assertEqual(spots["inn"]["booked"], [  # 已訂、指向地點的預訂，照日期排
-            {"i": "inn 兩晚", "d": "2099-01-02", "e": "2099-01-04", "c": "2098-12-30", "p": "訂房網", "pu": "https://example.com/book", "r": [["房型", "和室"]]},
+            {"i": "inn 兩晚", "d": "2099-01-02", "e": "2099-01-04", "c": "2098-12-30", "p": "[訂房網](https://example.com/book)", "r": [["房型", "和室"]]},
             {"i": "inn 第二段", "d": "2099-01-20"}])
         self.assertEqual(temple["booked"], [{"i": "temple 夜間參拜", "d": "2099-01-02", "p": "現場", "r": [["時段", "18:30"]]}])
         self.assertNotIn("booked", station)  # 待訂的不算
@@ -153,9 +153,10 @@ class MapTest(unittest.TestCase):
                                         }, "todo": [  # 還沒訂的：待訂照 book_on（沒寫的最前面），看需要在後面；已訂、不需要的不列
                                             {"i": "還沒訂的", "k": "待訂"},
                                             {"i": "周遊券", "k": "待訂", "d": "2099-01-01", "b": "2098-12-01", "w": "2098-12-01 前，開賣日 2098-11-15",
-                                             "p": "售票網", "pu": "https://example.com/pass"},
+                                             "p": "[售票網](https://example.com/pass)"},
                                             {"i": "渡輪", "k": "待訂", "d": "2099-01-01", "e": "2099-01-03", "b": "2098-12-05", "w": "2098-12-05 開賣"},
-                                            {"i": "晚餐預約", "k": "看需要", "d": "2099-01-02", "b": "2098-12-20", "w": "2098-12-20 前，假日常客滿"}]})
+                                            {"i": "晚餐預約", "k": "看需要", "d": "2099-01-02", "b": "2098-12-20", "w": "2098-12-20 前，假日常客滿"}],
+                                        "cancel": [{"i": "inn 兩晚", "c": "2098-12-30", "p": "[訂房網](https://example.com/book)"}]})
         self.assertEqual(data["page"]["view"], {"lat": 35.0, "lon": 135.0, "zoom": 6})
         self.assertEqual(data["page"]["texts"]["region_word"], "地區")
         self.assertEqual(data["cats"], [["sight", "景", "景點"], ["base", "住", "住宿"]])
@@ -547,10 +548,13 @@ class MapTest(unittest.TestCase):
 
     def test_page_runs_in_browser(self):
         """模板的 JS 只有這裡測：桌面、手機尺寸各開一次，切三個分頁、展開一張卡片、收合地圖（只有手機有），不能有 JS 錯誤。
-        要 Node 的 playwright 和 leaflet 套件。CI 設 SEASONINGWAY_BROWSER_TEST=require，缺了就算失敗。"""
+        要 Node 的 playwright 和 maplibre-gl 套件。CI 設 SEASONINGWAY_BROWSER_TEST=require，缺了就算失敗。"""
         self.write_map_inputs()
         self.write("places/garden.json", place("garden"))
         bookings = json.loads((self.trip / "bookings.json").read_text(encoding="utf-8"))
+        bookings["items"][1]["item"] = "inn 兩晚（[條款](https://example.com/terms_(a)?d=2098-12-01&x=1)）"
+        bookings["items"][-1]["cancel_by"] = "2098-12-29"  # 機票：已訂，沒有指向地點也列
+        bookings["items"][4]["platform"] = "[售票網](https://example.com/pass)或[筆記](research/a.md)，<b>現場</b>"
         bookings["items"].append({"id": "apply", "item": "參觀申請（[申請頁](https://example.com/" + "a" * 60 + ")）",
                                   "status": "看需要"})  # 沒有空格的長網址要斷行，不能撐寬頁面
         self.write("bookings.json", bookings)
@@ -617,6 +621,26 @@ class MapTest(unittest.TestCase):
         for word in ("不用了", "機票", "2098"):
             self.assertNotIn(word, before)
         self.assertEqual(cards["2098-11-01"]["late"], [])
+        # Markdown 連結轉成連結、不露出原始碼；相對路徑只留文字；其他文字照樣跳脫
+        self.assertIn(["售票網\u00a0↗", "https://example.com/pass"], cards["2098-11-01"]["links"])
+        self.assertIn(["申請頁\u00a0↗", "https://example.com/" + "a" * 60], cards["2098-11-01"]["links"])
+        self.assertIn("售票網 ↗或筆記，<b>現場</b>", before)
+        for day, r in cards.items():
+            self.assertNotIn("](", r["text"], day)
+        # 免費取消期限：7 天內才列，排在待訂前面；今天、明天到期用警示色，過了就不列
+        self.assertNotIn("免費取消", cards["2098-12-22"]["text"].replace("12/29（一）機票免費取消到這天為止", ""))
+        week = " ".join(cards["2098-12-23"]["text"].split())
+        self.assertIn("件要訂12/29（一）機票免費取消到這天為止12/30（二）inn 兩晚（條款 ↗）免費取消到這天為止・訂房網 ↗盡早還沒訂的", week)
+        self.assertIn(["條款\u00a0↗", "https://example.com/terms_(a)?d=2098-12-01&x=1"], cards["2098-12-23"]["links"])
+        self.assertFalse([t for t in cards["2098-12-23"]["late"] if not t.startswith("已過")])
+        self.assertEqual(cards["2098-12-29"]["late"][:2], ["12/29（一）", "12/30（二）"])
+        self.assertIn("機票免費取消到今天為止", cards["2098-12-29"]["text"])
+        self.assertIn("免費取消到明天為止", cards["2098-12-29"]["text"])
+        self.assertNotIn("機票", cards["2098-12-30"]["text"])
+        self.assertNotIn("免費取消", cards["2098-12-31"]["text"])
+        offline = result["phone"]["offline"]  # 外部網站都連不到：行程和圖釘照樣看得到
+        self.assertEqual((offline["plan"], offline["errors"]), (result["phone"]["plan"], []))
+        self.assertGreater(offline["pins"], 0)
         self.assertIn("明天出發", cards["2098-12-31"]["text"])
         self.assertNotIn("12/5（五）前", before)
         self.assertEqual(cards["2098-12-31"]["late"], ["已過 12/1（一）", "已過 12/5（五）"])  # 看需要的過了 book_on 也不警示

@@ -134,7 +134,7 @@ class StageTwoTest(unittest.TestCase):
             self.assertIn("offline", self.run_cli("fetch", SLUG, "drive", expect=1))
         self.assertEqual(path.read_bytes(), original)
 
-    def test_fetch_place_ids_preserves_cache_after_partial_failure(self):
+    def test_fetch_place_ids_saves_each_result_and_limits_lookups(self):
         self.map_settings()
         cached = self.json("cache/place_ids.json", {"ids": {"old-town": "example-existing"}})
         initial = cached.read_bytes()
@@ -142,8 +142,17 @@ class StageTwoTest(unittest.TestCase):
                   "displayName": {"text": "範例景點"}, "formattedAddress": "範例地點"}]
         error = HTTPError("https://example.invalid", 429, "quota", None, None)
         with mock.patch.object(place_ids, "search", side_effect=[found, error]), mock.patch.object(place_ids.time, "sleep"):
-            self.assertIn("429", self.run_cli("fetch", SLUG, "place-ids", "--all", expect=1))
+            output = self.run_cli("fetch", SLUG, "place-ids", "--all", expect=1)
+        self.assertIn("429", output)
+        self.assertIn("--ids old-town riverside-path", output)  # 只列還沒查的
+        self.assertEqual(json.loads(cached.read_bytes())["ids"], {"old-town": "example-existing", "example-temple": "example-candidate"})
+        cached.write_bytes(initial)
+        with mock.patch.object(place_ids, "search", side_effect=TimeoutError("逾時")):
+            self.assertIn("已查完 0 個", self.run_cli("fetch", SLUG, "place-ids", "--ids", "example-temple", expect=1))
         self.assertEqual(cached.read_bytes(), initial)
+        with mock.patch.object(place_ids, "search") as search, mock.patch.object(place_ids, "MAX_LOOKUPS", 2):
+            self.assertIn("超過單次上限 2 個", self.run_cli("fetch", SLUG, "place-ids", "--all", expect=1))
+        search.assert_not_called()  # 超過上限：一個都不查，不耗額度
         with mock.patch.object(place_ids, "search", return_value=found), mock.patch.object(place_ids.time, "sleep"):
             self.run_cli("fetch", SLUG, "place-ids", "--ids", "example-temple")
         state = json.loads(cached.read_bytes())

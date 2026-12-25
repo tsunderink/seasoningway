@@ -185,23 +185,14 @@ def bookings(t: MapTrip) -> list[dict]:
     return data["items"]
 
 
-def platform(b: dict) -> dict:
-    """平台欄位 → {p: 平台名稱}；寫成一個連結時加 pu＝網址。"""
-    if "platform" not in b:
-        return {}
-    link = re.fullmatch(r"\[([^\]]+)\]\((https?://[^)\s]+)\)", b["platform"])
-    return {"p": link[1], "pu": link[2]} if link else {"p": b["platform"]}
-
-
 def booked_places(items: list[dict]) -> dict[str, list[dict]]:
     """已訂、指向地點的項目 → {地點 id: [頁面欄位]}，卡片的「你的預訂」用：
-    i＝項目、d／e＝第一天／最後一天、c＝免費取消期限、p／pu＝平台、r＝明細 [名稱, 值]。"""
+    i＝項目、d／e＝第一天／最後一天、c＝免費取消期限、p＝平台、r＝明細 [名稱, 值]。"""
     out: dict[str, list[dict]] = {}
     for b in sorted(items, key=lambda b: b.get("date", "9999")):
         if b["status"] != "已訂" or "place" not in b:
             continue
-        s = {"i": b["item"], **{short: b[key] for short, key in (("d", "date"), ("e", "end_date"), ("c", "cancel_by")) if key in b}}
-        s.update(platform(b))
+        s = {"i": b["item"], **{short: b[key] for short, key in (("d", "date"), ("e", "end_date"), ("c", "cancel_by"), ("p", "platform")) if key in b}}
         if "details" in b:
             s["r"] = [[d["label"], d["value"]] for d in b["details"]]
         out.setdefault(b["place"], []).append(s)
@@ -210,13 +201,20 @@ def booked_places(items: list[dict]) -> dict[str, list[dict]]:
 
 def todo_bookings(items: list[dict]) -> list[dict]:
     """還沒訂的項目，頁首「下一個要做的事」用，照 bookings.md 待訂清單的順序（沒寫 book_on 的最前面），「看需要」排在後面：
-    i＝項目、k＝狀態、d＝使用的第一天、e＝最後一天（跨好幾天的；過了就不顯示）、b＝打算哪天訂、w＝建議預訂時間、p／pu＝平台。"""
+    i＝項目、k＝狀態、d＝使用的第一天、e＝最後一天（跨好幾天的；過了就不顯示）、b＝打算哪天訂、w＝建議預訂時間、p＝平台。
+    i、w、p 是 Markdown，連結由頁面轉（template.html 的 mdHTML）。"""
     out = []
     for status in ("待訂", "看需要"):
         for b in sorted((b for b in items if b["status"] == status), key=lambda b: b.get("book_on", "")):
-            out.append({"i": b["item"], "k": status, **{short: b[key] for short, key in (("d", "date"), ("e", "end_date"), ("b", "book_on"), ("w", "when")) if key in b},
-                        **platform(b)})
+            out.append({"i": b["item"], "k": status, **{short: b[key] for short, key in (
+                ("d", "date"), ("e", "end_date"), ("b", "book_on"), ("w", "when"), ("p", "platform")) if key in b}})
     return out
+
+
+def cancel_deadlines(items: list[dict]) -> list[dict]:
+    """已訂、有免費取消期限的項目，照期限排：i＝項目、c＝免費取消期限、p＝平台。快到期的由頁面照打開那天挑出來放在頁首。"""
+    return [{"i": b["item"], "c": b["cancel_by"], **({"p": b["platform"]} if "platform" in b else {})}
+            for b in sorted((b for b in items if b["status"] == "已訂" and "cancel_by" in b), key=lambda b: b["cancel_by"])]
 
 
 def page_data(t: MapTrip) -> dict:
@@ -257,7 +255,7 @@ def page_data(t: MapTrip) -> dict:
         "spots": spots,
         "cats": [[c["id"], c["glyph"], c["name"]] for c in cfg["categories"]],
         "trip": {"start": t.start, "end": t.end, "home": home, "holidays": cfg.get("holidays", {}),
-                 "notes": cfg.get("notes", {}), "preset": preset, "todo": todo_bookings(items)},
+                 "notes": cfg.get("notes", {}), "preset": preset, "todo": todo_bookings(items), "cancel": cancel_deadlines(items)},
         "road": {"express": straight["express"], "local": straight["local"], "express_km": straight["express_km"], "net": network},
         "max_h": drive["max_hours"] if drive else None,
         "roads": {"asof": roads["asof"], "snap": roads["snap"]} if roads else None,

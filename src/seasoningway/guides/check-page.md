@@ -9,7 +9,7 @@
 ## 檢查做法
 
 1. 在暫存目錄寫 Node 腳本，`require('playwright')`，`chromium.launch()` 不用參數。
-2. CDN 的程式庫可能連不到：`npm pack leaflet@1.9.4` 下載解開，用 `page.route` 把 `leaflet.min.js` 換成本機的 `package/dist/leaflet.js`；Google Fonts 直接 `route.abort()`。
+2. CDN 的程式庫可能連不到：`npm pack maplibre-gl@5.24.0` 下載解開，用 `page.route` 把 `maplibre-gl.js` 換成本機的 `package/dist/maplibre-gl.js`（載不到時只有模糊的底圖，其他照常）；Google Fonts 直接 `route.abort()`。
 3. 尺寸：手機 `devices['iPhone 13']`，iPad `devices['iPad Pro 11']`，桌面 1440×900。看毛玻璃模糊的項目 `deviceScaleFactor` 設 1（無頭 Chromium 在 2 倍以上不畫模糊）。
 4. 每個項目照步驟操作、截圖、打開截圖看；位置、數量、樣式用 `page.evaluate` 量數字。全程收集 `pageerror` 和 console error。
 5. 在 claude.ai 以外打開時沒有 artifact 資料庫（`window.claude`），同步功能不動是正常的。

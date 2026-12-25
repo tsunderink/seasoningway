@@ -214,7 +214,6 @@ h1 { padding-right: 96px; font-family: var(--font-display); font-size: 26px; lin
 .todo .by.late { color: var(--warn); font-weight: 600; }
 .todo .it { font-weight: 600; min-width: 0; }
 .todo .why { display: block; color: var(--muted); font-size: 13px; font-weight: 400; }
-.todo .why a { white-space: nowrap; }
 /* 手機：倒數排成一行；日期放在項目上面，項目才有整行寬 */
 @media (max-width: 640px) {
   .sc.when:not(.now) { display: grid; grid-template-columns: auto 1fr; column-gap: 14px; align-items: baseline; }
@@ -838,7 +837,8 @@ path.dayline.dim { stroke-opacity: .55; }  /* 其他天淡一點但看得到全�
     </div>
   </form>
 </dialog>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<!-- Leaflet 放在頁面裡，不從 CDN 載入：載不到時整頁的腳本都停下來，行程也看不到 -->
+<script>/*__LEAFLET_JS__*/</script>
 <script>
 const DATA = /*__DATA__*/null;
 const GEO = /*__GEO__*/null;
@@ -1377,6 +1377,18 @@ function dayMeta(i) {
 }
 
 function esc(t) { return String(t).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]); }
+// 紀錄裡的 Markdown 連結轉成可以點的連結，其他文字照原樣（plain 先處理連結以外的文字）；
+// 相對路徑（研究筆記）在 artifact 上打不開，只留連結文字
+const MD_LINK = /\[([^\]]*)\]\([ \t]*(?:<([^<>\n]+)>|((?:[^()\s]|\([^()\s]*\))+))(?:[ \t]+"[^"]*")?[ \t]*\)/g;
+function mdHTML(t, plain = x => x) {
+  let out = "", at = 0;
+  for (const m of t.matchAll(MD_LINK)) {
+    const url = m[2] || m[3];
+    out += esc(plain(t.slice(at, m.index))) + (/^https?:\/\//i.test(url) ? '<a href="' + esc(url) + '" target="_blank" rel="noopener">' + esc(m[1] || url) + "\u00a0↗</a>" : esc(m[1]));
+    at = m.index + m[0].length;
+  }
+  return out + esc(plain(t.slice(at)));
+}
 function stars(n, max) { let s = ""; for (let i = 1; i <= max; i++) s += i <= n ? "★" : '<span class="off">★</span>'; return '<span class="stars" aria-hidden="true">' + s + "</span>"; }
 function dots(n, max) { let s = ""; for (let i = 1; i <= max; i++) s += i <= n ? "●" : '<span class="off">●</span>'; return '<span class="stars" aria-hidden="true">' + s + "</span>"; }
 function tierBadge(j) { return j ? '<span class="tier" style="background:' + tierBg(j) + ";color:" + tierInk(j) + '">' + stars(j, 5) + " " + TIER[j] + "</span>" : ""; }
@@ -1453,9 +1465,9 @@ function bookedHTML(s) {
   if (!s.booked) return "";
   const one = b => {
     const when = !b.d ? "" : s.lodging ? dayText(b.d) + "入住" + (b.e && b.e !== b.d ? "，" + dayText(b.e) + "退房" : "") : dayText(b.d) + (b.e && b.e !== b.d ? "–" + dayText(b.e) : "");
-    const rows = [["日期", esc(when)]].concat((b.r || []).map(r => [r[0], esc(r[1])]),
-      [["取消", b.c ? esc(dayText(b.c)) + "前免費" : ""], ["平台", !b.p ? "" : b.pu ? '<a href="' + esc(b.pu) + '">' + esc(b.p) + "</a>" : esc(b.p)]]).filter(r => r[1]);
-    if (s.booked.length > 1 || !rows.length) rows.unshift(["項目", esc(b.i)]);
+    const rows = [["日期", esc(when)]].concat((b.r || []).map(r => [r[0], mdHTML(r[1])]),
+      [["取消", b.c ? esc(dayText(b.c)) + "前免費" : ""], ["平台", mdHTML(b.p || "")]]).filter(r => r[1]);
+    if (s.booked.length > 1 || !rows.length) rows.unshift(["項目", mdHTML(b.i)]);
     return '<dl class="kv">' + rows.map(r => "<dt>" + esc(r[0]) + "</dt><dd>" + r[1] + "</dd>").join("") + "</dl>";
   };
   return '<section class="sec booked"><h3>你的預訂</h3>' + s.booked.map(one).join("") + "</section>";
@@ -1878,10 +1890,16 @@ function whenCard(today) {
     (first ? '<small style="margin:0 6px 0 0">第一站</small>' + esc(short(byId[first])) : "還沒排景點") + '</b><p class="sub">' + esc(sub) + "</p>" +
     '<button type="button" class="chipbtn go" data-act="today" data-day="' + i + '">看今天的行程</button></section>';
 }
-// 還沒訂的（bookings.json 的待訂、看需要）；使用日（跨好幾天的看最後一天）已過的不列，全部訂好就不顯示
+// 快到免費取消期限的（已訂、期限在 CANCEL_DAYS 天內）排最前面，今天、明天到期的用警示色，過了就不列；
+// 接著是還沒訂的（bookings.json 的待訂、看需要），使用日（跨好幾天的看最後一天）已過的不列。兩種都沒有就不顯示
+const CANCEL_DAYS = 7;
 function todoCard(today) {
+  const line = (by, late, item, why) => '<li><span class="by' + (late ? " late" : "") + '">' + esc(by) + '</span><span class="it">' + mdHTML(item) +
+    (why.some(Boolean) ? '<span class="why">' + why.filter(Boolean).join("・") + "</span>" : "") + "</span></li>";
+  const cancels = TRIP.cancel.map(b => ({ ...b, n: daysBetween(today, b.c) })).filter(b => b.n >= 0 && b.n <= CANCEL_DAYS);
+  const cancelRow = b => line(mdOf(b.c), b.n < 2, b.i, ["免費取消到" + (["今天", "明天"][b.n] || "這天") + "為止", mdHTML(b.p || "")]);
   const items = TRIP.todo.filter(b => !b.d || (b.e || b.d) >= today);
-  if (!items.length) return "";
+  if (!items.length && !cancels.length) return "";
   const must = items.filter(b => b.k === "待訂").length;
   const row = b => {
     const late = b.k === "待訂" && b.b && b.b < today;
@@ -1889,14 +1907,11 @@ function todoCard(today) {
     // 待訂的建議預訂時間裡和左欄重複的開頭日期拿掉（看需要的左欄不寫日期，照留），其他日期寫成 11/20
     const lead = b.k === "待訂" && b.b && b.w ? b.w.match(new RegExp("^" + b.b + "\\s*(前?)[，、；]?\\s*")) : null;
     const by = b.k !== "待訂" ? "看需要" : b.b ? (late ? "已過 " + mdOf(b.b) : mdOf(b.b) + (lead && lead[1] ? "前" : "")) : "盡早";
-    const when = b.w ? b.w.slice(lead ? lead[0].length : 0).replace(/\b(\d{4})-(\d\d)-(\d\d)\b/g, (m, y, mo, d) => Number(mo) + "/" + Number(d)) : "";
-    const why = [when,
-      b.p ? (b.pu ? '<a href="' + esc(b.pu) + '" target="_blank" rel="noopener">' + esc(b.p) + " ↗</a>" : esc(b.p)) : ""];
-    const w = [why[0] ? esc(why[0]) : "", why[1]].filter(Boolean).join("・");
-    return '<li><span class="by' + (late ? " late" : "") + '">' + esc(by) + '</span><span class="it">' + esc(b.i) + (w ? '<span class="why">' + w + "</span>" : "") + "</span></li>";
+    const when = mdHTML(b.w ? b.w.slice(lead ? lead[0].length : 0) : "", t => t.replace(/\b(\d{4})-(\d\d)-(\d\d)\b/g, (m, y, mo, d) => Number(mo) + "/" + Number(d)));
+    return line(by, late, b.i, [when, mdHTML(b.p || "")]);
   };
   return '<section class="sc"><h2>下一個要做的事' + (must ? "・還有 " + must + " 件要訂" : "") + '</h2><ul class="todo">' +
-    items.map(row).join("") + "</ul></section>";
+    cancels.map(cancelRow).join("") + items.map(row).join("") + "</ul></section>";
 }
 let summaryDay = "";
 function summaryUI() {

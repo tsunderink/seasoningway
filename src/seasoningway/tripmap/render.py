@@ -231,6 +231,7 @@ def render(page: MapPage) -> str:
     slots["<!--__BASE_CREDIT__-->"] = ((BLANK_CREDIT + (SEP + ROADS_CREDIT if base["roads"] else "")) if base.get("blank")
                                        else BASE_CREDIT)
     slots["/*__LEAFLET_CSS__*/"] = (ASSETS / "leaflet-1.9.4.css").read_text(encoding="utf-8")
+    slots["/*__LEAFLET_JS__*/"] = (ASSETS / "leaflet-1.9.4.js").read_text(encoding="utf-8")
     slots |= {"/*__DATA__*/null": script_json(data), "/*__GEO__*/null": script_json(geo, compact=True),
               "/*__LABELS__*/null": script_json(labels), "/*__BASE__*/null": script_json(base, compact=True),
               "/*__ROADS__*/null": script_json(page.road_data)}
