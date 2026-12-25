@@ -413,8 +413,9 @@ async function photoCache(browser, file) {
     noRange = true; failBase = 1;
     const before = count('/base/');
     r.whole = (await open())[1];
-    r.whole.downloads = count('/base/') - before;
-    r.whole.again = (await open())[1].hit > 0 && count('/base/') - before === r.whole.downloads;
+    r.whole.times = await page.evaluate(() => SWB.T.whole);  // 整個讀完的次數；同時送出的其他請求收到回應就取消，不算
+    const after = count('/base/');
+    r.whole.again = (await open())[1].hit > 0 && count('/base/') === after && after - before >= 2;
     // 沒有底圖檔（只上傳了 index.html）：不一再重試，很快收起「載入地圖中⋯」
     await page.evaluate(() => fileStore('readwrite', s => s.clear()));
     noBase = true;

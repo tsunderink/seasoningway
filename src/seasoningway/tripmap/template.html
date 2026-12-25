@@ -33,7 +33,7 @@ try { swTemplate(swSaved); } catch (e) {}  // 出錯也要讓頁面照常顯示�
 const BASE = /*__BASE__*/null;
 const SWB = BASE && BASE.vector ? (() => {
   // gone：主機說沒有這個檔（404、410），或直接打開檔案（file: 讀不了其他檔）：再試也沒用
-  const T = { ok: 0, fail: 0, hit: 0, reqs: 0, drawn: 0, gone: location.protocol === "file:" }, KEY = BASE.store + ":base/data.txt#" + BASE.v + "/", FILE = "base/data.txt";
+  const T = { ok: 0, fail: 0, hit: 0, reqs: 0, whole: 0, drawn: 0, gone: location.protocol === "file:" }, KEY = BASE.store + ":base/data.txt#" + BASE.v + "/", FILE = "base/data.txt";
   const db = new Promise(res => {
     try { const q = indexedDB.open("seasoningway-files", 1); q.onupgradeneeded = () => q.result.createObjectStore("files"); q.onsuccess = () => res(q.result); q.onerror = q.onblocked = () => res(null); }
     catch (e) { res(null); }
@@ -71,7 +71,7 @@ const SWB = BASE && BASE.vector ? (() => {
     try { r = await fetch(FILE, { headers: { Range: "bytes=" + a / 3 * 4 + "-" + (b / 3 * 4 - 1) }, signal: ctl.signal }); } catch (e) {}
     if (r) T.gone = r.status === 404 || r.status === 410;
     if (r && r.status === 200) {  // 不支援 Range：第一個回來的整個讀完，其他的取消
-      if (whole) ctl.abort(); else whole = r.text().then(t => t || Promise.reject());
+      if (whole) ctl.abort(); else { T.whole++; whole = r.text().then(t => t || Promise.reject()); }
       return fromWhole(g);
     }
     let u = null;
@@ -1041,6 +1041,7 @@ const GLLayer = L.Layer.extend({
     this._gl = new maplibregl.Map({ container: this._el, style: glStyle(), interactive: false, attributionControl: false, trackResize: false,
       center: [c.lng, c.lat], zoom: m.getZoom() - 1, fadeDuration: 0, renderWorldCopies: false });
     this._gl.once("idle", () => glIdle(this._gl));
+    this._gl.on("error", e => { console.warn(e.error); this._gl.triggerRepaint(); });  // 最後一張圖磚失敗後 MapLibre 不一定再畫，不畫就不會有 idle，「載入地圖中⋯」一直留著
     m.on("move zoom viewreset", this._sync, this); m.on("zoomanim", this._anim, this); m.on("resize", this._resize, this);
     this._sync();
   },
@@ -1066,8 +1067,9 @@ let glLayer = null, pvLayer = null, glStarted = false;
 // 載入中：先顯示預覽圖（模糊）和「載入地圖中⋯」，向量底圖第一次畫好（idle）再淡出。畫不了時（沒有 WebGL、繪圖程式載不到、
 // 瀏覽器不能解壓縮）收掉提示、預覽圖改成清楚的留著當底圖
 const loadingEl = document.getElementById("maploading");
+const hideLoading = () => { if (loadingEl && loadingEl.isConnected) { loadingEl.classList.add("gone"); setTimeout(() => loadingEl.remove(), 400); } };
 function endLoading(ok) {
-  if (loadingEl && loadingEl.isConnected) { loadingEl.classList.add("gone"); setTimeout(() => loadingEl.remove(), 400); }
+  hideLoading();
   if (!pvLayer) return;
   const img = pvLayer.getElement();
   if (!ok) { if (img) img.classList.add("sharp"); document.getElementById("map").classList.add("no-base"); return; }
@@ -1075,9 +1077,9 @@ function endLoading(ok) {
   const l = pvLayer; pvLayer = null; setTimeout(() => l.remove(), 400);
 }
 function glIdle(gl) {
-  if (SWB.T.drawn) return endLoading(true);
+  if (SWB.T.drawn && !SWB.T.gone) return endLoading(true);  // 索引裡沒有的圖磚（全是海）也算畫好，所以另外看底圖檔在不在
   // 一段都還沒讀到（例如網路剛斷、直接打開檔案時讀不了）：收掉提示，模糊的預覽圖留著，等之後讀到再淡出
-  if (loadingEl) { loadingEl.classList.add("gone"); setTimeout(() => loadingEl.remove(), 400); }
+  hideLoading();
   gl.once("idle", () => glIdle(gl));
 }
 function startGL() {

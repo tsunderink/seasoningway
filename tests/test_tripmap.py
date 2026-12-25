@@ -738,8 +738,8 @@ class MapTest(unittest.TestCase):
         self.assertEqual(photos["broken"], {"width": 1, "downloads": 1, "again": 1})  # 壞掉的重新下載並存好，再開不再下載
         self.assertTrue(photos["gone"])
         self.assertEqual(photos["sync"], {"dz": 1, "dc": True, "scaled": False})
-        # 主機不支援 Range、第一次讀失敗：等一下再讀，整個檔下載一次（失敗的那次加一次成功的），讀到的存起來，再開不再下載
-        self.assertEqual((photos["whole"]["gl"], photos["whole"]["drawn"], photos["whole"]["downloads"], photos["whole"]["again"]), (True, True, 2, True))
+        # 主機不支援 Range、第一次讀失敗：等一下再讀，整個檔只下載一次，讀到的存起來，再開不再下載
+        self.assertEqual((photos["whole"]["gl"], photos["whole"]["drawn"], photos["whole"]["times"], photos["whole"]["again"]), (True, True, 1, True))
         saved = result["desktop"]["saved"]
         self.assertEqual(saved["local"], {"stops": [], "stays": []})
         self.assertEqual(saved["remote"], {"stops": [], "stays": [["0", "inn"]]})
