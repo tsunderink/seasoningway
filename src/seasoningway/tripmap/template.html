@@ -140,7 +140,7 @@ if (SWB) {
   /* 標籤上的字和底色的對比都在 4.5:1 以上（橘、灰藍兩級用深色字） */
   --t5-ink: #ffffff; --t4-ink: #2a1500; --t3-ink: #3a2c00; --t2-ink: #0f141a; --t1-ink: #2f3742;
   --seg-track: rgba(24,33,44,.07); --seg-on: #ffffff;
-  --warn: #9a5b00;
+  --warn: #9a5b00; --closed: #c8102e;
   --font-display: "Noto Serif TC", "Songti TC", "PMingLiU", serif;
   /* 內文用裝置內建的字體（iPhone、Mac 的蘋方，Android 的思源黑體，Windows 的微軟正黑體），不下載 */
   --font-body: "PingFang TC", "Noto Sans TC", "Noto Sans CJK TC", "Microsoft JhengHei", system-ui, sans-serif;
@@ -155,7 +155,7 @@ if (SWB) {
     --sea: #0e1b25; --land: #1e2833; --land-dim: #161e27;
     --road: #a07a45; --road-case: #4a3a24; --nat: #6b6656; --nat-case: #2b333c; --rail: #6d7887; --border-line: #56616e; --city: #909ba8; --halo: rgba(15,20,26,.92);
     --t5: #ef5350; --t4: #ff9a3c; --t3: #ffd166; --t2: #8fa1bb; --t1: #5f6875;
-    --t5-ink: #200000; --t4-ink: #2a1500; --t3-ink: #2a2000; --t2-ink: #0f141a; --t1-ink: #e5eaf0; --warn: #e0a54a;
+    --closed: #ff6b6b; --t5-ink: #200000; --t4-ink: #2a1500; --t3-ink: #2a2000; --t2-ink: #0f141a; --t1-ink: #e5eaf0; --warn: #e0a54a;
     --seg-track: rgba(229,234,240,.08); --seg-on: #2b3542;
     color-scheme: dark;
   }
@@ -166,7 +166,7 @@ if (SWB) {
   --sea: #0e1b25; --land: #1e2833; --land-dim: #161e27;
   --road: #a07a45; --road-case: #4a3a24; --nat: #6b6656; --nat-case: #2b333c; --rail: #6d7887; --border-line: #56616e; --city: #909ba8; --halo: rgba(15,20,26,.92);
   --t5: #ef5350; --t4: #ff9a3c; --t3: #ffd166; --t2: #8fa1bb; --t1: #5f6875;
-  --t5-ink: #200000; --t4-ink: #2a1500; --t3-ink: #2a2000; --t2-ink: #0f141a; --t1-ink: #e5eaf0; --warn: #e0a54a;
+  --closed: #ff6b6b; --t5-ink: #200000; --t4-ink: #2a1500; --t3-ink: #2a2000; --t2-ink: #0f141a; --t1-ink: #e5eaf0; --warn: #e0a54a;
   --seg-track: rgba(229,234,240,.08); --seg-on: #2b3542;
   color-scheme: dark;
 }
@@ -573,6 +573,16 @@ path.dayline.casing { stroke-width: 6px; stroke-opacity: .85; }
 path.dayline.line { stroke-width: 3px; stroke-opacity: .95; }
 path.dayline.casing.on { stroke-width: 8px; }
 path.dayline.line.on { stroke-width: 4.5px; }
+/* 封路：深紅線加淺色外框，管制用虛線；畫在路線上面、圖釘下面 */
+.lg-closed { display: inline-block; width: 18px; height: 0; border-top: 4px solid var(--closed); }
+.lg-closed.part { border-top-style: dashed; }
+.rc-pop { font: 13px/1.5 var(--font-body); }
+.rc-pop b, .rc-pop span { display: block; }
+.leaflet-popup-content-wrapper, .leaflet-popup-tip { background: var(--surface); color: var(--ink); }
+.leaflet-container .rc-pop a { color: var(--accent); }
+.todo .by.closed { color: var(--closed); font-weight: 600; }
+.sc .rc-note { margin: 6px 0 0; font-size: 13px; color: var(--muted); }
+.sc .rc-note.late { color: var(--warn); font-weight: 600; }
 path.dayline.dim { stroke-opacity: .55; }  /* 其他天淡一點但看得到全程 */
 /* 圖釘：行程裡的景點＝實心編號；還沒排的＝白底＋類別符號（外圈＝推薦度）；住宿＝深灰方框床。
    擠在一起時次要的縮成小點、重疊的主要景點合成「16·17」；名稱放得下才顯示 */
@@ -943,7 +953,7 @@ const map = L.map("map", { zoomControl: false, attributionControl: false, minZoo
 const fitMinZoom = () => { const z = Math.ceil(map.getBoundsZoom(WBOUNDS, true) * 4) / 4;
   if (map.getZoom() < z) map.setZoom(z, { animate: false }); map.setMinZoom(z); };
 // 圖層順序：向量底圖 < 預覽圖 < 縣界 < 縣名・地名 < 路線 < 圖釘（地名是底圖的一部分，景點的小圓點也要畫在地名上面）
-[["glbase", 200], ["preview", 210], ["basevec", 250], ["cities", 350], ["leads", 550]].forEach(([n, z]) => { map.createPane(n).style.zIndex = z; });
+[["glbase", 200], ["preview", 210], ["basevec", 250], ["cities", 350], ["closures", 450], ["leads", 550]].forEach(([n, z]) => { map.createPane(n).style.zIndex = z; });
 ["glbase", "preview", "cities", "leads"].forEach(n => { map.getPane(n).style.pointerEvents = "none"; });
 const baseRenderer = L.svg({ pane: "basevec" });
 // 縮放分級：遠看時還沒排的點縮成小點，近看才顯示名稱
@@ -1232,11 +1242,11 @@ function decodeRoads(b) {
   if (uv() !== 0x52445332) throw new Error("roads.txt 格式不對");
   const N = uv(), E = uv(), lat = new Int32Array(N), lon = new Int32Array(N);
   for (let k = 0, a = 0, o = 0; k < N; k++) { a += uv(); o += zz(); lat[k] = a; lon[k] = o; }
-  const eu = new Int32Array(E), ev = new Int32Array(E), km = new Float32Array(E), hr = new Float32Array(E), ow = new Uint8Array(E), so = new Int32Array(E + 1), sh = [];
+  const eu = new Int32Array(E), ev = new Int32Array(E), km = new Float32Array(E), hr = new Float32Array(E), ow = new Uint8Array(E), cl = new Uint8Array(E), so = new Int32Array(E + 1), sh = [];
   const sp = RD.net.speed;
   for (let k = 0, u = 0; k < E; k++) {
     u += uv(); eu[k] = u; ev[k] = u + zz(); km[k] = uv() / 1000;
-    const f = uv(), c = f & 7; hr[k] = km[k] / ((f & 8) && c <= 2 ? RD.net.link : sp[c]); ow[k] = f & 16 ? 1 : 0;
+    const f = uv(), c = f & 7; hr[k] = km[k] / ((f & 8) && c <= 2 ? RD.net.link : sp[c]); ow[k] = f & 16 ? 1 : 0; cl[k] = c;
     for (let j = uv(), a = lat[u], o = lon[u]; j > 0; j--) { a += zz(); o += zz(); sh.push(a, o); }
     so[k + 1] = sh.length / 2;
   }
@@ -1246,7 +1256,7 @@ function decodeRoads(b) {
   for (let k = 0; k < N; k++) off[k + 1] += off[k];
   const adj = new Int32Array(off[N]), fill = off.slice(0, N);
   for (let k = 0; k < E; k++) { adj[fill[eu[k]]++] = k + 1; if (!ow[k]) adj[fill[ev[k]]++] = -(k + 1); }
-  return { N, lat, lon, eu, ev, km, hr, so, sh: Int32Array.from(sh), off, adj, vmax: Math.max(...sp, RD.net.link) };
+  return { N, lat, lon, eu, ev, km, hr, cl, so, sh: Int32Array.from(sh), off, adj, vmax: Math.max(...sp, RD.net.link) };
 }
 // 兩個點之間沿路的最快路線：{km, h, line}；有一端接不上路網就回傳 null。結果記住，路網或景點沒變就不重算
 function netRoute(a, b) {
@@ -1284,6 +1294,55 @@ function netRoute(a, b) {
   }
   res.line.push(ends[1]);
   return ROUTES[key] = res;
+}
+// 封路路段沿路網的形狀：points 依序連起來，每段走最短的路。express 只走高速公路，其他只走一般道路
+// （兩種常常並排，混著走會畫到旁邊那條）；不分單行方向。接不上路網、或繞太遠（路網缺這條路）的那段畫直線
+const CLOSURE_SNAP = 3;  // 給的點離路網幾公里內才接
+function closureLine(points, express) {
+  const line = [];
+  for (let i = 1; i < points.length; i++) {
+    const p = NET && roadPath(points[i - 1], points[i], express);
+    line.push(...(p || [points[i - 1], points[i]]));
+  }
+  return line;
+}
+function roadPath(a, b, express) {
+  const G = NET, on = k => (G.cl[k] === 0) === express, at = n => [G.lat[n] / 1e5, G.lon[n] / 1e5];
+  const nets = G.closureNets || (G.closureNets = {});
+  const adj = nets[express] || (nets[express] = (() => {
+    const m = new Map(), add = (u, k) => { const x = m.get(u); if (x) x.push(k); else m.set(u, [k]); };
+    for (let k = 0; k < G.eu.length; k++) if (on(k)) { add(G.eu[k], k); add(G.ev[k], k); }
+    return m;
+  })());
+  // 高速公路兩個方向是分開的線，最近的路口可能在不相通的那一邊：起點、終點附近的路口都算
+  const near = p => { let best = Infinity; const c = []; for (const n of adj.keys()) { const d = hav(p, at(n)); if (d <= CLOSURE_SNAP) { c.push([n, d]); if (d < best) best = d; } }
+    return new Map(c.filter(x => x[1] <= best + .3)); };
+  const from = near(a), to = near(b), limit = hav(a, b) * 2.5 + 5;
+  if (!from.size || !to.size) return null;
+  const dist = new Map(), via = new Map(), done = new Set(), heap = [];
+  const push = (d, n) => { let j = heap.length; heap.push(null); while (j) { const q = (j - 1) >> 1; if (heap[q][0] <= d) break; heap[j] = heap[q]; j = q; } heap[j] = [d, n]; };
+  const pop = () => { const top = heap[0], last = heap.pop(); if (heap.length) { let j = 0; for (;;) { let c = 2 * j + 1; if (c >= heap.length) break; if (c + 1 < heap.length && heap[c + 1][0] < heap[c][0]) c++; if (heap[c][0] >= last[0]) break; heap[j] = heap[c]; j = c; } heap[j] = last; } return top; };
+  from.forEach((d, n) => { dist.set(n, d); push(d, n); });
+  let end = -1;
+  while (heap.length) {
+    const [d, n] = pop();
+    if (done.has(n)) continue; done.add(n);
+    if (d > limit) break;
+    if (to.has(n)) { end = n; break; }
+    for (const k of adj.get(n)) {
+      const m = G.eu[k] === n ? G.ev[k] : G.eu[k], x = d + G.km[k];
+      if (!done.has(m) && x < (dist.has(m) ? dist.get(m) : Infinity)) { dist.set(m, x); via.set(m, k); push(x, m); }
+    }
+  }
+  if (end < 0) return null;
+  const out = [at(end)];
+  for (let n = end; via.has(n);) {
+    const k = via.get(n), pts = [], back = G.ev[k] === n;  // back：這段順著走到 n
+    for (let j = G.so[k]; j < G.so[k + 1]; j++) pts.push([G.sh[2 * j] / 1e5, G.sh[2 * j + 1] / 1e5]);
+    n = back ? G.eu[k] : G.ev[k];
+    out.push(...(back ? pts.reverse() : pts), at(n));
+  }
+  return out.reverse();
 }
 // 開車區段：只有取車點（pickup）到還車點（dropoff）之間畫路線、算開車時數。
 // 回傳 [第幾天, 這天的第幾站]；站的編號 0 是前一晚住處，景點從 1 起，最後是今晚住處。
@@ -1913,17 +1972,61 @@ function todoCard(today) {
   return '<section class="sc"><h2>下一個要做的事' + (must ? "・還有 " + must + " 件要訂" : "") + '</h2><ul class="todo">' +
     cancels.map(cancelRow).join("") + items.map(row).join("") + "</ul></section>";
 }
+// 路況（資料庫 live/roads，規劃助理查公告後寫入，格式見 docs/tripmap.md「路況」）。頁面連不到外部網站，不是即時的：
+// 一定寫出查詢時間和「沒標紅不代表能走」。內容抄自網頁，欄位逐一檢查，文字都跳脫、連結只收 https
+const ROAD_INFO = DRIVES ? DATA.page.road_info : null;
+let roadDoc = null, closureLayer = null;
+function cleanRoads(d) {
+  const at = Date.parse(d && d.checked); if (!d || Number.isNaN(at) || !Array.isArray(d.items)) return null;
+  const str = v => typeof v === "string" ? v.trim() : "", num = v => typeof v === "number" && Number.isFinite(v);
+  return { at, note: str(d.note), items: d.items.filter(x => x && typeof x === "object" && str(x.road)).map(x => ({
+    road: str(x.road), section: str(x.section), closed: x.state !== "restricted", express: x.express === true, reason: str(x.reason), period: str(x.period),
+    days: (Array.isArray(x.days) ? x.days : []).map(iso => DAYS.findIndex(y => y.iso === iso)).filter(i => i >= 0),
+    points: (Array.isArray(x.points) ? x.points : []).filter(p => Array.isArray(p) && p.length === 2 && num(p[0]) && num(p[1]) && Math.abs(p[0]) <= 90 && Math.abs(p[1]) <= 180),
+    source: x.source && /^https:\/\//.test(str(x.source.url)) ? { url: str(x.source.url), title: str(x.source.title) || "來源" } : null })) };
+}
+const extLink = (url, name) => '<a href="' + esc(url) + '" target="_blank" rel="noopener">' + esc(name) + "\u00a0↗</a>";
+const roadWord = x => x.closed ? "封閉" : "管制";
+const roadWhy = x => [x.reason, x.period, x.days.length ? "影響 " + x.days.map(i => DAYS[i].md).join("、") : ""].filter(Boolean).map(esc).concat(x.source ? [extLink(x.source.url, x.source.title)] : []).join("・");
+// 出發前 ROAD_DAYS 天起才列連結；有查到的資料時更早也列，旅程結束後不列
+const ROAD_DAYS = 7, ROAD_STALE_H = 18;
+function roadCard(today) {
+  if (!ROAD_INFO || today > TRIP.end || (!roadDoc && daysBetween(today, TRIP.start) > ROAD_DAYS)) return "";
+  const links = ROAD_INFO.links.map(l => extLink(l.url, l.name)).join("、");
+  if (!roadDoc) return links ? '<section class="sc roads"><h2>路況</h2><p class="rc-note">開車前看即時路況：' + links + "</p></section>" : "";
+  const d = new Date(roadDoc.at), h = Math.floor((Date.now() - roadDoc.at) / 36e5);
+  const when = mdOf(isoOf(d)) + String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0") + " 查";
+  return '<section class="sc roads"><h2>路況・' + esc(when) + "</h2>" +
+    (roadDoc.items.length ? '<ul class="todo">' + roadDoc.items.map(x => '<li><span class="by' + (x.closed ? " closed" : "") + '">' + roadWord(x) + '</span><span class="it">' + esc([x.road, x.section].filter(Boolean).join(" ")) +
+      '<span class="why">' + roadWhy(x) + "</span></span></li>").join("") + "</ul>" : '<p class="sub">查到的公告裡，行程的路線上沒有封路。</p>') +
+    (roadDoc.note ? '<p class="rc-note">' + esc(roadDoc.note) + "</p>" : "") +
+    (h >= ROAD_STALE_H ? '<p class="rc-note late">已經 ' + (h < 48 ? h + " 小時" : Math.floor(h / 24) + " 天") + "沒更新，封路可能已經變了</p>" : "") +
+    '<p class="rc-note">不是即時路況，沒標紅不代表能走。' + (links ? "開車前看 " + links : "") + "</p></section>";
+}
+function drawClosures() {
+  if (closureLayer) closureLayer.remove(); closureLayer = null;
+  if (!ROAD_INFO || !roadDoc || isoOf(new Date()) > TRIP.end) return;
+  const lines = roadDoc.items.filter(x => x.points.length > 1).flatMap(x => {
+    if (x.net !== NET) { x.net = NET; x.line = closureLine(x.points, x.express); }
+    const opt = { pane: "closures", lineCap: "butt", lineJoin: "round" }, dash = x.closed ? null : "8 6";
+    return [L.polyline(x.line, { ...opt, color: css("--surface"), weight: 9, opacity: .9, interactive: false }),
+      L.polyline(x.line, { ...opt, color: css("--closed"), weight: 5, opacity: 1, dashArray: dash, className: "closure" }).bindPopup(
+        '<div class="rc-pop"><b>' + esc(roadWord(x) + "：" + [x.road, x.section].filter(Boolean).join(" ")) + "</b><span>" + roadWhy(x) + "</span></div>")];
+  });
+  if (lines.length) closureLayer = L.layerGroup(lines).addTo(map);
+}
+function remoteRoads(d) { roadDoc = cleanRoads(d); summaryUI(); drawClosures(); legend(); }
 let summaryDay = "";
 function summaryUI() {
   const today = summaryDay = isoOf(new Date()), el = document.getElementById("summary");
-  el.innerHTML = whenCard(today) + todoCard(today);
+  el.innerHTML = whenCard(today) + roadCard(today) + todoCard(today);
   el.hidden = !el.innerHTML;
   // 跳過去會重畫頁首，按鈕不見了：焦點移到那天的標題，不掉到 body
   const go = el.querySelector('[data-act="today"]'); if (go) go.addEventListener("click", () => { const i = Number(go.dataset.day); gotoDay(i);
     const h = document.getElementById("dayhead-" + i); if (h) h.focus({ preventScroll: true }); });
 }
 // 頁面開著過夜：回到頁面時日期變了就重算頁首卡片
-document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && PI && isoOf(new Date()) !== summaryDay) summaryUI(); });
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && PI && (roadDoc || isoOf(new Date()) !== summaryDay)) { summaryUI(); drawClosures(); legend(); } });
 // 地圖：每天一段線（前一晚住的地方 → 景點 → 今晚住，路網載入後沿路畫，之前和接不上路網的段落是直線）、排進行程的景點（編號）、住宿、還沒排的點（類別符號；我的行程不畫）
 function renderMap() {
   dayLayers.flat().forEach(l => l && l.remove()); if (pinLayer) pinLayer.remove(); marks.forEach(mk => mk.lm && mk.lm.remove());
@@ -1938,7 +2041,7 @@ function renderMap() {
   if (!PI.stayDays[HOME]) pins.push(addMark(byId[HOME], "stay", "", [0], 0));
   DATA.spots.forEach((s, k) => { if (s.id !== HOME && PI.dayOf[s.id] === undefined && !PI.stayDays[s.id] && view !== "days" && (view === "hotels" ? isLodging(s) : !isLodging(s) && visible(s))) pins.push(addMark(s, "near", "", [], k)); });
   pinLayer = L.layerGroup(pins).addTo(map);
-  styleDays(); ctlState(); zoomCls(); scheduleLayout();
+  styleDays(); ctlState(); zoomCls(); scheduleLayout(); drawClosures();
   if (keep) focusSpot(keep, false, focusCard);
 }
 function computeStatus() {
@@ -2400,6 +2503,7 @@ async function connectDoc(db, path, o) {
   let db = null;
   try { db = await window.claude.use("db"); } catch (e) {}
   if (!db) return;
+  if (ROAD_INFO) db.doc("live/roads").onSnapshot(x => { if (x.exists) remoteRoads(x.data()); else if (roadDoc) remoteRoads(null); }, () => {});  // 只讀
   connectDoc(db, "plan/stars", { what: "星號", ui: syncUI, setRef: r => { starRef = r; }, remote: remoteStars, hasLocal: () => starSet.size > 0, at: () => starAt, push: () => pushStars() });
   connectDoc(db, "plan/itinerary", { what: "行程", ui: planSyncUI, setRef: r => { planRef = r; }, remote: remotePlan, hasLocal: () => hasSavedPlan && Object.keys(planDoc().days).length > 0, at: () => plan.updated, push: () => pushPlan() });
 })();
@@ -2634,7 +2738,8 @@ function legend() {
     (view === "days" ? "" : '<div class="lg-row"><span><i class="lg-sdot"></i>還沒排的景點（點一下排進行程）</span><span><i class="lg-near">' + icon("onsen") + '</i>放大地圖後換成類別符號（擠在一起的先是小點，放到最大會挪到旁邊、用細線連回實際位置）</span></div>') +
     '<div class="lg-row"><span><i class="lg-stay">' + icon("base") + '</i>住宿・旅館（起＝' + esc(short(byId[HOME])) + '）</span><span><i class="lg-starred">★</i>已加星號</span></div>' +
     // 不開車的旅程不畫路線，只留底圖上的道路、鐵路
-    '<div class="lg-row">' + (DRIVES ? '<span><i class="lg-line"></i>這天路線</span><span><i class="lg-line dim"></i>其他天</span>' : "") + '<span><i class="lg-road"></i>高速公路</span><span><i class="lg-nat"></i>國道</span><span><i class="lg-rail"></i>鐵路</span></div>';
+    '<div class="lg-row">' + (DRIVES ? '<span><i class="lg-line"></i>這天路線</span><span><i class="lg-line dim"></i>其他天</span>' : "") + '<span><i class="lg-road"></i>高速公路</span><span><i class="lg-nat"></i>國道</span><span><i class="lg-rail"></i>鐵路</span></div>' +
+    (closureLayer ? '<div class="lg-row"><span><i class="lg-closed"></i>封閉</span><span><i class="lg-closed part"></i>管制（點線看原因）</span></div>' : "");
 }
 
 document.getElementById("list").addEventListener("click", e => {

@@ -198,6 +198,59 @@ async function headerCards(browser, url) {
   return out;
 }
 
+// 路況：沒有資料時只列連結；有資料時列封路、畫線，壞掉的欄位略過、文字跳脫；太久沒更新、旅程結束後
+async function roadStatus(browser, url) {
+  const run = async (now, saved) => {
+    const ctx = await browser.newContext({ viewport: SIZES.phone, timezoneId: 'Asia/Tokyo' });
+    try {
+      await routeLibs(ctx);
+      await ctx.addInitScript(saved => {
+        window.claude = { use: async () => ({ doc: path => ({
+          get: async () => ({ exists: false, data: () => null }), set: async () => {},
+          onSnapshot: next => { if (path === 'live/roads') { window.testRoads = d => next({ exists: d !== null, data: () => d, metadata: {} }); window.testRoads(saved); } },
+        }) }) };
+      }, saved);
+      const page = await ctx.newPage(), errors = [];
+      page.on('pageerror', e => errors.push(String(e)));
+      await page.clock.setFixedTime(new Date(now));
+      await page.goto(url, { waitUntil: 'domcontentloaded' });
+      await page.waitForFunction(() => NET !== null && window.testRoads);
+      await page.waitForTimeout(100);
+      const state = () => page.evaluate(() => {
+        const card = document.querySelector('.sc.roads');
+        return { text: card ? card.textContent : '', links: card ? Array.from(card.querySelectorAll('a'), a => a.getAttribute('href')) : [],
+          late: card ? card.querySelectorAll('.late').length : 0, lines: Array.from(document.querySelectorAll('path.closure'), p => p.getAttribute('stroke-dasharray')),
+          drawn: roadDoc ? roadDoc.items.map(x => x.line || null) : [], legend: document.getElementById('legend').textContent.includes('封閉'),
+          injected: !!document.querySelector('.roads img'), wider: document.documentElement.scrollWidth - document.documentElement.clientWidth };
+      });
+      const r = await state();
+      if (saved) {
+        r.popup = await page.evaluate(() => { const l = closureLayer && closureLayer.getLayers()[1]; if (!l) return ''; l.openPopup(); return document.querySelector('.rc-pop').textContent; });
+        await page.evaluate(() => window.testRoads(null));
+        r.removed = await state();
+      }
+      r.errors = errors;
+      return r;
+    } finally {
+      await ctx.close();
+    }
+  };
+  const item = { road: '甲高速', section: '東～西', state: 'closed', express: true, reason: '大雪', period: '1/1 20:00 起', days: ['2099-01-02', '2099-12-31'],
+    points: [[35.0, 135.1], [35.0, 135.12]], source: { title: '公告', url: 'https://example.com/notice' } };
+  const saved = { checked: '2099-01-02T07:05:00+09:00', note: '乙縣的網站讀不到', items: [item,
+    { ...item, road: '乙道', state: 'restricted', express: false, points: [[35.0, 135.0], [35.0, 135.01]], source: { title: 'x', url: 'javascript:alert(1)' } },
+    { road: '<img src=x>', points: [[35.5, 135.5], [35.6, 135.6]] },  // 離路網太遠：畫直線
+    { road: '沒座標', points: [['a', 1], [35, 135]] }, { section: '沒路名' }, null] };
+  return {
+    early: await run('2098-12-20T10:00:00+09:00', null),
+    soon: await run('2098-12-28T10:00:00+09:00', null),
+    fresh: await run('2099-01-02T09:00:00+09:00', saved),
+    stale: await run('2099-01-03T09:00:00+09:00', { ...saved, items: [] }),
+    bad: await run('2099-01-02T09:00:00+09:00', { checked: 'x', items: 'y' }),
+    after: await run('2099-02-10T09:00:00+09:00', saved),
+  };
+}
+
 // 外部網站全部連不到（CDN、字體）：行程和地圖上的圖釘照樣看得到
 async function offlineCdn(browser, url) {
   const ctx = await browser.newContext({ viewport: SIZES.phone });
@@ -355,6 +408,7 @@ async function photoCache(browser, file) {
     const r = { legend: await text('#legend'), title: await page.title(), credit: await text('#base-credit'),
       info: await text('.mapinfo button'), summary: await text('#summary'), planText: await page.evaluate(() => planText()), views: {} };
     r.mapBg = await page.evaluate(() => getComputedStyle(document.getElementById('map')).backgroundColor);
+    r.roadInfo = await page.evaluate(() => !!ROAD_INFO && !!DATA.roads);
     r.roadNodes = await page.evaluate(() => NET?.lat.length ?? 0);
     for (const id of ['view-list', 'view-hotels', 'view-days']) {
       await page.click('#' + id);
@@ -403,6 +457,7 @@ async function photoCache(browser, file) {
   out.desktop.saved = await savedPlans(browser, url);
   out.desktop.transfer = await transferPlan(browser, url);
   out.desktop.cards = await headerCards(browser, url);
+  if (out.phone.roadInfo) out.phone.roads = await roadStatus(browser, url);
   out.phone.offline = await offlineCdn(browser, url);
   out.phone.appearance = await appearance(browser, url);
   out.phone.savedLooks = await savedLooks(browser, url);
