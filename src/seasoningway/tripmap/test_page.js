@@ -114,6 +114,7 @@ async function savedLooks(browser, url) {
         await page.waitForTimeout(opts.wait || 1200);  // 連按幾下只寫一次，等 700 毫秒才寫
       }
       if (opts.push) { notes.push(await note()); await page.evaluate(d => window.testSnap({ exists: true, metadata: { hasPendingWrites: false }, data: () => d }), opts.push); }
+      if (opts.settle) await page.waitForTimeout(opts.settle);
       if (opts.other) {
         await page.evaluate(at => { localStorage.setItem('seasoningway-appearance-at', at);
           dispatchEvent(new StorageEvent('storage', { key: 'seasoningway-appearance-at', newValue: at })); }, opts.other);
@@ -144,6 +145,8 @@ async function savedLooks(browser, url) {
     hung: () => run(null, null, ['深色', '淺色'], ['hang'], { gap: 1300, fast: true }),  // 一直沒回應：逾時後還寫得進去
     late: () => run(null, null, ['深色', '淺色'], ['late'], { gap: 1300, wait: 2500, fast: true }),  // 逾時的那筆晚到、蓋掉新的：再寫一次新的
     lateOnly: () => run(null, null, '深色', ['late'], { wait: 4000, fast: true }),  // 逾時後才寫成，沒有更新的選擇：說明改回已存，不重寫
+    slowNetwork: () => run(null, null, ['深色', '淺色'], ['late', 'late', 'late', 'late', 'late', 'late'], { gap: 1300, wait: 8000, fast: true }),  // 每筆都逾時才寫成：最後是新的，不會寫個不停
+    lateAfterRemote: () => run(null, null, '深色', ['late'], { wait: 1400, fast: true, push: { ...remote, updated: '2199-01-01T00:00:00Z' }, settle: 3000 }),  // 逾時後換成另一台裝置較新的，舊的才寫成：補寫較新的
     failedThenRemote: () => run(null, null, '深色', ['permission-denied'], { push: { ...remote, updated: '2199-01-01T00:00:00Z' } }),
     early: () => run(null, { ...remote, updated: '2199-01-02T00:00:00Z' }, '深色', [], { slow: true }),  // 還沒連上就選：不被時鐘較快的裝置蓋掉
     otherTab: () => run(null, null, '深色', [], { other: '2199-01-01T00:00:00.000Z' }),  // 其他分頁只改了時間：下次選的比它晚
@@ -420,7 +423,8 @@ async function photoCache(browser, file) {
     await page.evaluate(() => fileStore('readwrite', s => s.clear()));
     noBase = true;
     await page.goto('http://page.test/index.html', { waitUntil: 'domcontentloaded' });
-    r.gone = await page.waitForFunction(() => !document.getElementById('maploading'), null, { timeout: 5000 }).then(() => true, () => false);
+    r.gone = await page.waitForFunction(() => !document.getElementById('maploading'), null, { timeout: 5000 }).then(() => true, () => false)
+      && await page.evaluate(() => !!document.querySelector('.pvimg:not(.gone)'));  // 模糊的預覽圖留著，不變成空白
     return r;
   } finally {
     await ctx.close();

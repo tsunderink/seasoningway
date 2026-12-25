@@ -1077,8 +1077,8 @@ function endLoading(ok) {
   const l = pvLayer; pvLayer = null; setTimeout(() => l.remove(), 400);
 }
 function glIdle(gl) {
-  if (SWB.T.drawn && !SWB.T.gone) return endLoading(true);  // 索引裡沒有的圖磚（全是海）也算畫好，所以另外看底圖檔在不在
-  // 一段都還沒讀到（例如網路剛斷、直接打開檔案時讀不了）：收掉提示，模糊的預覽圖留著，等之後讀到再淡出
+  if (SWB.T.drawn || !SWB.T.fail) return endLoading(true);  // 沒有讀失敗：畫面上全是海（索引裡沒有圖磚）也算畫好
+  // 一段都還沒讀到（例如網路剛斷、底圖檔沒上傳、直接打開檔案時讀不了）：收掉提示，模糊的預覽圖留著，等之後讀到再淡出
   hideLoading();
   gl.once("idle", () => glIdle(gl));
 }
@@ -1095,7 +1095,7 @@ function startGL() {
   maplibregl.addProtocol("sw", async (params, ctl) => {
     const m = params.url.match(/^sw:\/\/(\w)\/(\d+)\/(\d+)\/(\d+)$/), v = m && await getRetry(m[1] + "/" + m[2] + "/" + m[3] + "/" + m[4], ctl && ctl.signal);
     if (v === undefined) throw new Error("讀不到底圖");
-    SWB.T.drawn++;
+    if (v) SWB.T.drawn++;
     if (m[1] === "h") return { data: (v || BLANK_PNG).slice().buffer };
     return { data: v ? await gunzip(v) : new ArrayBuffer(0) };
   });
@@ -2349,16 +2349,18 @@ function paintStars() {
 // 資料庫文件的更新時間（毫秒）：照時間比，不照字串（有沒有毫秒、時區寫法不同都一樣）；不是字串、沒有或看不懂的當成最舊
 const docTime = x => { const t = typeof x === "string" ? Date.parse(x) : NaN; return Number.isFinite(t) ? t : -Infinity; };
 // 寫入資料庫的一份文件：一次只寫一筆，寫的時候又改了就接著寫最新的；暫時連不上（unavailable）隔一下再試一次，等待時也算還在寫。
-// SET_TIMEOUT 內沒回應當成失敗，之後的改動才寫得進去；逾時的那筆可能晚到、蓋掉後來寫的，所以它寫成時若已有較新的寫入，就再寫一次最新的
+// SET_TIMEOUT 內沒回應當成失敗，之後的改動才寫得進去；逾時的那筆可能晚到、蓋掉較新的（這台後來寫的，或另一台裝置寫的），所以它寫成時若這裡記著的較新，就再寫一次；一樣新就不重寫，網路一直很慢時才不會寫個不停
 const SET_TIMEOUT = 15000;
 function docPusher(o) {
-  let busy = false, again = false, last = 0;
+  let busy = false, again = false;
   const SAVED = "已同步到 claude.ai，Claude 讀得到";
   const write = () => new Promise((ok, no) => {
-    const n = ++last, doc = o.doc(); let late = false;
+    const doc = o.doc(); let late = false;
     const t = setTimeout(() => { late = true; no(new Error("寫入逾時")); }, SET_TIMEOUT);
     Promise.resolve(o.ref().set(doc)).then(() => { clearTimeout(t); ok();
-      if (late && n !== last) push(); else if (late && doc.updated === o.doc().updated) o.ui(SAVED);
+      if (!late) return;
+      const newer = docTime(o.doc().updated) - docTime(doc.updated);
+      if (newer > 0) push(); else if (!busy) o.ui(SAVED);
     }, e => { clearTimeout(t); no(e); }); });
   async function push() {
     if (!o.ref()) return;
