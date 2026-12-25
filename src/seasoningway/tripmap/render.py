@@ -128,7 +128,7 @@ def load_page(t: MapTrip, data: dict) -> MapPage:
     if blank:
         base = {"blank": True, "roads": has_road_data, **blank_bounds(data["spots"]), "places": [], **({"old": True} if old else {})}
         return finish(t, data, geo, labels, base, roads_path, has_road_data, where)
-    base = vector_base(tiles, base_dir, where) | {"store": t.config["storage_prefix"], "start": start_box(data)}
+    base = vector_base(tiles, base_dir, t.dir, where) | {"store": t.config["storage_prefix"], "start": start_box(data, drive)}
     # 地名（base/places.json，basemap_tiles.py 產生）：圖磚裡不畫字，地圖頁照分級畫
     base["places"] = json.loads((base_dir / "places.json").read_text(encoding="utf-8"))
     if not isinstance(base["places"], list):
@@ -146,7 +146,7 @@ def valid_box(box) -> bool:
             and -180 <= box[0] < box[2] <= 180 and -90 <= box[1] < box[3] <= 90)
 
 
-def vector_base(tiles: dict, base_dir, where: str) -> dict:
+def vector_base(tiles: dict, base_dir, trip_dir, where: str) -> dict:
     """向量底圖（basemap_tiles.py 產生的 tiles.json、data.bin、preview.webp）：檢查格式，整理成頁面的 BASE。
     每段的位置要落在 data.bin 裡；頁面用它們讀發布的 base/data.txt（data.bin 的 base64）的一部分（HTTP Range）。"""
     bad = lambda what: Problem(f"{where}：cache/base/tiles.json 的{what}格式錯誤")
@@ -159,14 +159,17 @@ def vector_base(tiles: dict, base_dir, where: str) -> dict:
     for key in ("wide", "fine"):
         if not valid_box(tiles.get(key)):
             raise bad("範圍")
-    size = (base_dir / "data.bin").stat().st_size
+    data = base_dir / "data.bin"
+    if data.is_symlink() or not data.resolve().is_relative_to(trip_dir):  # 讀內容之前先擋，check、status 也才報得出來
+        raise Problem(f"{where}：cache/base/data.bin 不能是檔案連結，也不能在旅程外")
+    size = data.stat().st_size
     if not isinstance(index, dict) or not all(
             isinstance(k, str) and re.fullmatch(r"[wfdh]/\d+/\d+/\d+|rail", k) and isinstance(v, list) and len(v) == 2
             and all(type(n) is int and n >= 0 for n in v) and v[0] % 3 == 0 and v[0] + v[1] <= size for k, v in index.items()):
         raise bad("圖磚索引")
     if not isinstance(tiles.get("date"), str) or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", tiles["date"]):
         raise bad("資料日期")
-    base = {"vector": True, "date": tiles["date"], "v": file_version(base_dir / "data.bin"),
+    base = {"vector": True, "date": tiles["date"], "v": file_version(data),
             "wide": box_bounds(tiles["wide"]), "fine": box_bounds(tiles["fine"]), "sets": sets, "index": index,
             "max": max(v[1] for k, v in sets.items() if k != "h")}
     preview = base_dir / "preview.webp"
@@ -175,11 +178,14 @@ def vector_base(tiles: dict, base_dir, where: str) -> dict:
     return base
 
 
-def start_box(data: dict) -> list:
+def start_box(data: dict, drive: bool) -> list:
     """地圖頁打開時「全程」的範圍 [西, 南, 東, 北]：行程（itinerary.json）排了的點，不到兩個就用所有地點。
+    從出發點就開車（沒排取車點）時，路線從出發點畫起，頁面的「全程」也包含它。
     頁面用它估第一個畫面，先讀那幾張圖磚。"""
     spots = {s["id"]: s for s in data["spots"]}
     ids = {i for day in data["trip"]["preset"].values() for i in [*day.get("ids", []), *([day["stay"]] if day.get("stay") else [])]}
+    if ids and drive and not any(spots[i].get("rental") == "pickup" for i in ids if i in spots):
+        ids.add(data["trip"]["home"])
     pts = [spots[i] for i in ids if i in spots]
     if len(pts) < 2:
         pts = data["spots"]

@@ -16,6 +16,7 @@ python3 -m seasoningway.tripmap.place_ids trips/<旅程> --all      # 全部重�
 10 km 以上不採用（改地點的 map_query）。寫完執行 python3 sw.py render。
 """
 import datetime
+import http.client
 import json
 import math
 import os
@@ -83,15 +84,19 @@ def refresh(trip_dir: Path, cache: Path, today: datetime.date, *,
     review, miss = [], []
     for n, s in enumerate(todo):
         try:
-            found = search(s["gq"], s["lat"], s["lon"], opts)
-        except (OSError, ValueError) as error:  # HTTPError、連線中斷、逾時，或回應不是 JSON
+            # 缺 ID 或座標的結果不能用，略過
+            found = [p for p in search(s["gq"], s["lat"], s["lon"], opts)
+                     if p.get("id") and {"latitude", "longitude"} <= (p.get("location") or {}).keys()]
+        except (OSError, ValueError, http.client.HTTPException, AttributeError, TypeError) as error:
+            # HTTPError、連線中斷（讀到一半是 HTTPException）、逾時，或回應不是 JSON、格式不對
             if isinstance(error, urllib.error.HTTPError):
                 error.close()
                 why = f"Places API 回應 {error.code}，請確認金鑰、額度與 API 設定"
             else:
                 why = f"Places API 查詢失敗（{error}）"
+            rest = [x["id"] for x in todo[n:]]
             raise Problem(f"{why}。已查完 {n} 個點，查到的都已存檔；排除問題後只查剩下的，不要重查全部："
-                          f"--ids {' '.join(x['id'] for x in todo[n:])}") from None
+                          f"--ids {' '.join(rest)}{''.join(f' --accept {i}' for i in rest if i in accept)}") from None
         time.sleep(0.15)
         dist = lambda p: km((s["lat"], s["lon"]), (p["location"]["latitude"], p["location"]["longitude"]))
         # Google 排第一的在 2 km 內就用它（最近的常是旁邊的旅館、館內設施）；否則取最近的
@@ -99,7 +104,7 @@ def refresh(trip_dir: Path, cache: Path, today: datetime.date, *,
         if not best:
             miss.append(s["id"]); print(f"✗ {s['id']}：「{s['gq']}」找不到"); continue
         d = km((s["lat"], s["lon"]), (best["location"]["latitude"], best["location"]["longitude"]))
-        line = f"{s['id']}：「{s['gq']}」→ {best['displayName']['text']}（{best.get('formattedAddress', '')}），差 {d:.1f} km"
+        line = f"{s['id']}：「{s['gq']}」→ {(best.get('displayName') or {}).get('text', '沒有名稱')}（{best.get('formattedAddress', '')}），差 {d:.1f} km"
         if d <= NEAR_KM or (d <= FAR_KM and s["id"] in accept):
             ids[s["id"]] = best["id"]; store(); print("✓ " + line)
         elif d <= FAR_KM:

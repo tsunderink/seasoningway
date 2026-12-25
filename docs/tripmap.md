@@ -32,9 +32,9 @@
 | `python3 sw.py render <旅程>` | 驗證後產生 `out/<旅程>/map/`。地圖頁只由此產生，不手寫 HTML |
 | `python3 sw.py fetch <旅程> drive` | 以 OSRM 試算逐日開車，寫入 `cache/drive.txt`；改讀使用者在地圖頁排的行程見[「讀取使用者在頁面上的資料」](#讀取使用者在頁面上的資料) |
 | `python3 sw.py fetch <旅程> roads --pbf <檔案>` | 以已擷取旅程範圍的 OSM PBF 建路網。須另外安裝 `osmium` |
-| `python3 sw.py fetch <旅程> basemap` | 準備向量底圖，哪個地區都能做，約半分鐘。範圍、地名語言見 map schema 的 `basemap`，鐵路與建置日期的選項見 `--help`；用 `--rail` 時出處寫進 `basemap.credits`。Protomaps 每日建置只保留最近幾天，預設用最近的一個。抓的圖磚分四組：外圍（頁面 z4–7）、細緻（到 z12，最多 400 塊，超過就降低最大縮放）、景點附近 1.5 公里（到 z15，連同其他三組和鐵路整個檔最多 16 MB，超過時從最大縮放往下減）、山影（z5–9）。手寫的 `fine_zooms` 讓整個檔超過 25 MB（轉成 base64 會超過發布工具一個檔 32 MiB 的上限）時擋下，不寫出檔案。圖磚只留頁面畫得到的圖層與屬性；鐵路簡化後另存一份 GeoJSON。另外畫一張模糊預覽圖，內嵌在頁面裡 |
+| `python3 sw.py fetch <旅程> basemap` | 準備向量底圖，哪個地區都能做，約半分鐘。範圍、地名語言見 map schema 的 `basemap`，鐵路與建置日期的選項見 `--help`；用 `--rail` 時出處寫進 `basemap.credits`。Protomaps 每日建置只保留最近幾天，預設用最近的一個。抓的圖磚分四組：外圍（頁面 z4–7）、細緻（到 z12，最多 400 塊，超過就降低最大縮放）、景點附近 1.5 公里（到 z15，連同其他三組和鐵路整個檔最多 16 MB，超過時從最大縮放往下減）、山影（z5–9）。整個檔（四組圖磚加鐵路）超過 25 MB（轉成 base64 會超過發布工具一個檔 32 MiB 的上限）時擋下，不寫出檔案（多半是手寫的縮放或範圍太大）。圖磚只留頁面畫得到的圖層與屬性；鐵路簡化後另存一份 GeoJSON。另外畫一張模糊預覽圖，內嵌在頁面裡 |
 | `python3 sw.py photos <旅程>` | 把 `photos.json` 列的照片縮成 720 px 寬的 WebP（品質 30，使用者看過對比圖後選定），改寫 `photos.json` 的檔名；已是夠小的 WebP 就不動。原本 900 px 的 JPEG 每張約 120 KB，縮後約 35 KB。缺 Pillow 時自動安裝。`render` 對還沒縮的照片提醒 |
-| `python3 sw.py fetch <旅程> place-ids --ids <ID …>` | 查指定地點的 Place ID；只查排進行程的點（demo key 額度有限）；一次最多 50 個，超過就一個都不查。每查到一個就存進快取，中途出錯時錯誤訊息列出還沒查的點，接著只查那些。其他選取方式與接受較遠候選的參數見 `python3 sw.py fetch <旅程> place-ids --help`。金鑰取自環境變數 `GOOG_MAPS_DEMO_KEY`，未設定時由環境的網路密鑰補上。查完重新 `render` 並發布 |
+| `python3 sw.py fetch <旅程> place-ids --ids <ID …>` | 查指定地點的 Place ID；只查排進行程的點（demo key 額度有限）；一次最多 50 個，超過就一個都不查。每查到一個就存進快取，中途出錯時錯誤訊息列出還沒查的點（連同原本的 `--accept`），接著只查那些。其他選取方式與接受較遠候選的參數見 `python3 sw.py fetch <旅程> place-ids --help`。金鑰取自環境變數 `GOOG_MAPS_DEMO_KEY`，未設定時由環境的網路密鑰補上。查完重新 `render` 並發布 |
 
 底圖工具的需求：網路。開始前一次檢查 `build.protomaps.com`、`s3.amazonaws.com`（山影的高程）連不連得到，被擋的一次列出（雲端環境要使用者加進網路允許清單）。缺的 Python 套件 `pmtiles shapely mapbox-vector-tile requests pillow numpy` 由 `fetch basemap` 自動裝進執行引擎的環境；下載的原始圖磚快取在工作目錄（`--work`，預設見 `--help`）。不需要 Node 或瀏覽器。細節見 [basemap_tiles.py](../src/seasoningway/tripmap/basemap_tiles.py)。
 
@@ -58,6 +58,32 @@ artifact 的一個版本最多 512 個檔，頁面、照片、底圖合計須在
 - `plan/stars`：`ids` 是加星號的地點 id，`updated` 是更新時間。
 - `plan/itinerary`：`days` 以日期為鍵；每天的 `ids` 是依序排列的地點 id，`stay` 是住宿 id。
 - 將 `plan/itinerary` 存成檔案後執行 `fetch <旅程> drive --plan <JSON>`，得到逐天的開車里程、時數、高速里程與預計抵達住處的時間。三種情況標 ⚠️：超過每日開車上限、晚於設定的 `arrive_by` 抵達、遇到公休日。
+
+## 路況
+
+設定的 `drive.road_info` 讓地圖頁顯示封路：頁首的「路況」卡片與地圖上的紅線。artifact 連不到外部網站，因此資料由規劃助理查公告後以 db_write 寫進資料庫的 `live/roads`，開著的頁面隨即更新，不需重新發布。介面見 [tripmap-ui.md](tripmap-ui.md#頁首卡片)。
+
+`live/roads` 每次整份覆寫（`set`）：
+
+| 欄位 | 內容 |
+|---|---|
+| `checked` | 查詢時間，ISO 8601 含時區。只在真的查過時才更新；查不到的來源寫進 `note` |
+| `note` | 選填，一句話，例如哪個來源這次讀不到 |
+| `items` | 封路與管制，沒有就寫空陣列 |
+
+`items` 每筆：
+
+| 欄位 | 內容 |
+|---|---|
+| `road`、`section` | 路名、區間。漏寫 `road` 時頁面列成「路名不明」 |
+| `state` | `closed` 封閉（實線）、`restricted` 管制或可能封閉（虛線） |
+| `express` | 高速公路寫 `true`：只沿高速公路畫；其他只沿一般道路畫 |
+| `points` | 依序的 `[緯度, 經度]`，至少兩端；中間有好幾條路可走時加中途點。取封閉起訖點的實際座標：高速公路離路 1 公里內、一般道路 300 公尺內才接得上；頁面沿最短的路連起來、兩端切在最近的位置，一般道路只考慮和最近的路相差 60 公尺內的。接不上、或繞得比直線遠很多（1.5 倍加 1 公里）的那段畫直線，所以彎多的山路、60 公尺內另有平行的路或彎道另一側時要加中途點；線的兩端在路口附近是約略位置：封閉起訖點離路口很近時，可能停在路口少畫一段，或沿路口另一條路多畫到座標旁邊。座標離路愈遠差得愈多，可達幾百公尺，路在這裡急彎折回時更長。所以座標要取在封閉的路上，路口附近再加中途點；確切範圍寫在 `section`。路網不收旅行期間封閉的路（`drive.closed_roads`）。沒寫就只列在卡片 |
+| `reason`、`period` | 原因、期間，短句 |
+| `days` | 受影響的旅程日期（YYYY-MM-DD） |
+| `source` | `{title, url}`，公告的網址，只收 `https` |
+
+只寫事實並用自己的話，附公告連結；不轉貼原文、地圖或圖片（路況網站的條款多半禁止轉載）。
 
 ## 改地點
 

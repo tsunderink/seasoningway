@@ -59,42 +59,72 @@ async function savedPlans(browser, url) {
   const { cards: local } = await runScenario(empty, null);
   const { cards: fromDb } = await runScenario(null, remote);
   const { cards: newerLocal } = await runScenario(empty, { ...remote, updated: '2099-01-01T00:00:00Z' });
+  // 瀏覽器的晚 0.5 秒，資料庫的沒寫毫秒：照字串比會以為資料庫的較新
+  const { cards: halfSecond } = await runScenario({ days: {}, updated: '2099-01-02T00:00:00.500Z' }, { ...remote, updated: '2099-01-02T00:00:00Z' });
   const { cards: fallback, writes: fallbackWrites } = await runScenario(null, null);
-  return { local, remote: fromDb, newerLocal, fallback, fallbackWrites };
+  return { local, remote: fromDb, newerLocal, halfSecond, fallback, fallbackWrites };
 }
 
 // 外觀存在 artifact 資料庫（prefs/appearance）：瀏覽器沒留住時照資料庫的；瀏覽器裡的比較新就寫回資料庫；在頁面上選了也寫進去
 async function savedLooks(browser, url) {
-  const run = async (local, saved, click, fail) => {
+  // fail：每次寫入要丟的錯誤代碼（依序，null 是成功，用完就都成功；'hang' 是一直不回應、'late' 是 2.2 秒後才寫成）；opts.slow：晚一點才連上資料庫；opts.push：最後模擬其他裝置寫入；opts.other：最後模擬其他分頁只改時間
+  const run = async (local, saved, click, fail = [], opts = {}) => {
     const ctx = await browser.newContext({ viewport: SIZES.phone, colorScheme: 'dark' });
     try {
       await routeLibs(ctx);
-      await ctx.addInitScript(({ local, saved, fail }) => {
+      if (opts.fast) await ctx.addInitScript(() => { const real = window.setTimeout; window.setTimeout = (f, ms, ...a) => real(f, ms === 15000 ? 300 : ms, ...a); });  // 不真的等到逾時
+      await ctx.addInitScript(({ local, saved, fail, slow }) => {
         if (!sessionStorage.getItem('test-init')) {  // 重新整理時不重設
           sessionStorage.setItem('test-init', '1');
           Object.entries(local || {}).forEach(([k, v]) => localStorage.setItem(k, v));
         }
         window.testLooks = [];
         window.claude = { use: async () => ({ doc: path => ({
-          get: async () => { const v = path === 'prefs/appearance' ? saved : null; return { exists: v !== null, data: () => v }; },
-          onSnapshot: () => {},
-          set: async d => { if (path !== 'prefs/appearance') return; if (fail) throw { code: 'permission-denied' }; window.testLooks.push(d); },
+          get: async () => { if (slow && path === 'prefs/appearance') await new Promise(r => { window.testConnect = r; });
+            const v = path === 'prefs/appearance' ? saved : null; return { exists: v !== null, data: () => v }; },
+          onSnapshot: f => { if (path === 'prefs/appearance') window.testSnap = f; },
+          set: async d => {
+            if (path !== 'prefs/appearance') return;
+            window.testBusy = (window.testBusy || 0) + 1; window.testMaxBusy = Math.max(window.testMaxBusy || 0, window.testBusy);
+            try {
+              await new Promise(r => setTimeout(r, 50));
+              const code = fail.shift();
+              if (code === 'hang') await new Promise(() => {});
+              if (code === 'late') await new Promise(r => setTimeout(r, 2200)); else if (code) throw { code };
+              window.testLooks.push(d);
+            } finally { window.testBusy--; }
+          },
         }) }) };
-      }, { local, saved, fail });
+      }, { local, saved, fail, slow: opts.slow });
       const page = await ctx.newPage();
       const errors = [];
       page.on('pageerror', e => errors.push(String(e)));
       await page.goto(url, { waitUntil: 'domcontentloaded' });
       await page.waitForFunction(() => document.querySelector('#plansync')?.textContent.startsWith('已'));
       await page.waitForTimeout(300);
+      const note = () => page.evaluate(() => document.getElementById('look-note').textContent), notes = [];
       if (click) {
         await page.getByRole('button', { name: '外觀' }).click();
-        await page.getByRole('radio', { name: click }).click();
-        await page.waitForTimeout(1200);  // 連按幾下只寫一次，等 700 毫秒才寫
+        for (const name of [].concat(click)) {
+          await page.getByRole('radio', { name }).click();
+          notes.push(await note());
+          await page.waitForTimeout(opts.gap || 0);
+        }
+        if (opts.slow) await page.evaluate(() => window.testConnect());
+        await page.waitForTimeout(opts.wait || 1200);  // 連按幾下只寫一次，等 700 毫秒才寫
+      }
+      if (opts.push) { notes.push(await note()); await page.evaluate(d => window.testSnap({ exists: true, metadata: { hasPendingWrites: false }, data: () => d }), opts.push); }
+      if (opts.settle) await page.waitForTimeout(opts.settle);
+      if (opts.other) {
+        await page.evaluate(at => { localStorage.setItem('seasoningway-appearance-at', at);
+          dispatchEvent(new StorageEvent('storage', { key: 'seasoningway-appearance-at', newValue: at })); }, opts.other);
+        await page.getByRole('radio', { name: '淺色' }).click();
+        await page.waitForTimeout(1200);
       }
       const r = await page.evaluate(() => ({ attr: document.documentElement.getAttribute('data-sw-theme'), tpl: document.documentElement.getAttribute('data-template'),
         savedTpl: localStorage.getItem('seasoningway-template'), note: document.getElementById('look-note').textContent,
         writes: window.testLooks.map(d => [d.theme, d.template]), lastAt: window.testLooks.length ? window.testLooks.at(-1).updated : null }));
+      if (opts.gap || opts.push || opts.slow || opts.notes) Object.assign(r, { notes, maxBusy: await page.evaluate(() => window.testMaxBusy || 0) });
       if (errors.length) throw new Error(errors.join('\n'));
       return r;
     } finally {
@@ -102,18 +132,33 @@ async function savedLooks(browser, url) {
     }
   };
   const remote = { theme: 'auto', template: 'index', updated: '2099-01-02T00:00:00Z' };
-  return {
-    fromDb: await run(null, remote),
-    newerLocal: await run({ 'seasoningway-theme': 'light', 'seasoningway-appearance-at': '2099-01-03T00:00:00Z' }, remote),
-    oldLocal: await run({ 'seasoningway-theme': 'light' }, null),
-    picked: await run(null, null, '深色'),
-    ahead: await run(null, { ...remote, template: '' }, '深色'),  // 資料庫的時間比這台裝置的時鐘晚：這次選的仍要記成較新的
-    failed: await run(null, null, '深色', true),
-    bad: await run(null, { theme: '<b>', template: 'nope', updated: '2099-01-02T00:00:00Z' }),
-    migrated: await run(null, { theme: 'light', template: '', updated: '1970-01-01T00:00:00.000Z' }),  // 另一台裝置寫進去的、這版以前選的
-    noTime: await run({ 'seasoningway-theme': 'light' }, { theme: 'dark', template: '' }),  // 資料庫沒有時間：比這版以前選的還舊
-    olderDb: await run({ 'seasoningway-theme': 'dark', 'seasoningway-appearance-at': '2099-01-02T00:00:00.500Z' }, remote),  // 字串比會以為資料庫的較新
+  const scenarios = {
+    fromDb: () => run(null, remote),
+    newerLocal: () => run({ 'seasoningway-theme': 'light', 'seasoningway-appearance-at': '2099-01-03T00:00:00Z' }, remote),
+    oldLocal: () => run({ 'seasoningway-theme': 'light' }, null),
+    picked: () => run(null, null, '深色'),
+    ahead: () => run(null, { ...remote, template: '' }, '深色'),  // 資料庫的時間比這台裝置的時鐘晚：這次選的仍要記成較新的
+    failed: () => run(null, null, '深色', ['permission-denied']),
+    fresh: () => run(null, null),  // 連上了，還沒選過、資料庫也沒有
+    retried: () => run(null, null, '深色', ['unavailable'], { wait: 3600, notes: true }),  // 暫時連不上：再試一次
+    pickedWhileRetrying: () => run(null, null, ['深色', '淺色'], ['unavailable'], { gap: 1000, wait: 3600 }),  // 等重試時又選：同時只有一筆寫入
+    hung: () => run(null, null, ['深色', '淺色'], ['hang'], { gap: 1300, fast: true }),  // 一直沒回應：逾時後還寫得進去
+    late: () => run(null, null, ['深色', '淺色'], ['late'], { gap: 1300, wait: 2500, fast: true }),  // 逾時的那筆晚到、蓋掉新的：再寫一次新的
+    lateOnly: () => run(null, null, '深色', ['late'], { wait: 4000, fast: true }),  // 逾時後才寫成，沒有更新的選擇：說明改回已存，不重寫
+    slowNetwork: () => run(null, null, ['深色', '淺色'], ['late', 'late', 'late', 'late', 'late', 'late'], { gap: 1300, wait: 8000, fast: true }),  // 每筆都逾時才寫成：最後是新的，不會寫個不停
+    lateAfterRemote: () => run(null, null, '深色', ['late'], { wait: 1400, fast: true, push: { ...remote, updated: '2199-01-01T00:00:00Z' }, settle: 3000 }),  // 逾時後換成另一台裝置較新的，舊的才寫成：補寫較新的
+    failedThenRemote: () => run(null, null, '深色', ['permission-denied'], { push: { ...remote, updated: '2199-01-01T00:00:00Z' } }),
+    early: () => run(null, { ...remote, updated: '2199-01-02T00:00:00Z' }, '深色', [], { slow: true }),  // 還沒連上就選：不被時鐘較快的裝置蓋掉
+    otherTab: () => run(null, null, '深色', [], { other: '2199-01-01T00:00:00.000Z' }),  // 其他分頁只改了時間：下次選的比它晚
+    numeric: () => run({ 'seasoningway-theme': 'light' }, { theme: 'dark', template: '', updated: 0 }),  // 時間不是字串：當成沒有時間
+    bad: () => run(null, { theme: '<b>', template: 'nope', updated: '2099-01-02T00:00:00Z' }),
+    migrated: () => run(null, { theme: 'light', template: '', updated: '1970-01-01T00:00:00.000Z' }),  // 另一台裝置寫進去的、這版以前選的
+    noTime: () => run({ 'seasoningway-theme': 'light' }, { theme: 'dark', template: '' }),  // 資料庫沒有時間：比這版以前選的還舊
+    olderDb: () => run({ 'seasoningway-theme': 'dark', 'seasoningway-appearance-at': '2099-01-02T00:00:00.500Z' }, remote),  // 字串比會以為資料庫的較新
   };
+  const out = {}, names = Object.keys(scenarios);
+  for (let i = 0; i < names.length; i += 4) await Promise.all(names.slice(i, i + 4).map(async n => { out[n] = await scenarios[n](); }));
+  return out;
 }
 
 async function transferPlan(browser, url) {
@@ -198,6 +243,80 @@ async function headerCards(browser, url) {
   return out;
 }
 
+// 路況：沒有資料時只列連結；有資料時列封路、畫線，壞掉的欄位略過、文字跳脫；太久沒更新、旅程結束後
+async function roadStatus(browser, url) {
+  const run = async (now, saved) => {
+    const ctx = await browser.newContext({ viewport: SIZES.phone, timezoneId: 'Asia/Tokyo' });
+    try {
+      await routeLibs(ctx);
+      await ctx.addInitScript(saved => {
+        window.claude = { use: async () => ({ doc: path => ({
+          get: async () => ({ exists: false, data: () => null }), set: async () => {},
+          onSnapshot: next => { if (path === 'live/roads') { window.testRoads = d => next({ exists: d !== null, data: () => d, metadata: {} }); window.testRoads(saved); } },
+        }) }) };
+      }, saved);
+      const page = await ctx.newPage(), errors = [];
+      page.on('pageerror', e => errors.push(String(e)));
+      await page.clock.setFixedTime(new Date(now));
+      await page.goto(url, { waitUntil: 'domcontentloaded' });
+      await page.waitForFunction(() => NET !== null && window.testRoads);
+      await page.waitForTimeout(100);
+      const state = () => page.evaluate(() => {
+        const card = document.querySelector('.sc.roads');
+        return { text: card ? card.textContent : '', links: card ? Array.from(card.querySelectorAll('a'), a => a.getAttribute('href')) : [],
+          late: card ? card.querySelectorAll('.late').length : 0, lines: Array.from(document.querySelectorAll('path.closure'), p => p.getAttribute('stroke-dasharray')),
+          drawn: roadDoc ? roadDoc.items.map(x => x.line || null) : [], legend: document.getElementById('legend').textContent.includes('封閉'),
+          injected: !!document.querySelector('.roads img'), wider: document.documentElement.scrollWidth - document.documentElement.clientWidth };
+      });
+      const r = await state();
+      // 接在路段中間、短到兩端在同一段、路網只有繞遠路的替代道路
+      r.cut = await page.evaluate(() => closureLine([[35.0, 135.002], [35.0, 135.008]], false).map(p => p.map(v => +v.toFixed(4))));
+      r.back = await page.evaluate(() => closureLine([[35.0, 135.008], [35.0, 135.002]], false).map(p => p.map(v => +v.toFixed(4))));
+      r.across = await page.evaluate(() => closureLine([[35.0, 135.2025], [35.0, 135.2175]], false).map(p => p.map(v => +v.toFixed(4))));
+      const line = pts => page.evaluate(p => closureLine(p, false).map(q => q.map(v => +v.toFixed(4))), pts);
+      r.beside = await line([[35.4, 135.0], [35.4, 135.05]]);  // 旁邊有平行的路
+      r.via = await line([[35.4, 135.1], [35.41, 135.125], [35.4, 135.15]]);  // 平行的路比較短：靠中途點
+      r.missing = await line([[35.407, 135.0], [35.407, 135.02]]);  // 封閉的路不在路網裡，旁邊有別的路
+      r.hairpin = await line([[35.6, 135.0], [35.602, 135.0]]);
+      const along = (pts, express) => page.evaluate(([p, x]) => { const l = closureLine(p, x);
+        return { km: l.slice(1).reduce((a, q, i) => a + hav(l[i], q), 0), road: !!roadPath(p[0], p[1], x) }; }, [pts, express]);
+      r.carriageways = await along([[35.8, 135.0], [35.80036, 135.06098]], true);
+      r.fork = await along([[35.90036, 135.0], [35.9, 135.0333]], false);
+      r.dual = await along([[36.0, 135.0], [36.0004, 135.03335]], false);
+      r.junction = await along([[35.8, 135.05987], [35.8, 135.06431]], true);
+      r.pastJunction = await along([[35.9, 134.9778], [35.9, 134.995]], false);
+      r.crossing = await along([[35.70018, 135.00028], [35.69281, 135.0]], false);
+      r.crossingFast = await along([[35.7509, 135.00277], [35.73381, 135.0]], true);
+      r.loop = await along([[35.65022, 135.00006], [35.65, 134.99115]], false);
+      r.detour = await page.evaluate(() => closureLine([[35.0, 135.3], [35.0, 135.32]], false));
+      if (saved) {
+        r.popup = await page.evaluate(() => { const l = closureLayer && closureLayer.getLayers()[1]; if (!l) return ''; l.openPopup(); return document.querySelector('.rc-pop').textContent; });
+        await page.evaluate(() => window.testRoads(null));
+        r.removed = await state();
+      }
+      r.errors = errors;
+      return r;
+    } finally {
+      await ctx.close();
+    }
+  };
+  const item = { road: '甲高速', section: '東～西', state: 'closed', express: true, reason: '大雪', period: '1/1 20:00 起', days: ['2099-01-02', '2099-12-31'],
+    points: [[35.0, 135.1], [35.0, 135.12]], source: { title: '公告', url: 'https://example.com/notice' } };
+  const saved = { checked: '2099-01-02T07:05:00+09:00', note: '乙縣的網站讀不到', items: [item,
+    { ...item, road: '乙道', state: 'restricted', express: false, points: [[35.0, 135.0], [35.0, 135.01]], source: { title: 'x', url: 'javascript:alert(1)' } },
+    { road: '<img src=x>', points: [[35.5, 135.5], [35.6, 135.6]] },  // 離路網太遠：畫直線
+    { road: '沒座標', points: [['a', 1], [35, 135]] }, { section: '沒路名' }, null] };
+  return {
+    early: await run('2098-12-20T10:00:00+09:00', null),
+    soon: await run('2098-12-28T10:00:00+09:00', null),
+    fresh: await run('2099-01-02T09:00:00+09:00', saved),
+    stale: await run('2099-01-03T09:00:00+09:00', { ...saved, items: [] }),
+    unnamed: await run('2099-01-02T09:00:00+09:00', { ...saved, items: [{ section: '丙～丁' }] }),
+    bad: await run('2099-01-02T09:00:00+09:00', { checked: 'x', items: 'y' }),
+    after: await run('2099-02-10T09:00:00+09:00', saved),
+  };
+}
+
 // 外部網站全部連不到（CDN、字體）：行程和地圖上的圖釘照樣看得到
 async function offlineCdn(browser, url) {
   const ctx = await browser.newContext({ viewport: SIZES.phone });
@@ -207,6 +326,36 @@ async function offlineCdn(browser, url) {
     page.on('pageerror', e => errors.push(String(e)));
     await page.goto(url, { waitUntil: 'load' });
     return { plan: await planCards(page), pins: await page.locator('.leaflet-marker-icon.mk').count(), errors };
+  } finally {
+    await ctx.close();
+  }
+}
+
+// 很窄的手機（320 點）：英文名稱只在一行真的放不下時才從字中間斷開，頁面不比視窗寬
+async function narrowNames(browser, url) {
+  const ctx = await browser.newContext({ viewport: { width: 320, height: 568 } });
+  try {
+    await routeLibs(ctx);
+    await ctx.addInitScript(() => localStorage.setItem('test-plan', JSON.stringify({ updated: '2099-01-01T00:00:00Z', days: { '2099-01-02': { ids: ['garden'], stay: 'inn' } } })));
+    const page = await ctx.newPage(), r = { split: [], wider: 0, seen: 0 };
+    await page.clock.setFixedTime(new Date('2099-01-02T10:00:00'));  // 旅途中：頁首卡片也有地點名稱
+    await page.goto(url, { waitUntil: 'domcontentloaded' });
+    for (const id of ['view-list', 'view-hotels', 'view-days']) {
+      await page.click('#' + id);
+      const got = await page.evaluate(() => {
+        const split = [], walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT); let n, seen = 0;
+        while ((n = walk.nextNode())) {
+          if (!n.parentElement.offsetParent) continue;
+          for (const m of n.data.matchAll(/Observatory|Residence|Shinsekai/g)) {
+            const range = document.createRange(); range.setStart(n, m.index); range.setEnd(n, m.index + m[0].length); seen++;
+            if (new Set(Array.from(range.getClientRects(), b => Math.round(b.top))).size > 1) split.push(n.parentElement.outerHTML.slice(0, 120));
+          }
+        }
+        return { split, seen, wider: document.documentElement.scrollWidth - document.documentElement.clientWidth };
+      });
+      r.split.push(...got.split); r.seen += got.seen; r.wider = Math.max(r.wider, got.wider);
+    }
+    return r;
   } finally {
     await ctx.close();
   }
@@ -277,7 +426,7 @@ async function appearance(browser, url) {
 // 照片、底圖要用 fetch 取得，file:// 不行，所以用假的 http 網址提供整個資料夾；底圖只讀一部分（HTTP Range，回 206）
 async function photoCache(browser, file) {
   const fs = require('node:fs'), dir = path.dirname(file), served = [];
-  let noRange = false, failBase = 0;  // 主機不支援 Range（回整個檔）；底圖前幾次請求失敗
+  let noRange = false, failBase = 0, noBase = false;  // 主機不支援 Range（回整個檔）；底圖前幾次請求失敗
   const ctx = await browser.newContext({ viewport: SIZES.phone });
   try {
     await routeLibs(ctx);
@@ -285,7 +434,7 @@ async function photoCache(browser, file) {
       const p = decodeURIComponent(new URL(route.request().url()).pathname), range = route.request().headers().range;
       served.push(p);
       const file = path.join(dir, p);  // 其他測試的頁面沒有照片、底圖：沒有的檔回 404
-      if (!fs.existsSync(file)) return route.fulfill({ status: 404, body: '' });
+      if (!fs.existsSync(file) || (noBase && p.startsWith('/base/'))) return route.fulfill({ status: 404, body: '' });
       if (p.startsWith('/base/') && failBase > 0) { failBase--; return route.fulfill({ status: 503, body: '' }); }
       const m = !noRange && range && /^bytes=(\d+)-(\d+)$/.exec(range);
       if (!m) return route.fulfill({ path: file });
@@ -317,6 +466,17 @@ async function photoCache(browser, file) {
       const keys = await fileStore('readonly', s => s.getAllKeys());
       return [...new Set(keys.map(k => k.replace(/#.*/, '')))].sort().concat(keys.some(k => k.startsWith(mine + 'base/data.txt#old')) ? ['old tiles kept'] : []);
     });
+    // 存著的照片壞了（解碼失敗）：重新下載一次並蓋掉
+    if (r.first[0] === 'blob:') r.broken = await (async () => {
+      await page.evaluate(() => fileStore('readwrite', s => s.getAllKeys().onsuccess = e => e.target.result
+        .filter(k => k.includes(':photos/temple')).forEach(k => s.put(new Blob(['broken'], { type: 'image/webp' }), k))));
+      const had = count('/photos/');
+      await open();
+      await page.waitForFunction(() => document.querySelector('#card-temple img')?.naturalWidth > 0, null, { timeout: 5000 }).catch(() => {});
+      const width = await page.evaluate(() => document.querySelector('#card-temple img').naturalWidth), downloads = count('/photos/') - had;
+      await open();
+      return { width, downloads, again: count('/photos/') - had };
+    })();
     // 在地圖上拖曳、放大後，向量底圖和 Leaflet（圖釘、路線）對齊：中心相同、縮放差 1，動畫留下的縮放已清掉
     if (!(await page.evaluate(() => !!glLayer))) return r;  // 沒有底圖的頁面
     await page.evaluate(() => map.setView([35.0, 135.0], 9, { animate: false }));
@@ -330,8 +490,15 @@ async function photoCache(browser, file) {
     noRange = true; failBase = 1;
     const before = count('/base/');
     r.whole = (await open())[1];
-    r.whole.downloads = count('/base/') - before;
-    r.whole.again = (await open())[1].hit > 0 && count('/base/') - before === r.whole.downloads;
+    r.whole.times = await page.evaluate(() => SWB.T.whole);  // 整個讀完的次數；同時送出的其他請求收到回應就取消，不算
+    const after = count('/base/');
+    r.whole.again = (await open())[1].hit > 0 && count('/base/') === after && after - before >= 2;
+    // 沒有底圖檔（只上傳了 index.html）：不一再重試，很快收起「載入地圖中⋯」
+    await page.evaluate(() => fileStore('readwrite', s => s.clear()));
+    noBase = true;
+    await page.goto('http://page.test/index.html', { waitUntil: 'domcontentloaded' });
+    r.gone = await page.waitForFunction(() => !document.getElementById('maploading'), null, { timeout: 5000 }).then(() => true, () => false)
+      && await page.evaluate(() => !!document.querySelector('.pvimg:not(.gone)'));  // 模糊的預覽圖留著，不變成空白
     return r;
   } finally {
     await ctx.close();
@@ -355,6 +522,7 @@ async function photoCache(browser, file) {
     const r = { legend: await text('#legend'), title: await page.title(), credit: await text('#base-credit'),
       info: await text('.mapinfo button'), summary: await text('#summary'), planText: await page.evaluate(() => planText()), views: {} };
     r.mapBg = await page.evaluate(() => getComputedStyle(document.getElementById('map')).backgroundColor);
+    r.roadInfo = await page.evaluate(() => !!ROAD_INFO && !!DATA.roads);
     r.roadNodes = await page.evaluate(() => NET?.lat.length ?? 0);
     for (const id of ['view-list', 'view-hotels', 'view-days']) {
       await page.click('#' + id);
@@ -386,7 +554,8 @@ async function photoCache(browser, file) {
         document.getElementById('list').appendChild(box);
         const dt = box.querySelector('.kv dt'), dd = box.querySelector('.kv dd'), name = box.querySelector('.opts li span');
         const out = { nameWidth: name.getBoundingClientRect().width, overlap: dt.getBoundingClientRect().right > dd.getBoundingClientRect().left,
-          wider: box.querySelector('.detail').scrollWidth > box.querySelector('.body').clientWidth };
+          wider: box.querySelector('.detail').scrollWidth > box.querySelector('.body').clientWidth,
+          page: document.documentElement.scrollWidth - document.documentElement.clientWidth };
         box.remove();
         return out;
       });
@@ -403,7 +572,9 @@ async function photoCache(browser, file) {
   out.desktop.saved = await savedPlans(browser, url);
   out.desktop.transfer = await transferPlan(browser, url);
   out.desktop.cards = await headerCards(browser, url);
+  if (out.phone.roadInfo) out.phone.roads = await roadStatus(browser, url);
   out.phone.offline = await offlineCdn(browser, url);
+  out.phone.narrow = await narrowNames(browser, url);
   out.phone.appearance = await appearance(browser, url);
   out.phone.savedLooks = await savedLooks(browser, url);
   out.phone.photos = await photoCache(browser, process.argv[2]);

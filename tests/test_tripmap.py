@@ -230,7 +230,8 @@ class MapTest(unittest.TestCase):
                 contextlib.redirect_stdout(io.StringIO()):
             with self.assertRaisesRegex(common.Problem, "超過發布工具一個檔 32 MiB"):
                 tool.main([str(self.trip), str(self.root / "work")], output=self.root / "base")
-        self.assertEqual(calls[-1], tool.BUDGET - 30 * 2 - 40 - rail_len)
+        # 接成一個檔的大小：外圍、細緻內容相同只存一份，每段補到 3 的倍數
+        self.assertEqual(calls[-1], tool.BUDGET - 30 - 42 - (rail_len + -rail_len % 3))
         self.assertFalse((self.root / "base/data.bin").exists())
 
     def test_vector_basemap_cache_is_checked(self):
@@ -246,6 +247,25 @@ class MapTest(unittest.TestCase):
                     self.assertEqual(cli.main(["render", self.slug], root=self.root, today=self.today), 0 if ok else 1, out.getvalue())
                 if not ok:
                     self.assertIn("cache/base/tiles.json 的", out.getvalue())
+
+    def test_linked_basemap_data_is_reported_by_check(self):
+        """data.bin 是檔案連結：check 就報，不等到 render。"""
+        self.write_map_inputs()
+        data = self.trip / "cache/base/data.bin"
+        data.rename(data.with_name("real.bin"))
+        make_symlink(self, data, data.with_name("real.bin"))
+        problems, _ = checks.run_check(self.root, self.today)
+        self.assertIn("cache/base/data.bin 不能是檔案連結", "\n".join(problems))
+
+    def test_start_box_includes_home_when_driving_from_it(self):
+        """頁面的「全程」含開車路線的起點：從出發點就開車時算進去，先坐車再租車的不算。"""
+        spot = lambda pid, lon, **extra: {"id": pid, "lat": 35.0, "lon": lon, **extra}
+        data = {"spots": [spot("home", 130.0), spot("a", 135.0, rental="pickup"), spot("b", 136.0)],
+                "trip": {"home": "home", "preset": {"d": {"ids": ["b"], "stay": "b"}}}}
+        self.assertEqual(render.start_box(data, True), [130.0, 35.0, 136.0, 35.0])
+        data["trip"]["preset"]["d"]["ids"] = ["a", "b"]
+        self.assertEqual(render.start_box(data, True), [135.0, 35.0, 136.0, 35.0])
+        self.assertEqual(render.start_box(data, False), [135.0, 35.0, 136.0, 35.0])
 
     def test_old_raster_basemap_asks_for_a_redraw(self):
         """以前的圖片底圖（tiles.json 有 ranges、have）：地圖頁照樣產生、沒有底圖，提醒重新準備成向量底圖。"""
@@ -550,7 +570,10 @@ class MapTest(unittest.TestCase):
         """模板的 JS 只有這裡測：桌面、手機尺寸各開一次，切三個分頁、展開一張卡片、收合地圖（只有手機有），不能有 JS 錯誤。
         要 Node 的 playwright 和 maplibre-gl 套件。CI 設 SEASONINGWAY_BROWSER_TEST=require，缺了就算失敗。"""
         self.write_map_inputs()
-        self.write("places/garden.json", place("garden"))
+        self.write("places/garden.json", place("garden", name="Shinsekai Observatory Residence", local_name="Shinsekai Observatory Residence"))
+        temple = json.loads((self.trip / "places/temple.json").read_text(encoding="utf-8"))
+        temple["season"]["notes"].append("https://example.com/" + "c" * 80)  # 卡片裡的長網址
+        self.write("places/temple.json", temple)
         bookings = json.loads((self.trip / "bookings.json").read_text(encoding="utf-8"))
         bookings["items"][1]["item"] = "inn 兩晚（[條款](https://example.com/terms_(a)?d=2098-12-01&x=1)）"
         bookings["items"][-1]["cancel_by"] = "2098-12-29"  # 機票：已訂，沒有指向地點也列
@@ -559,9 +582,37 @@ class MapTest(unittest.TestCase):
                                   "status": "看需要"})  # 沒有空格的長網址要斷行，不能撐寬頁面
         self.write("bookings.json", bookings)
         config = json.loads((self.trip / "map/config.json").read_text(encoding="utf-8"))
-        self.write("map/config.json", {**config, "notes": {"2099-01-02": "https://example.com/" + "b" * 80}})  # 每天的備註也是
-        coordinates = {1: (35.0, 135.0), 2: (35.0, 135.01)}
-        edges = [(1, 2, 5, False, False, 1.0, [])]
+        self.write("map/config.json", {**config, "notes": {"2099-01-02": "https://example.com/" + "b" * 80},  # 每天的備註也是
+                                        "drive": {**config["drive"], "road_info": {"links": [{"name": "即時路況", "url": "https://example.com/live"}]}}})
+        coordinates = {1: (35.0, 135.0), 2: (35.0, 135.01), 3: (35.0, 135.1), 4: (35.0, 135.12),
+                       5: (35.0, 135.2), 6: (35.0, 135.21), 7: (35.0, 135.22), 8: (35.0, 135.3), 9: (35.0, 135.32),
+                       10: (35.4, 135.0), 11: (35.4, 135.05), 12: (35.398, 135.0), 13: (35.398, 135.05),
+                       14: (35.4, 135.1), 15: (35.4, 135.15), 16: (35.398, 135.1), 17: (35.398, 135.15),
+                       18: (35.6, 135.0), 19: (35.601, 135.006), 20: (35.602, 135.0),
+                       21: (35.8, 134.98891), 22: (35.8, 135.06209), 23: (35.8, 135.0887),
+                       24: (35.80036, 134.98891), 25: (35.80036, 135.06209), 26: (35.80036, 135.0887),
+                       27: (35.9, 134.99445), 28: (35.9, 135.04441), 29: (35.9, 134.9667), 30: (35.90072, 135.00555),
+                       31: (36.0, 134.98888), 32: (36.0, 135.05558), 33: (36.0004, 134.98888), 34: (36.0004, 135.05558),
+                       35: (35.7, 135.0), 36: (35.68201, 135.0), 37: (35.7, 134.97785), 38: (35.7, 135.02215),
+                       39: (35.75, 135.0), 40: (35.73201, 135.0), 41: (35.75, 134.97784), 42: (35.75, 135.02216),
+                       43: (35.65, 135.0), 44: (35.65, 134.97787), 45: (35.66799, 135.02213)}
+        edges = [(1, 2, 5, False, False, 1.0, []), (4, 3, 0, False, True, 2.0, [(35.001, 135.11)]),  # 高速公路是單行
+                 (5, 6, 3, False, False, .91, []), (7, 6, 3, False, False, .91, []),
+                 (8, 9, 3, False, False, 12.0, [(35.05, 135.31)]),  # 繞遠路的替代道路
+                 (10, 11, 3, False, False, 4.6, [(35.403, 135.025)]), (12, 13, 3, False, False, 4.53, []),
+                 (14, 15, 3, False, False, 5.1, [(35.41, 135.125)]), (14, 16, 3, False, False, .22, []),
+                 (16, 17, 3, False, False, 4.53, []), (17, 15, 3, False, False, .22, []),
+                 (18, 19, 3, False, False, .55, []), (19, 20, 3, False, False, .55, []),
+                 # 高速公路兩個方向相距 40 公尺，封閉終點外 100 公尺有連接道
+                 (21, 22, 0, False, True, 6.6, []), (22, 23, 0, False, True, 2.4, []), (26, 25, 0, False, True, 2.4, []),
+                 (25, 24, 0, False, True, 6.6, []), (22, 25, 0, True, False, .04, []),
+                 # 端點旁邊有岔路；兩個方向相距 45 公尺、附近不相通的一般道路
+                 (29, 27, 1, False, False, 2.5, []), (27, 28, 1, False, False, 4.5, []), (27, 30, 3, False, False, 1.0, []),
+                 (31, 32, 1, False, True, 6.0, []), (34, 33, 1, False, True, 6.0, []),
+                 # 丁字路口（一般道路、高速公路）；離開路口後繞一圈折回來的路
+                 (35, 36, 3, False, False, 2.0, []), (35, 37, 3, False, False, 2.0, []), (35, 38, 3, False, False, 2.0, []),
+                 (39, 40, 0, False, False, 2.0, []), (39, 41, 0, False, False, 2.0, []), (39, 42, 0, False, False, 2.0, []),
+                 (43, 44, 3, False, False, 2.0, []), (43, 45, 3, False, False, 4.5, [(35.64982, 135.00664), (35.6504, 135.00664), (35.6504, 135.0), (35.6518, 134.99668)])]
         roads.write_bin(coordinates, edges, self.trip / "cache/roads.txt")
         self.write("cache/roads.json", {"asof": "2099-01-01", "snap": {}})
         (self.trip / "map/photos").mkdir()
@@ -579,7 +630,7 @@ class MapTest(unittest.TestCase):
         for size, r in result.items():
             with self.subTest(size):
                 self.assertEqual(r["errors"], [])
-                self.assertEqual(r["roadNodes"], 2)
+                self.assertEqual(r["roadNodes"], 45)
                 self.assertNotIn("INJECTED", r["title"])
                 self.assertIn("住宿・旅館（起＝station 名稱）", r["legend"])  # config.home
                 days, spots, hotels = r["views"]["view-days"], r["views"]["view-list"], r["views"]["view-hotels"]
@@ -608,7 +659,7 @@ class MapTest(unittest.TestCase):
                     "quoted": "第一句（附註。）第二句", "bare": "第一句。第二句",
                     "parens": "營業（官網）（夏季）9:00其他甲", "sameday": "日期1/2（五）入住"})
                 self.assertGreater(r["layout"].pop("nameWidth"), 40, size)  # 選項名稱不被值擠成一字一行
-                self.assertEqual(r["layout"], {"overlap": False, "wider": False}, size)  # 摘要結尾已經有句號（後面跟括號、引號也算）就不再補
+                self.assertEqual(r["layout"], {"overlap": False, "wider": False, "page": 0}, size)  # 摘要結尾已經有句號（後面跟括號、引號也算）就不再補
                 self.assertNotIn("評分頁", card)  # 評分那一列已經連出去、日期又和整筆相同的來源不重複列；官網按鈕連出去的那筆日期不同，照列
         cards = result["desktop"]["cards"]
         before = " ".join(cards["2098-11-01"]["text"].split())
@@ -638,6 +689,40 @@ class MapTest(unittest.TestCase):
         self.assertIn("免費取消到明天為止", cards["2098-12-29"]["text"])
         self.assertNotIn("機票", cards["2098-12-30"]["text"])
         self.assertNotIn("免費取消", cards["2098-12-31"]["text"])
+        road = result["phone"]["roads"]
+        for name, r in road.items():
+            self.assertEqual((r["errors"], r["injected"], r["wider"]), ([], False, 0), name)
+        self.assertEqual((road["early"]["text"], road["after"]["text"], road["after"]["lines"]), ("", "", []))
+        for name in ("soon", "bad"):  # 沒有資料、資料壞掉：只列連結
+            self.assertEqual(road[name]["text"], "路況開車前看即時路況：即時路況\u00a0↗", name)
+        fresh = road["fresh"]
+        self.assertIn("路況・1/2（五）07:05 查封閉甲高速 東～西大雪・1/1 20:00 起・影響 1/2・公告\u00a0↗管制乙道 東～西", fresh["text"])
+        self.assertIn("<img src=x>", fresh["text"])
+        self.assertIn("乙縣的網站讀不到不是即時路況，沒標紅不代表能走。", fresh["text"])
+        self.assertEqual((fresh["links"], fresh["late"]), (["https://example.com/notice", "https://example.com/live"], 0))
+        self.assertEqual((fresh["lines"], fresh["legend"]), ([None, "8 6", None], True))
+        # 沿高速公路畫，逆著單行方向也畫得出來；一般道路另外找；離路網太遠畫直線；座標壞掉只列在卡片
+        self.assertEqual(fresh["drawn"], [[[35, 135.1], [35.001, 135.11], [35, 135.12]], [[35, 135], [35, 135.01]], [[35.5, 135.5], [35.6, 135.6]], None, None, None])
+        # 接在路段中間就切在那裡，短的封路也畫得出來；只剩繞遠路的替代道路時畫直線，不把它標成封閉
+        self.assertEqual((fresh["cut"], fresh["back"]), ([[35, 135.002], [35, 135.008]], [[35, 135.008], [35, 135.002]]))
+        self.assertEqual(fresh["across"], [[35, 135.2025], [35, 135.21], [35, 135.2175]])
+        self.assertEqual(fresh["detour"], [[35, 135.3], [35, 135.32]])
+        self.assertEqual(fresh["beside"], [[35.4, 135], [35.403, 135.025], [35.4, 135.05]])
+        self.assertEqual(fresh["via"], [[35.4, 135.1], [35.41, 135.125], [35.41, 135.125], [35.4, 135.15]])
+        self.assertEqual(fresh["missing"], [[35.407, 135], [35.407, 135.02]])
+        self.assertEqual(fresh["hairpin"], [[35.6, 135], [35.601, 135.006], [35.602, 135]])
+        for name, km in (("carriageways", 5.5), ("fork", 3), ("dual", 3), ("junction", .4), ("pastJunction", 1.55),
+                         ("crossing", .8), ("crossingFast", 1.8), ("loop", .8)):
+            # 不開過頭再折回、不畫到岔路、分開的車道也沿路畫、端點剛過路口時不停在路口、
+            # 端點偏向橫向的路或折回的彎道時不多畫那一段
+            self.assertAlmostEqual(fresh[name]["km"], km, delta=.045, msg=name)
+            self.assertTrue(fresh[name]["road"], name)
+        self.assertIn("封閉路名不明 丙～丁", road["unnamed"]["text"])  # 漏寫路名：不能變成「沒有封路」
+        self.assertNotIn("沒有封路", road["unnamed"]["text"])
+        self.assertIn("封閉：甲高速 東～西", fresh["popup"])
+        self.assertEqual((fresh["removed"]["lines"], fresh["removed"]["legend"]), ([], False))
+        self.assertIn("路線上沒有封路", road["stale"]["text"])
+        self.assertIn("已經 25 小時沒更新", road["stale"]["text"])
         offline = result["phone"]["offline"]  # 外部網站都連不到：行程和圖釘照樣看得到
         self.assertEqual((offline["plan"], offline["errors"]), (result["phone"]["plan"], []))
         self.assertGreater(offline["pins"], 0)
@@ -689,6 +774,22 @@ class MapTest(unittest.TestCase):
         self.assertEqual((looks["olderDb"]["attr"], looks["olderDb"]["writes"]), ("dark", [["dark", ""]]))  # 瀏覽器的晚 0.5 秒：寫回資料庫
         self.assertEqual(looks["ahead"]["lastAt"], "2099-01-02T00:00:00.001Z")  # 資料庫的再加 1 毫秒
         self.assertEqual((looks["failed"]["attr"], looks["failed"]["note"]), ("dark", "記在這台裝置的瀏覽器裡。"))  # 寫不進資料庫就不說記在 claude.ai
+        self.assertEqual(looks["fresh"]["note"], "選了會記在 claude.ai 上，用其他裝置打開這頁也一樣。")  # 還沒寫入，不說已經記了
+        self.assertEqual((looks["retried"]["writes"], looks["retried"]["notes"], looks["retried"]["note"]), ([["dark", ""]], ["正在存到 claude.ai…"], synced))
+        self.assertEqual((looks["pickedWhileRetrying"]["writes"][-1], looks["pickedWhileRetrying"]["maxBusy"]), (["light", ""], 1))
+        self.assertEqual((looks["hung"]["writes"], looks["hung"]["note"]), ([["light", ""]], synced))
+        self.assertEqual((looks["late"]["writes"], looks["late"]["note"]), ([["light", ""], ["dark", ""], ["light", ""]], synced))
+        self.assertEqual((looks["slowNetwork"]["writes"], looks["slowNetwork"]["note"]), ([["dark", ""], ["light", ""], ["light", ""]], synced))
+        self.assertEqual((looks["lateAfterRemote"]["writes"], looks["lateAfterRemote"]["note"]), ([["dark", ""], ["auto", "index"]], synced))
+        self.assertEqual((looks["lateOnly"]["writes"], looks["lateOnly"]["note"]), ([["dark", ""]], synced))
+        self.assertEqual((looks["failedThenRemote"]["notes"][-1], looks["failedThenRemote"]["tpl"], looks["failedThenRemote"]["note"]),
+                         ("記在這台裝置的瀏覽器裡。", "index", synced))
+        self.assertEqual((looks["early"]["attr"], looks["early"]["writes"], looks["early"]["lastAt"]), ("dark", [["dark", ""]], "2199-01-02T00:00:00.001Z"))
+        self.assertEqual((looks["otherTab"]["writes"], looks["otherTab"]["lastAt"]), ([["dark", ""], ["light", ""]], "2199-01-01T00:00:00.001Z"))
+        self.assertEqual((looks["numeric"]["attr"], looks["numeric"]["writes"]), ("light", [["light", ""]]))
+        narrow = result["phone"]["narrow"]
+        self.assertGreater(narrow["seen"], 6)
+        self.assertEqual((narrow["split"], narrow["wider"]), ([], 0))
         photos = result["phone"]["photos"]  # 看過的照片、底圖存在瀏覽器，第二次打開不再下載；整理時只刪這趟旅程用不到的
         self.assertEqual(photos["first"], ["blob:", {"gl": True, "drawn": True, "hit": 0, "fail": 0}])  # 向量底圖畫得出來
         self.assertEqual(photos["second"][0], "blob:")
@@ -698,13 +799,16 @@ class MapTest(unittest.TestCase):
         self.assertEqual(photos["secondDownloads"], [0, 0])
         self.assertEqual(photos["keys"], ["other-trip:photos/a.webp", "test:", "test:base/data.txt",  # test: 是記使用時間的那筆
                                           "test:photos/new.webp", "test:photos/temple.webp"])  # 太久沒用的 old.webp、舊版底圖刪掉，剛用過的留著
+        self.assertEqual(photos["broken"], {"width": 1, "downloads": 1, "again": 1})  # 壞掉的重新下載並存好，再開不再下載
+        self.assertTrue(photos["gone"])
         self.assertEqual(photos["sync"], {"dz": 1, "dc": True, "scaled": False})
-        # 主機不支援 Range、第一次讀失敗：等一下再讀，整個檔下載一次（失敗的那次加一次成功的），讀到的存起來，再開不再下載
-        self.assertEqual((photos["whole"]["gl"], photos["whole"]["drawn"], photos["whole"]["downloads"], photos["whole"]["again"]), (True, True, 2, True))
+        # 主機不支援 Range、第一次讀失敗：等一下再讀，整個檔只下載一次，讀到的存起來，再開不再下載
+        self.assertEqual((photos["whole"]["gl"], photos["whole"]["drawn"], photos["whole"]["times"], photos["whole"]["again"]), (True, True, 1, True))
         saved = result["desktop"]["saved"]
         self.assertEqual(saved["local"], {"stops": [], "stays": []})
         self.assertEqual(saved["remote"], {"stops": [], "stays": [["0", "inn"]]})
         self.assertEqual(saved["newerLocal"], {"stops": [], "stays": []})
+        self.assertEqual(saved["halfSecond"], {"stops": [], "stays": []})
         self.assertEqual(saved["fallback"], result["desktop"]["plan"])
         self.assertEqual(saved["fallbackWrites"], 0)
         transfer = result["desktop"]["transfer"]
@@ -766,15 +870,15 @@ class BasemapToolTest(unittest.TestCase):
 
     @unittest.skipUnless(importlib.util.find_spec("mapbox_vector_tile"), "沒有 mapbox-vector-tile（準備底圖時才裝）")
     def test_slim_keeps_only_what_the_page_draws(self):
-        import gzip
         import mapbox_vector_tile
         raw = mapbox_vector_tile.encode([
             {"name": "roads", "features": [{"geometry": "LINESTRING (0 0, 10 10)", "properties": {"kind": "highway", "name": "某路", "kind_detail": "motorway"}},
                                            {"geometry": "POINT (5 5)", "properties": {"kind": "highway"}}]},
+            {"name": "boundaries", "features": [{"geometry": "LINESTRING (0 0, 10 10)", "properties": {"kind": "region"}}]},
             {"name": "pois", "features": [{"geometry": "POINT (1 1)", "properties": {"kind": "cafe"}}]},
             {"name": "places", "features": [{"geometry": "POINT (1 1)", "properties": {"kind": "locality"}}]}])
         tile = mapbox_vector_tile.decode(gzip.decompress(basemap_tiles.slim(raw)))
-        self.assertEqual(list(tile), ["roads"])  # 文字、POI 不畫：地名由頁面另外畫
+        self.assertEqual(list(tile), ["roads"])  # 界線、文字、POI 不畫：地名由頁面另外畫
         self.assertEqual([f["properties"] for f in tile["roads"]["features"]], [{"kind": "highway", "kind_detail": "motorway"}])
         self.assertIsNone(basemap_tiles.slim(mapbox_vector_tile.encode([{"name": "pois", "features": [{"geometry": "POINT (1 1)", "properties": {}}]}])))
         self.assertIsNone(basemap_tiles.slim(b""))
@@ -783,13 +887,24 @@ class BasemapToolTest(unittest.TestCase):
     def test_detail_stops_at_the_budget(self):
         """景點附近照縮放由低到高加，加上下一級就超過上限時，那級起不取（不會只取一級的一部分）。"""
         import mapbox_vector_tile
-        raw = mapbox_vector_tile.encode([{"name": "earth", "features": [{"geometry": "POLYGON ((0 0, 9 0, 9 9, 0 0))", "properties": {}}]}])
-        src = types.SimpleNamespace(tile=lambda z, x, y: raw)
-        size = len(basemap_tiles.slim(raw))
+        # 每張內容不同（相同的只算一份）
+        raw = lambda n: mapbox_vector_tile.encode([{"name": "earth", "features": [{"geometry": f"POLYGON ((0 0, {n} 0, {n} {n}, 0 0))", "properties": {}}]}])
+        src = types.SimpleNamespace(tile=lambda z, x, y: raw(z * 100 + x * 10 + y))
+        size = basemap_tiles.packed_size({(0, 0, 0): basemap_tiles.slim(raw(1200))})
         with contextlib.redirect_stdout(io.StringIO()) as out:
             got = basemap_tiles.fetch_set(src, {12: [(0, 0)], 13: [(0, 0), (0, 1)], 14: [(0, 0), (1, 0)]}, budget=size * 4)
         self.assertEqual(sorted(got), [(12, 0, 0), (13, 0, 0), (13, 0, 1)])
         self.assertIn("地圖頁 z14", out.getvalue())
+        self.assertIn("整個底圖檔會超過 16 MB", out.getvalue())  # 說整個檔的上限，不是剩下的空間
+
+    @unittest.skipUnless(importlib.util.find_spec("pmtiles"), "沒有 pmtiles（準備底圖時才裝）")
+    def test_order_keeps_neighbours_together(self):
+        """先照縮放，同一級沿 Hilbert 曲線：相鄰的圖磚接在一起。"""
+        tiles = {(z, x, y): b"" for z in (2, 1) for x in range(2) for y in range(2)}
+        keys = [k for k, _ in basemap_tiles.order(tiles)]
+        self.assertEqual([k[0] for k in keys], [1] * 4 + [2] * 4)
+        for group in (keys[:4], keys[4:]):
+            self.assertTrue(all(abs(a[1] - b[1]) + abs(a[2] - b[2]) == 1 for a, b in zip(group, group[1:])), group)
 
     @unittest.skipUnless(importlib.util.find_spec("shapely"), "沒有 shapely（畫底圖時才裝）")
     def test_merge_lines_keeps_a_single_segment(self):
