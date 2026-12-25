@@ -48,7 +48,7 @@ PREVIEW_PX, PREVIEW_QUALITY = 640, 50  # 預覽圖的寬（或高）、WebP 品�
 RAIL_Z, RAIL_MAX = 11, 4000     # 鐵路取自第 11 級向量圖磚（更小的沒有鐵路）；細緻範圍超過這麼多張就不抓
 THREADS = 16
 # 圖磚只留地圖頁會畫的圖層和屬性（文字、地名、建築、POI 都不畫），點也不要：一張約小一半
-KEEP_LAYERS = ("earth", "landcover", "landuse", "water", "roads", "boundaries")
+KEEP_LAYERS = ("earth", "landcover", "landuse", "water", "roads")
 KEEP_KEYS = ("kind", "kind_detail", "is_tunnel", "service")
 # 預覽圖的配色：和 template.html 標準版型淺色的 glStyle 一樣
 PREVIEW_COLORS = {"water": (211, 225, 235), "earth": (245, 243, 238), "wood": (230, 236, 220), "park": (225, 234, 216),
@@ -330,17 +330,16 @@ def slim(data):
 
 
 def fetch_set(src, zooms, budget=None):
-    """依序取每個縮放的圖磚並瘦身：回傳 {(z, x, y): gzip MVT}。給 budget（位元組）時，加上下一級就超過的那級起不取。"""
-    out, total = {}, 0
+    """依序取每個縮放的圖磚並瘦身：回傳 {(z, x, y): gzip MVT}。給 budget（位元組，整個檔剩下的空間）時，加上下一級就超過的那級起不取。"""
+    out = {}
     with ThreadPoolExecutor(THREADS) as pool:
         for z in sorted(zooms):
-            got = dict(zip(zooms[z], pool.map(lambda xy: slim(src.tile(z, *xy)), zooms[z])))
-            size = sum(len(v) for v in got.values() if v)
-            if budget is not None and total + size > budget:
-                print(f"景點附近取到第 {z - 1} 級（地圖頁 z{z}），再加第 {z} 級會超過 {budget / 1e6:.0f} MB")
+            got = zip(zooms[z], pool.map(lambda xy: slim(src.tile(z, *xy)), zooms[z]))
+            more = out | {(z, *xy): v for xy, v in got if v}
+            if budget is not None and packed_size(more) > budget:
+                print(f"景點附近取到第 {z - 1} 級（地圖頁 z{z}），再加第 {z} 級整個底圖檔會超過 {BUDGET / 1e6:.0f} MB")
                 break
-            total += size
-            out.update({(z, *xy): v for xy, v in got.items() if v})
+            out = more
     return out
 
 
@@ -622,6 +621,15 @@ def pack(entries):
     return bytes(body), idx
 
 
+def packed_size(*groups):
+    """幾組圖磚接成一個檔的大小：含補位，相同內容只算一份。
+
+    >>> packed_size({(1, 0, 0): b"xy"}, {(2, 0, 0): b"1234", (2, 0, 1): b"xy"})
+    9
+    """
+    return len(pack(((i, key), data) for i, tiles in enumerate(groups) for key, data in tiles.items())[0])
+
+
 def order(tiles):
     """圖磚照 PMTiles 的順序（同一級裡沿 Hilbert 曲線）：相鄰的圖磚在檔裡也相鄰，頁面一次請求可以讀到好幾張。"""
     from pmtiles.tile import zxy_to_tileid
@@ -657,7 +665,7 @@ def main(argv, *, output: Path | None = None):
     hill = hill_tiles(Remote(args.work.resolve()), hill_plan(WIDE, FINE, b.get("wide_zooms", WIDE_ZOOMS)[1]))
     railway = rail(args.rail) if args.rail else rail_from_tiles(src)
     rail_bytes = json.dumps(railway, separators=(",", ":")).encode() if railway["features"] else b""
-    used = sum(len(v) for s in (*sets.values(), hill) for v in s.values()) + len(rail_bytes)
+    used = packed_size(*sets.values(), hill, {"rail": rail_bytes})
     sets["d"] = fetch_set(src, plan["d"], budget=max(0, BUDGET - used)) if plan["d"] else {}
     names = places(src, b.get("name_langs", ()))
     pv = preview(sets, preview_box(spots))
@@ -667,8 +675,8 @@ def main(argv, *, output: Path | None = None):
         entries.append(("rail", rail_bytes))
     body, index = pack(entries)
     if len(body) > LIMIT:
-        raise Problem(f"底圖有 {len(body) / 1e6:.1f} MB，轉成 base64 後超過發布工具一個檔 32 MiB 的上限："
-                      "把地圖設定 basemap 的 fine_zooms 最大值調低，或縮小 fine 範圍，再執行一次")
+        raise Problem(f"底圖（外圍、細緻、景點附近、山影和鐵路合計）有 {len(body) / 1e6:.1f} MB，轉成 base64 後超過發布工具一個檔 32 MiB 的上限："
+                      "把地圖設定 basemap 的 fine_zooms、wide_zooms 最大值調低，或縮小 fine、wide 範圍，再執行一次")
     zooms = lambda tiles: [min(k[0] for k in tiles), max(k[0] for k in tiles)] if tiles else None
     meta = {"format": "vector", "source": f"Protomaps {build}", "date": f"{build[:4]}-{build[4:6]}-{build[6:]}",
             "wide": range_box(WIDE), "fine": range_box(FINE),

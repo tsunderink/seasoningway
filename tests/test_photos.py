@@ -3,6 +3,7 @@ import contextlib
 import importlib.util
 import io
 import json
+import os
 import tempfile
 import unittest
 from datetime import date
@@ -118,6 +119,22 @@ class PhotosTest(unittest.TestCase):
         self.assertIn("已把 1 張照片", self.run_photos())
         listed = json.loads((self.map / "photos.json").read_text(encoding="utf-8"))
         self.assertEqual(listed, {"x": {"file": "photos/A.webp"}, "y": {"file": "photos/A.webp"}})
+
+    @unittest.skipUnless(HAS_PIL, "沒有 Pillow")
+    def test_file_systems_without_inode_numbers(self):
+        """部分網路磁碟的檔案編號都是 0：不能把不同的照片當成同一張。"""
+        for name, size in (("a", 800), ("b", 900)):
+            (self.map / f"photos/{name}.jpg").write_bytes(image(size, 600, "JPEG"))
+        self.write_list({"x": {"file": "photos/a.jpg"}, "y": {"file": "photos/b.jpg"}, "z": {"file": "photos/b.jpg"}})
+        real = Path.stat
+
+        def stat(path, **kwargs):
+            st = real(path, **kwargs)
+            return os.stat_result((st[0], 0, *st[2:])) if path.suffix == ".jpg" else st
+        with mock.patch.object(Path, "stat", stat):
+            self.assertIn("已把 2 張照片", self.run_photos())
+        listed = json.loads((self.map / "photos.json").read_text(encoding="utf-8"))
+        self.assertEqual([listed[k]["file"] for k in "xyz"], ["photos/a.webp", "photos/b.webp", "photos/b.webp"])
 
     @unittest.skipUnless(HAS_PIL, "沒有 Pillow")
     def test_decompression_bomb_is_unreadable(self):

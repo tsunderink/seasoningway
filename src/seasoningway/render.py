@@ -34,12 +34,9 @@ def view_links(text: str, slug: str) -> str:
 
 def copy_map_assets(trip: Path, out: Path, vector: bool = False) -> None:
     # 向量底圖：所有圖磚接成的一個檔，轉成 base64 才能發布（預覽圖、索引內嵌在頁面裡）
-    data = trip / "cache/base/data.bin"
-    if vector:
-        if data.is_symlink() or not data.resolve().is_relative_to(trip):
-            raise Problem(f"{data}：地圖資源不能是檔案連結")
+    if vector:  # data.bin 是不是連結由 load_page 檢查
         (out / "base").mkdir(exist_ok=True)
-        (out / "base/data.txt").write_bytes(base64.b64encode(data.read_bytes()))
+        (out / "base/data.txt").write_bytes(base64.b64encode((trip / "cache/base/data.bin").read_bytes()))
     for source, relative in (
         (trip / "map/photos", "photos"),
     ):

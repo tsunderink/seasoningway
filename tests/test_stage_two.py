@@ -9,6 +9,7 @@ import unittest
 from datetime import date
 from pathlib import Path
 from unittest import mock
+from http.client import IncompleteRead
 from urllib.error import HTTPError
 
 from seasoningway import cli, config, fetch, records
@@ -150,6 +151,19 @@ class StageTwoTest(unittest.TestCase):
         with mock.patch.object(place_ids, "search", side_effect=TimeoutError("逾時")):
             self.assertIn("已查完 0 個", self.run_cli("fetch", SLUG, "place-ids", "--ids", "example-temple", expect=1))
         self.assertEqual(cached.read_bytes(), initial)
+        with mock.patch.object(place_ids, "search", side_effect=[found, IncompleteRead(b"")]), mock.patch.object(place_ids.time, "sleep"):
+            output = self.run_cli("fetch", SLUG, "place-ids", "--ids", "example-temple", "old-town", "--accept", "old-town",
+                                  "--accept", "example-temple", expect=1)
+        self.assertIn("已查完 1 個", output)
+        self.assertEqual(output.count("--accept"), 1)  # 只帶還沒查的
+        cached.write_bytes(initial)
+        broken = [{"id": "no-location"}, {"location": found[0]["location"]}, {"id": "no-name", "location": found[0]["location"]}]
+        with mock.patch.object(place_ids, "search", return_value=broken), mock.patch.object(place_ids.time, "sleep"):
+            self.assertIn("沒有名稱", self.run_cli("fetch", SLUG, "place-ids", "--ids", "example-temple"))  # 缺欄位的略過
+        self.assertEqual(json.loads(cached.read_bytes())["ids"]["example-temple"], "no-name")
+        with mock.patch.object(place_ids, "search", side_effect=AttributeError("list")):
+            self.assertIn("--ids example-temple", self.run_cli("fetch", SLUG, "place-ids", "--ids", "example-temple", expect=1))
+        cached.write_bytes(initial)
         with mock.patch.object(place_ids, "search") as search, mock.patch.object(place_ids, "MAX_LOOKUPS", 2):
             self.assertIn("超過單次上限 2 個", self.run_cli("fetch", SLUG, "place-ids", "--all", expect=1))
         search.assert_not_called()  # 超過上限：一個都不查，不耗額度
