@@ -263,6 +263,7 @@ def page_data(t: MapTrip) -> dict:
             "short": cfg["short_title"], "storage": cfg["storage_prefix"], "view": view,
             "region_order": cfg.get("region_order", []), "season": cfg["season"]["label"], "tiers": cfg["season"]["tiers"],
             "ratings": cfg.get("ratings", []), "credits": cfg.get("basemap", {}).get("credits", []),
+            "road_info": drive.get("road_info") if drive else None,
             "texts": {**DEFAULT_TEXTS, **({"drive_note": NO_DRIVE_NOTE} if not drive else {} if roads else {"drive_note": STRAIGHT_NOTE}),
                       **cfg.get("texts", {})},
         },
