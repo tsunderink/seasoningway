@@ -228,6 +228,11 @@ async function roadStatus(browser, url) {
       r.cut = await page.evaluate(() => closureLine([[35.0, 135.002], [35.0, 135.008]], false).map(p => p.map(v => +v.toFixed(4))));
       r.back = await page.evaluate(() => closureLine([[35.0, 135.008], [35.0, 135.002]], false).map(p => p.map(v => +v.toFixed(4))));
       r.across = await page.evaluate(() => closureLine([[35.0, 135.2025], [35.0, 135.2175]], false).map(p => p.map(v => +v.toFixed(4))));
+      const line = pts => page.evaluate(p => closureLine(p, false).map(q => q.map(v => +v.toFixed(4))), pts);
+      r.beside = await line([[35.4, 135.0], [35.4, 135.05]]);  // 旁邊有平行的路
+      r.via = await line([[35.4, 135.1], [35.41, 135.125], [35.4, 135.15]]);  // 平行的路比較短：靠中途點
+      r.missing = await line([[35.407, 135.0], [35.407, 135.02]]);  // 封閉的路不在路網裡，旁邊有別的路
+      r.hairpin = await line([[35.6, 135.0], [35.602, 135.0]]);
       r.detour = await page.evaluate(() => closureLine([[35.0, 135.3], [35.0, 135.32]], false));
       if (saved) {
         r.popup = await page.evaluate(() => { const l = closureLayer && closureLayer.getLayers()[1]; if (!l) return ''; l.openPopup(); return document.querySelector('.rc-pop').textContent; });

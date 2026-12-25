@@ -1298,7 +1298,10 @@ function netRoute(a, b) {
 // 封路路段沿路網的形狀：points 依序連起來，每段走最短的路，兩端切在路段上最近的位置。express 只走高速公路，其他只走一般道路
 // （兩種常常並排，混著走會畫到旁邊那條）；不分單行方向。接不上路網、或比直線繞太多就畫直線：
 // 路網不收旅行期間封閉的路，繞很遠的多半是還能走的替代道路，不能標成封閉
-const CLOSURE_SNAP = 1, CLOSURE_DETOUR = d => d * 1.5 + 1;  // 公里
+const CLOSURE_DETOUR = d => d * 1.5 + 1;  // 公里
+// 給的點離路多遠還接、比最近的路段遠多少也算候選（公里）。高速公路兩個方向是分開的線，最近的可能在不相通的那一邊，附近又少有別的
+// 高速公路，放寬；一般道路旁邊常有平行的路、髮夾彎的另一側，接錯就把能走的路標成封閉，所以收緊，只容許路口的誤差
+const CLOSURE_SNAP = express => express ? { max: 1, slack: .3 } : { max: .3, slack: .03 };
 function closureLine(points, express) {
   const line = [];
   for (let i = 1; i < points.length; i++) {
@@ -1308,7 +1311,7 @@ function closureLine(points, express) {
   return line;
 }
 function roadPath(a, b, express) {
-  const G = NET, at = n => [G.lat[n] / 1e5, G.lon[n] / 1e5];
+  const G = NET, at = n => [G.lat[n] / 1e5, G.lon[n] / 1e5], snap = CLOSURE_SNAP(express);
   const nets = G.closureNets || (G.closureNets = {});
   const net = nets[express] || (nets[express] = (() => {
     const adj = new Map(), edges = [], add = (n, k) => { const x = adj.get(n); if (x) x.push(k); else adj.set(n, [k]); };
@@ -1316,8 +1319,7 @@ function roadPath(a, b, express) {
     return { adj, edges };
   })());
   const shape = k => { const pts = [at(G.eu[k])]; for (let j = G.so[k]; j < G.so[k + 1]; j++) pts.push([G.sh[2 * j] / 1e5, G.sh[2 * j + 1] / 1e5]); pts.push(at(G.ev[k])); return pts; };
-  // p 附近的路段，和 p 在上面最近的位置：{k, d 離幾公里, i 在第幾小段, q 位置, km 從起點算起}。
-  // 高速公路兩個方向是分開的線，最近的可能在不相通的那一邊，所以差不多近的都算
+  // p 附近的路段，和 p 在上面最近的位置：{k, d 比最近的路段多遠（加重 10 倍，走得通就用最近的）, i 在第幾小段, q 位置, km 從起點算起}。
   const near = p => {
     const cos = Math.cos(p[0] * Math.PI / 180) * 111.2, c = []; let best = Infinity;
     for (const k of net.edges) {
@@ -1326,12 +1328,12 @@ function roadPath(a, b, express) {
         const end = j === G.so[k + 1], y1 = ((end ? G.lat[G.ev[k]] : G.sh[2 * j]) / 1e5 - p[0]) * 111.2, x1 = ((end ? G.lon[G.ev[k]] : G.sh[2 * j + 1]) / 1e5 - p[1]) * cos;
         const dx = x1 - x0, dy = y1 - y0, l2 = dx * dx + dy * dy, t = l2 ? Math.max(0, Math.min(1, -(x0 * dx + y0 * dy) / l2)) : 0;
         const d = Math.hypot(x0 + t * dx, y0 + t * dy), l = Math.sqrt(l2);
-        if (d <= CLOSURE_SNAP && (!hit || d < hit.d)) hit = { k, d, i, q: [p[0] + (y0 + t * dy) / 111.2, p[1] + (x0 + t * dx) / cos], km: len + t * l };
+        if (d <= snap.max && (!hit || d < hit.d)) hit = { k, d, i, q: [p[0] + (y0 + t * dy) / 111.2, p[1] + (x0 + t * dx) / cos], km: len + t * l };
         len += l; x0 = x1; y0 = y1;
       }
       if (hit) { hit.rest = len - hit.km; c.push(hit); if (hit.d < best) best = hit.d; }
     }
-    return c.filter(x => x.d <= best + .3);
+    return c.filter(x => x.d <= best + snap.slack).map(x => ({ ...x, d: (x.d - best) * 10 }));
   };
   const from = near(a), to = near(b);
   if (!from.length || !to.length) return null;
