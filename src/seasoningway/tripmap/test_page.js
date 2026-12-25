@@ -1,12 +1,11 @@
 // 地圖頁的瀏覽器煙霧測試，由 test_tripmap.py 呼叫：node test_page.js <index.html>
 // 桌面與手機檢查初始行程、三個分頁、一張展開的卡片和地圖收合，桌面再檢查已存行程與資料庫同步的優先順序、頁首卡片隨日期的變化。
-// 判斷對不對由 test_tripmap.py 做。Leaflet 用和頁面 CDN 相同的版本，由本機套件提供。
+// 判斷對不對由 test_tripmap.py 做。MapLibre 用和頁面 CDN 相同的版本，由本機套件提供。
 const { pathToFileURL } = require('node:url');
 const path = require('node:path');
 let chromium;
 try { ({ chromium } = require('playwright')); } catch (e) { skip('沒有 Node 的 playwright 套件'); }
-let leaflet, maplibre;
-try { leaflet = require.resolve('leaflet/dist/leaflet.js'); } catch (e) { skip('沒有 Node 的 Leaflet 套件'); }
+let maplibre;
 try { maplibre = require.resolve('maplibre-gl/dist/maplibre-gl.js'); } catch (e) { skip('沒有 Node 的 maplibre-gl 套件'); }
 
 function skip(why) { console.log(JSON.stringify({ skip: why })); process.exit(0); }
@@ -18,10 +17,7 @@ async function launch() {
 }
 
 const SIZES = { desktop: { width: 1280, height: 900 }, phone: { width: 390, height: 844 } };
-// Leaflet 和 MapLibre 用和頁面 CDN 相同的版本，由本機套件提供
-const routeLeaflet = ctx => Promise.all([
-  ctx.route('https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js', route => route.fulfill({ path: leaflet, contentType: 'application/javascript' })),
-  ctx.route('https://cdnjs.cloudflare.com/ajax/libs/maplibre-gl/5.24.0/maplibre-gl.js', route => route.fulfill({ path: maplibre, contentType: 'application/javascript' }))]);
+const routeLibs = ctx => ctx.route('https://cdnjs.cloudflare.com/ajax/libs/maplibre-gl/5.24.0/maplibre-gl.js', route => route.fulfill({ path: maplibre, contentType: 'application/javascript' }));
 const planCards = page => page.evaluate(() => {
   const cards = kind => Array.from(document.querySelectorAll(`#list .mini[data-kind="${kind}"]`),
     ({ dataset }) => [dataset.day, dataset.id]);
@@ -32,7 +28,7 @@ async function savedPlans(browser, url) {
   const runScenario = async (local, saved) => {
     const ctx = await browser.newContext({ viewport: SIZES.desktop });
     try {
-      await routeLeaflet(ctx);
+      await routeLibs(ctx);
       await ctx.addInitScript(({ local, saved }) => {
         if (local !== null) localStorage.setItem('test-plan', JSON.stringify(local));
         window.testPlanWrites = 0;
@@ -72,7 +68,7 @@ async function savedLooks(browser, url) {
   const run = async (local, saved, click, fail) => {
     const ctx = await browser.newContext({ viewport: SIZES.phone, colorScheme: 'dark' });
     try {
-      await routeLeaflet(ctx);
+      await routeLibs(ctx);
       await ctx.addInitScript(({ local, saved, fail }) => {
         if (!sessionStorage.getItem('test-init')) {  // 重新整理時不重設
           sessionStorage.setItem('test-init', '1');
@@ -122,7 +118,7 @@ async function savedLooks(browser, url) {
 
 async function transferPlan(browser, url) {
   const source = await browser.newContext({ viewport: SIZES.desktop });
-  await routeLeaflet(source);
+  await routeLibs(source);
   await source.addInitScript(() => {
     Object.defineProperty(navigator, 'clipboard', { value: { writeText: async () => { throw new Error('Clipboard unavailable'); } } });
     const days = { '2099-01-04': { ids: ['temple', 'garden'], stay: 'inn' }, '2099-01-05': { ids: [], stay: 'inn' } };
@@ -139,7 +135,7 @@ async function transferPlan(browser, url) {
 
   const target = await browser.newContext({ viewport: SIZES.phone });
   try {
-    await routeLeaflet(target);
+    await routeLibs(target);
     const page = await target.newPage();
     await page.goto(url, { waitUntil: 'domcontentloaded' });
     const before = await planCards(page);
@@ -181,13 +177,14 @@ async function transferPlan(browser, url) {
 // 頁首卡片照打開頁面那天的日期變：出發前、前一天、旅途中（按「看今天的行程」跳到那天）、結束後
 async function headerCards(browser, url) {
   const out = {};
-  for (const today of ['2098-11-01', '2098-12-31', '2099-01-02', '2099-02-10']) {
+  for (const today of ['2098-11-01', '2098-12-22', '2098-12-23', '2098-12-29', '2098-12-30', '2098-12-31', '2099-01-02', '2099-02-10']) {
     const ctx = await browser.newContext({ viewport: SIZES.desktop });
-    await routeLeaflet(ctx);
+    await routeLibs(ctx);
     const page = await ctx.newPage();
     await page.clock.setFixedTime(new Date(today + 'T10:00:00'));
     await page.goto(url, { waitUntil: 'domcontentloaded' });
     const r = await page.evaluate(() => ({ text: document.getElementById('summary').textContent, hidden: document.getElementById('summary').hidden,
+      links: Array.from(document.querySelectorAll('#summary .todo a'), a => [a.textContent, a.getAttribute('href')]),
       late: Array.from(document.querySelectorAll('#summary .late'), e => e.textContent) }));
     const go = page.getByRole('button', { name: '看今天的行程' });
     if (await go.count()) { await go.click(); Object.assign(r, await page.evaluate(() => ({ activeDay, focused: document.activeElement.id }))); }
@@ -201,12 +198,26 @@ async function headerCards(browser, url) {
   return out;
 }
 
+// 外部網站全部連不到（CDN、字體）：行程和地圖上的圖釘照樣看得到
+async function offlineCdn(browser, url) {
+  const ctx = await browser.newContext({ viewport: SIZES.phone });
+  try {
+    await ctx.route(/^https?:/, route => route.abort());
+    const page = await ctx.newPage(), errors = [];
+    page.on('pageerror', e => errors.push(String(e)));
+    await page.goto(url, { waitUntil: 'load' });
+    return { plan: await planCards(page), pins: await page.locator('.leaflet-marker-icon.mk').count(), errors };
+  } finally {
+    await ctx.close();
+  }
+}
+
 // 外觀：系統是深色時選淺色，重新整理後照舊、比 claude.ai 檢視器的 data-theme 優先；選回跟隨系統就清掉設定；
 // 選只有淺色的版型就固定淺色、藏起深淺開關，選回標準恢復原本的深淺
 async function appearance(browser, url) {
   const ctx = await browser.newContext({ viewport: SIZES.phone, colorScheme: 'dark' });
   try {
-    await routeLeaflet(ctx);
+    await routeLibs(ctx);
     const page = await ctx.newPage();
     await page.goto(url, { waitUntil: 'domcontentloaded' });
     const state = () => page.evaluate(() => ({ dark: isDark(), attr: document.documentElement.getAttribute('data-sw-theme'),
@@ -269,7 +280,7 @@ async function photoCache(browser, file) {
   let noRange = false, failBase = 0;  // 主機不支援 Range（回整個檔）；底圖前幾次請求失敗
   const ctx = await browser.newContext({ viewport: SIZES.phone });
   try {
-    await routeLeaflet(ctx);
+    await routeLibs(ctx);
     await ctx.route('http://page.test/**', route => {
       const p = decodeURIComponent(new URL(route.request().url()).pathname), range = route.request().headers().range;
       served.push(p);
@@ -333,13 +344,12 @@ async function photoCache(browser, file) {
   const out = {};
   for (const [name, viewport] of Object.entries(SIZES)) {
     const ctx = await browser.newContext({ viewport });  // 每種尺寸一個新的 localStorage
-    await routeLeaflet(ctx);
+    await routeLibs(ctx);
     const page = await ctx.newPage();
     const errors = [];
     page.on('pageerror', e => errors.push(String(e)));
     page.on('console', msg => { if (/路網載入失敗|roads\.txt/.test(msg.text())) errors.push(msg.text()); });
     await page.goto(url, { waitUntil: 'domcontentloaded' });
-    if (await page.evaluate(() => typeof window.L === 'undefined')) throw new Error('Leaflet 載不到');
     await page.waitForFunction(() => !DATA.roads || NET !== null);
     const text = sel => page.evaluate(s => (document.querySelector(s) || {}).textContent || '', sel);
     const r = { legend: await text('#legend'), title: await page.title(), credit: await text('#base-credit'),
@@ -393,6 +403,7 @@ async function photoCache(browser, file) {
   out.desktop.saved = await savedPlans(browser, url);
   out.desktop.transfer = await transferPlan(browser, url);
   out.desktop.cards = await headerCards(browser, url);
+  out.phone.offline = await offlineCdn(browser, url);
   out.phone.appearance = await appearance(browser, url);
   out.phone.savedLooks = await savedLooks(browser, url);
   out.phone.photos = await photoCache(browser, process.argv[2]);
