@@ -681,8 +681,9 @@ class MapTest(unittest.TestCase):
         self.assertEqual(fresh["via"], [[35.4, 135.1], [35.41, 135.125], [35.41, 135.125], [35.4, 135.15]])
         self.assertEqual(fresh["missing"], [[35.407, 135], [35.407, 135.02]])
         self.assertEqual(fresh["hairpin"], [[35.6, 135], [35.601, 135.006], [35.602, 135]])
-        for name, km in (("carriageways", 5.5), ("fork", 3), ("dual", 3)):  # 不開過頭再折回、不畫到岔路、分開的車道也沿路畫
-            self.assertAlmostEqual(fresh[name]["km"], km, delta=.1, msg=name)
+        for name, km in (("carriageways", 5.5), ("fork", 3), ("dual", 3), ("junction", .4), ("pastJunction", 1.55)):
+            # 不開過頭再折回、不畫到岔路、分開的車道也沿路畫、端點剛過路口時不停在路口
+            self.assertAlmostEqual(fresh[name]["km"], km, delta=.045, msg=name)
             self.assertTrue(fresh[name]["road"], name)
         self.assertIn("封閉路名不明 丙～丁", road["unnamed"]["text"])  # 漏寫路名：不能變成「沒有封路」
         self.assertNotIn("沒有封路", road["unnamed"]["text"])

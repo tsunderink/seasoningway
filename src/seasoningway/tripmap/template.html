@@ -1334,7 +1334,10 @@ function roadPath(a, b, express) {
       }
       if (hit) { hit.rest = len - hit.km; c.push(hit); if (hit.d < best) best = hit.d; }
     }
-    return c.filter(x => x.d <= best + snap.slack).map(x => ({ ...x, d: x.d - best }));
+    // 最近的位置是路段的一端，而且從那個路口接出去的另一段離 p 更近：p 其實過了路口，留著的話線會停在路口
+    const by = new Map(c.map(x => [x.k, x.d]));
+    const passed = (x, n) => net.adj.get(n).some(k => by.has(k) && by.get(k) < x.d - 1e-6);
+    return c.filter(x => x.d <= best + snap.slack && !(x.km < 1e-6 && passed(x, G.eu[x.k])) && !(x.rest < 1e-6 && passed(x, G.ev[x.k]))).map(x => ({ ...x, d: x.d - best }));
   };
   const from = near(a), to = near(b);
   if (!from.length || !to.length) return null;

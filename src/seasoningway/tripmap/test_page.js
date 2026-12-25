@@ -238,6 +238,8 @@ async function roadStatus(browser, url) {
       r.carriageways = await along([[35.8, 135.0], [35.80036, 135.06098]], true);
       r.fork = await along([[35.90036, 135.0], [35.9, 135.0333]], false);
       r.dual = await along([[36.0, 135.0], [36.0004, 135.03335]], false);
+      r.junction = await along([[35.8, 135.05987], [35.8, 135.06431]], true);
+      r.pastJunction = await along([[35.9, 134.9778], [35.9, 134.995]], false);
       r.detour = await page.evaluate(() => closureLine([[35.0, 135.3], [35.0, 135.32]], false));
       if (saved) {
         r.popup = await page.evaluate(() => { const l = closureLayer && closureLayer.getLayers()[1]; if (!l) return ''; l.openPopup(); return document.querySelector('.rc-pop').textContent; });
