@@ -233,6 +233,11 @@ async function roadStatus(browser, url) {
       r.via = await line([[35.4, 135.1], [35.41, 135.125], [35.4, 135.15]]);  // 平行的路比較短：靠中途點
       r.missing = await line([[35.407, 135.0], [35.407, 135.02]]);  // 封閉的路不在路網裡，旁邊有別的路
       r.hairpin = await line([[35.6, 135.0], [35.602, 135.0]]);
+      const along = (pts, express) => page.evaluate(([p, x]) => { const l = closureLine(p, x);
+        return { km: l.slice(1).reduce((a, q, i) => a + hav(l[i], q), 0), road: !!roadPath(p[0], p[1], x) }; }, [pts, express]);
+      r.carriageways = await along([[35.8, 135.0], [35.80036, 135.06098]], true);
+      r.fork = await along([[35.90036, 135.0], [35.9, 135.0333]], false);
+      r.dual = await along([[36.0, 135.0], [36.0004, 135.03335]], false);
       r.detour = await page.evaluate(() => closureLine([[35.0, 135.3], [35.0, 135.32]], false));
       if (saved) {
         r.popup = await page.evaluate(() => { const l = closureLayer && closureLayer.getLayers()[1]; if (!l) return ''; l.openPopup(); return document.querySelector('.rc-pop').textContent; });

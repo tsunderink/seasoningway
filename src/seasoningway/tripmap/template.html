@@ -1300,8 +1300,9 @@ function netRoute(a, b) {
 // 路網不收旅行期間封閉的路，繞很遠的多半是還能走的替代道路，不能標成封閉
 const CLOSURE_DETOUR = d => d * 1.5 + 1;  // 公里
 // 給的點離路多遠還接、比最近的路段遠多少也算候選（公里）。高速公路兩個方向是分開的線，最近的可能在不相通的那一邊，附近又少有別的
-// 高速公路，放寬；一般道路旁邊常有平行的路、髮夾彎的另一側，接錯就把能走的路標成封閉，所以收緊，只容許路口的誤差
-const CLOSURE_SNAP = express => express ? { max: 1, slack: .3 } : { max: .3, slack: .03 };
+// 高速公路，放寬；一般道路旁邊常有平行的路、髮夾彎的另一側，接錯就把能走的路標成封閉，所以收緊到略大於路網化簡線形的誤差（roads.py 的 SIMPLIFY_M）。
+// 差多少照原本的公里數計入路長，不加重：加重的話會為了接到最近的車道，開過封閉的終點再折回來
+const CLOSURE_SNAP = express => express ? { max: 1, slack: .3 } : { max: .3, slack: .06 };
 function closureLine(points, express) {
   const line = [];
   for (let i = 1; i < points.length; i++) {
@@ -1319,7 +1320,7 @@ function roadPath(a, b, express) {
     return { adj, edges };
   })());
   const shape = k => { const pts = [at(G.eu[k])]; for (let j = G.so[k]; j < G.so[k + 1]; j++) pts.push([G.sh[2 * j] / 1e5, G.sh[2 * j + 1] / 1e5]); pts.push(at(G.ev[k])); return pts; };
-  // p 附近的路段，和 p 在上面最近的位置：{k, d 比最近的路段多遠（加重 10 倍，走得通就用最近的）, i 在第幾小段, q 位置, km 從起點算起}。
+  // p 附近的路段，和 p 在上面最近的位置：{k, d 比最近的路段多遠, i 在第幾小段, q 位置, km 從起點算起}。
   const near = p => {
     const cos = Math.cos(p[0] * Math.PI / 180) * 111.2, c = []; let best = Infinity;
     for (const k of net.edges) {
@@ -1333,7 +1334,7 @@ function roadPath(a, b, express) {
       }
       if (hit) { hit.rest = len - hit.km; c.push(hit); if (hit.d < best) best = hit.d; }
     }
-    return c.filter(x => x.d <= best + snap.slack).map(x => ({ ...x, d: (x.d - best) * 10 }));
+    return c.filter(x => x.d <= best + snap.slack).map(x => ({ ...x, d: x.d - best }));
   };
   const from = near(a), to = near(b);
   if (!from.length || !to.length) return null;
