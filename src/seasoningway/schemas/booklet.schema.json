@@ -1,0 +1,127 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "旅行手冊：trips/<旅程>/booklet/config.json",
+  "description": "旅行手冊（booklet 指令）的標題、短文和照片。交通、時間、費用、住宿、預訂由引擎從 itinerary.json、places/、bookings.json 帶入，不寫在這裡。整個檔可以不寫：標題用旅程標題，短文用每天的行程，照片用地圖頁的。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "$schema"
+  ],
+  "properties": {
+    "$schema": {
+      "const": "https://raw.githubusercontent.com/tsunderink/seasoningway/main/src/seasoningway/schemas/booklet.schema.json"
+    },
+    "title": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 8,
+      "description": "封面大標，通常是目的地，最多 8 個字；沒寫＝旅程標題"
+    },
+    "subtitle": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 16,
+      "description": "大標下的一行，例如「紅葉四日」；日期由引擎接在下一行"
+    },
+    "lead": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 90,
+      "description": "封面照片下的開場短文，一段，最多 90 字"
+    },
+    "cover": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "file"
+      ],
+      "properties": {
+        "file": {
+          "type": "string",
+          "pattern": "^(booklet|map)/photos/(?!.*[.][.])[^\\\\]+[.](jpg|jpeg|png|webp|JPG|JPEG|PNG|WEBP)$",
+          "x-ref": "file",
+          "description": "照片檔，相對於旅程資料夾，例如 booklet/photos/temple.jpg。封面至少 1600 px 寬，其他至少 900 px"
+        },
+        "focus": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "items": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "description": "裁切時要留住的位置 [左右, 上下]，0 是左或上、1 是右或下；沒寫＝中央"
+        },
+        "credit": {
+          "type": "string",
+          "minLength": 1,
+          "description": "印在手冊上的出處：地點、作者和授權，例如「老街：作者名（CC BY-SA 4.0）」；使用者自己拍的不寫"
+        }
+      },
+      "description": "封面照片，占左頁上方約三分之二。左上角要放標題，選那裡是天空或單純背景的"
+    },
+    "days": {
+      "type": "object",
+      "propertyNames": {
+        "$ref": "common.schema.json#/$defs/date"
+      },
+      "description": "日期 → 那天的標題、短文、照片；日期要在 itinerary.json 裡",
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "minProperties": 1,
+        "properties": {
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 16,
+            "description": "那天的標題，通常是主要景點；沒寫＝地點名稱"
+          },
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "description": "怎麼玩的短文，一段，最多 120 字；行程（plan）裡要趕的時間要寫進來，寫了這段就不再顯示 plan"
+          },
+          "photos": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "file"
+              ],
+              "properties": {
+                "file": {
+                  "type": "string",
+                  "pattern": "^(booklet|map)/photos/(?!.*[.][.])[^\\\\]+[.](jpg|jpeg|png|webp|JPG|JPEG|PNG|WEBP)$",
+                  "x-ref": "file",
+                  "description": "照片檔，相對於旅程資料夾，例如 booklet/photos/temple.jpg。封面至少 1600 px 寬，其他至少 900 px"
+                },
+                "focus": {
+                  "type": "array",
+                  "minItems": 2,
+                  "maxItems": 2,
+                  "items": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1
+                  },
+                  "description": "裁切時要留住的位置 [左右, 上下]，0 是左或上、1 是右或下；沒寫＝中央"
+                },
+                "credit": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "印在手冊上的出處：地點、作者和授權，例如「老街：作者名（CC BY-SA 4.0）」；使用者自己拍的不寫"
+                }
+              }
+            },
+            "description": "那天的照片，依想用的順序；放不下的不印"
+          }
+        }
+      }
+    }
+  }
+}

@@ -27,7 +27,7 @@
 seasoningway.toml      設定：engine、format、git.mode、budget.default_currency、people.roles、publish.target
 wishlist.md            尚未成行的想法
 profile/               偏好（preferences.md）、心得（lessons.md）
-trips/<旅程代號>/      README.md、budget.json、bookings.json、itinerary.json、places/、research/、map/、cache/、published.json
+trips/<旅程代號>/      README.md、budget.json、bookings.json、itinerary.json、places/、research/、map/、booklet/、cache/、published.json
 out/                   render 的產物（.gitignore）
 .venv/                 sw.py 安裝的引擎（.gitignore）
 AGENTS.md 等轉接檔     由 init、upgrade 產生（adapters.md）
@@ -71,6 +71,7 @@ project 模式：
 | `project.py`、`migration.py` | `new`、`migrate` 與各版升級步驟 |
 | `adapters.py`、`hooks.py`、`guides.py` | `init`、`upgrade`、轉接檔；git hooks；`guide` |
 | `fetch.py`、`tripmap/` | `fetch`；地圖頁 |
+| `booklet/` | `booklet`；旅行手冊 PDF（[booklet.md](booklet.md)） |
 | `files.py` | 原子寫入與失敗還原（`write_text`、`replace_paths`）；寫入資料、產物、快取、轉接檔時使用 |
 | `schemas/`、`guides/`、`templates/` | 隨套件發布的 schema、流程說明、範本 |
 
@@ -91,6 +92,7 @@ project 模式：
 | `save --check` | 唯讀。回報未通過的驗證、未保存的改動、未 push 的 commit、缺少的 Git 作者 |
 | `fetch <旅程> <種類>` | 取得需連網的資料並寫入 `cache/`，種類見 [tripmap.md](tripmap.md#指令) |
 | `photos <旅程>` | 把地圖頁的照片縮成 WebP，見 [tripmap.md](tripmap.md#指令) |
+| `booklet <旅程>` | 驗證（同 `check`）後把旅程排成旅行手冊 PDF，寫到 `out/<旅程>/`，見 [booklet.md](booklet.md#指令) |
 | `new <旅程代號>` | 從範本建立旅程 |
 | `budget <旅程>` | 計算並印出預算合計；預算頁由 `render` 產生 |
 | `published <旅程> <版本>` | 發布後記錄來源與快取的雜湊，首次加 `--slug` |
@@ -100,7 +102,7 @@ project 模式：
 | `upgrade` | 換引擎版本後重寫轉接檔、更新 `engine`、執行 `migrate`；不保存 |
 | `hook git <事件>` | 供 git hooks 呼叫。`pre-commit`：拒絕 `out/` 的產物，對索引快照執行 `check`；`pre-push`：掃描待推送 commit 新增的行與訊息中的個資 |
 
-`fetch basemap` 缺套件時自動安裝準備底圖的 Python 套件（`pmtiles`、`numpy` 等；清單見 `fetch.BASEMAP_PYTHON`），不列為引擎的依賴：只有準備底圖用到，`numpy`、`shapely` 這類編譯套件列為依賴會讓每個 session 安裝引擎都變慢。使用者不操作終端機（第 1 節），所以由引擎代裝，不請使用者自己裝；裝不了時引擎請 agent 告訴使用者這頁沒有底圖和原因。`photos` 缺 Pillow 時同樣自動安裝，不列為依賴：只有縮照片用到；縮不了時頁面照用原檔，只是較耗流量。
+`fetch basemap` 缺套件時自動安裝準備底圖的 Python 套件（`pmtiles`、`numpy` 等；清單見 `fetch.BASEMAP_PYTHON`），不列為引擎的依賴：只有準備底圖用到，`numpy`、`shapely` 這類編譯套件列為依賴會讓每個 session 安裝引擎都變慢。使用者不操作終端機（第 1 節），所以由引擎代裝，不請使用者自己裝；裝不了時引擎請 agent 告訴使用者這頁沒有底圖和原因。`photos` 缺 Pillow 時同樣自動安裝，不列為依賴：只有縮照片用到；縮不了時頁面照用原檔，只是較耗流量。`booklet` 缺 Pillow、`mapbox-vector-tile` 時也自動安裝。
 
 ### `save`
 
@@ -118,7 +120,7 @@ project 模式：
 |---|---|---|---|
 | 來源 | 紀錄、筆記、設定 | `trips/`、`profile/` | 是 |
 | 快取（需連網取得，重抓結果未必相同） | 路線、底圖、地點 ID | `trips/<旅程>/cache/`，由 `fetch` 寫入 | 是，視同資料 |
-| 產物（可由前兩者重算） | 預算表、行程表、預訂表、總覽、地圖頁 | `out/` | 否 |
+| 產物（可由前兩者重算） | 預算表、行程表、預訂表、總覽、地圖頁、手冊 | `out/` | 否 |
 
 `out/<旅程>/` 放單趟產物，地圖與相鄰資源在其中的 `map/`。`published.json` 記錄該旅程來源與快取的 SHA-256，`check` 據此提醒尚未重新發布的改動（`publish.target = "artifact"` 時）。`migrate` 為缺少 `inputs` 的 `published.json` 補上空的 `inputs`，保留 slug 與版本：下次執行 `published` 才建立基準，在此之前 `check` 對這份紀錄提醒尚未重新發布。
 
@@ -177,6 +179,8 @@ project 模式：
 | push 後重讀遠端確認 commit 還在 | 每個容器的資料夾有自己的快取，寫完重讀多半讀到自己剛寫的版本，檢查永遠通過；等多久才夠沒有保證。改用 `sessions/*` |
 | 把 project 外做的工作事後併入 | 沒有可靠的識別方式；`init` 在沒有資料夾也沒有 `origin` 時不建立、只印出發安裝選項卡（要不要安裝、裝在哪裡）的步驟，在 project 外討論的內容整理成文字貼進 project 的對話 |
 | 底圖預先畫成圖片（以前的做法，保留給不支援 WebGL 的裝置） | 無頭 Chromium 畫一趟要十幾分鐘到一小時以上，檔數逼近一版 512 個的上限，深色要另外換色；看不到向量底圖的只有沒更新系統的很舊裝置（約 2021 年以前），它們仍看得到預覽圖、界線、地名和景點。使用者決定只留向量 |
+| 離線行程用單一 HTML 檔 | iPhone 的「檔案」預覽不執行程式，能不能用 Safari 打開本機的 HTML 沒有 Apple 文件可以確認；PDF 在「檔案」與「書籍」直接打開 |
+| 手冊的 PDF 用 Playwright 或 Python 的 PDF 套件產生 | Playwright 只多一層相依，Chromium 的 `--print-to-pdf` 就夠；Python 套件的中文斷行、字型子集與版面能力不足，或需要系統函式庫 |
 | 地圖頁整個改用 MapLibre（不用 Leaflet） | 圖釘、路線、地名避讓、拖曳排行程都建在 Leaflet 上，重寫風險大；MapLibre 只當 Leaflet 的一個底圖圖層 |
 | 向量圖磚切成很多小檔 | 一趟約 250 個檔，逼近一版 512 個的上限；claude.ai 支援 HTTP Range，合成一個檔只讀需要的部分 |
 | 山影在頁面上用地形資料即時算 | 下載量約是預先算好的半透明圖磚的 2.5 倍，打開也較慢 |
