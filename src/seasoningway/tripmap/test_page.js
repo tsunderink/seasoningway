@@ -240,6 +240,9 @@ async function roadStatus(browser, url) {
       r.dual = await along([[36.0, 135.0], [36.0004, 135.03335]], false);
       r.junction = await along([[35.8, 135.05987], [35.8, 135.06431]], true);
       r.pastJunction = await along([[35.9, 134.9778], [35.9, 134.995]], false);
+      r.crossing = await along([[35.70018, 135.00028], [35.69281, 135.0]], false);
+      r.crossingFast = await along([[35.7509, 135.00277], [35.73381, 135.0]], true);
+      r.loop = await along([[35.65022, 135.00006], [35.65, 134.99115]], false);
       r.detour = await page.evaluate(() => closureLine([[35.0, 135.3], [35.0, 135.32]], false));
       if (saved) {
         r.popup = await page.evaluate(() => { const l = closureLayer && closureLayer.getLayers()[1]; if (!l) return ''; l.openPopup(); return document.querySelector('.rc-pop').textContent; });

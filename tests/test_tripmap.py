@@ -569,7 +569,10 @@ class MapTest(unittest.TestCase):
                        21: (35.8, 134.98891), 22: (35.8, 135.06209), 23: (35.8, 135.0887),
                        24: (35.80036, 134.98891), 25: (35.80036, 135.06209), 26: (35.80036, 135.0887),
                        27: (35.9, 134.99445), 28: (35.9, 135.04441), 29: (35.9, 134.9667), 30: (35.90072, 135.00555),
-                       31: (36.0, 134.98888), 32: (36.0, 135.05558), 33: (36.0004, 134.98888), 34: (36.0004, 135.05558)}
+                       31: (36.0, 134.98888), 32: (36.0, 135.05558), 33: (36.0004, 134.98888), 34: (36.0004, 135.05558),
+                       35: (35.7, 135.0), 36: (35.68201, 135.0), 37: (35.7, 134.97785), 38: (35.7, 135.02215),
+                       39: (35.75, 135.0), 40: (35.73201, 135.0), 41: (35.75, 134.97784), 42: (35.75, 135.02216),
+                       43: (35.65, 135.0), 44: (35.65, 134.97787), 45: (35.66799, 135.02213)}
         edges = [(1, 2, 5, False, False, 1.0, []), (4, 3, 0, False, True, 2.0, [(35.001, 135.11)]),  # 高速公路是單行
                  (5, 6, 3, False, False, .91, []), (7, 6, 3, False, False, .91, []),
                  (8, 9, 3, False, False, 12.0, [(35.05, 135.31)]),  # 繞遠路的替代道路
@@ -582,7 +585,11 @@ class MapTest(unittest.TestCase):
                  (25, 24, 0, False, True, 6.6, []), (22, 25, 0, True, False, .04, []),
                  # 端點旁邊有岔路；兩個方向相距 45 公尺、附近不相通的一般道路
                  (29, 27, 1, False, False, 2.5, []), (27, 28, 1, False, False, 4.5, []), (27, 30, 3, False, False, 1.0, []),
-                 (31, 32, 1, False, True, 6.0, []), (34, 33, 1, False, True, 6.0, [])]
+                 (31, 32, 1, False, True, 6.0, []), (34, 33, 1, False, True, 6.0, []),
+                 # 丁字路口（一般道路、高速公路）；離開路口後繞一圈折回來的路
+                 (35, 36, 3, False, False, 2.0, []), (35, 37, 3, False, False, 2.0, []), (35, 38, 3, False, False, 2.0, []),
+                 (39, 40, 0, False, False, 2.0, []), (39, 41, 0, False, False, 2.0, []), (39, 42, 0, False, False, 2.0, []),
+                 (43, 44, 3, False, False, 2.0, []), (43, 45, 3, False, False, 4.5, [(35.64982, 135.00664), (35.6504, 135.00664), (35.6504, 135.0), (35.6518, 134.99668)])]
         roads.write_bin(coordinates, edges, self.trip / "cache/roads.txt")
         self.write("cache/roads.json", {"asof": "2099-01-01", "snap": {}})
         (self.trip / "map/photos").mkdir()
@@ -600,7 +607,7 @@ class MapTest(unittest.TestCase):
         for size, r in result.items():
             with self.subTest(size):
                 self.assertEqual(r["errors"], [])
-                self.assertEqual(r["roadNodes"], 34)
+                self.assertEqual(r["roadNodes"], 45)
                 self.assertNotIn("INJECTED", r["title"])
                 self.assertIn("住宿・旅館（起＝station 名稱）", r["legend"])  # config.home
                 days, spots, hotels = r["views"]["view-days"], r["views"]["view-list"], r["views"]["view-hotels"]
@@ -681,8 +688,10 @@ class MapTest(unittest.TestCase):
         self.assertEqual(fresh["via"], [[35.4, 135.1], [35.41, 135.125], [35.41, 135.125], [35.4, 135.15]])
         self.assertEqual(fresh["missing"], [[35.407, 135], [35.407, 135.02]])
         self.assertEqual(fresh["hairpin"], [[35.6, 135], [35.601, 135.006], [35.602, 135]])
-        for name, km in (("carriageways", 5.5), ("fork", 3), ("dual", 3), ("junction", .4), ("pastJunction", 1.55)):
-            # 不開過頭再折回、不畫到岔路、分開的車道也沿路畫、端點剛過路口時不停在路口
+        for name, km in (("carriageways", 5.5), ("fork", 3), ("dual", 3), ("junction", .4), ("pastJunction", 1.55),
+                         ("crossing", .8), ("crossingFast", 1.8), ("loop", .8)):
+            # 不開過頭再折回、不畫到岔路、分開的車道也沿路畫、端點剛過路口時不停在路口、
+            # 端點偏向橫向的路或折回的彎道時不多畫那一段
             self.assertAlmostEqual(fresh[name]["km"], km, delta=.045, msg=name)
             self.assertTrue(fresh[name]["road"], name)
         self.assertIn("封閉路名不明 丙～丁", road["unnamed"]["text"])  # 漏寫路名：不能變成「沒有封路」
