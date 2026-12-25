@@ -561,8 +561,11 @@ class MapTest(unittest.TestCase):
         config = json.loads((self.trip / "map/config.json").read_text(encoding="utf-8"))
         self.write("map/config.json", {**config, "notes": {"2099-01-02": "https://example.com/" + "b" * 80},  # 每天的備註也是
                                         "drive": {**config["drive"], "road_info": {"links": [{"name": "即時路況", "url": "https://example.com/live"}]}}})
-        coordinates = {1: (35.0, 135.0), 2: (35.0, 135.01), 3: (35.0, 135.1), 4: (35.0, 135.12)}
-        edges = [(1, 2, 5, False, False, 1.0, []), (4, 3, 0, False, True, 2.0, [(35.001, 135.11)])]  # 高速公路是單行
+        coordinates = {1: (35.0, 135.0), 2: (35.0, 135.01), 3: (35.0, 135.1), 4: (35.0, 135.12),
+                       5: (35.0, 135.2), 6: (35.0, 135.21), 7: (35.0, 135.22), 8: (35.0, 135.3), 9: (35.0, 135.32)}
+        edges = [(1, 2, 5, False, False, 1.0, []), (4, 3, 0, False, True, 2.0, [(35.001, 135.11)]),  # 高速公路是單行
+                 (5, 6, 3, False, False, .91, []), (7, 6, 3, False, False, .91, []),
+                 (8, 9, 3, False, False, 12.0, [(35.05, 135.31)])]  # 繞遠路的替代道路
         roads.write_bin(coordinates, edges, self.trip / "cache/roads.txt")
         self.write("cache/roads.json", {"asof": "2099-01-01", "snap": {}})
         (self.trip / "map/photos").mkdir()
@@ -580,7 +583,7 @@ class MapTest(unittest.TestCase):
         for size, r in result.items():
             with self.subTest(size):
                 self.assertEqual(r["errors"], [])
-                self.assertEqual(r["roadNodes"], 4)
+                self.assertEqual(r["roadNodes"], 9)
                 self.assertNotIn("INJECTED", r["title"])
                 self.assertIn("住宿・旅館（起＝station 名稱）", r["legend"])  # config.home
                 days, spots, hotels = r["views"]["view-days"], r["views"]["view-list"], r["views"]["view-hotels"]
@@ -652,7 +655,13 @@ class MapTest(unittest.TestCase):
         self.assertEqual((fresh["links"], fresh["late"]), (["https://example.com/notice", "https://example.com/live"], 0))
         self.assertEqual((fresh["lines"], fresh["legend"]), ([None, "8 6", None], True))
         # 沿高速公路畫，逆著單行方向也畫得出來；一般道路另外找；離路網太遠畫直線；座標壞掉只列在卡片
-        self.assertEqual(fresh["drawn"], [[[35, 135.1], [35.001, 135.11], [35, 135.12]], [[35, 135], [35, 135.01]], [[35.5, 135.5], [35.6, 135.6]], None])
+        self.assertEqual(fresh["drawn"], [[[35, 135.1], [35.001, 135.11], [35, 135.12]], [[35, 135], [35, 135.01]], [[35.5, 135.5], [35.6, 135.6]], None, None, None])
+        # 接在路段中間就切在那裡，短的封路也畫得出來；只剩繞遠路的替代道路時畫直線，不把它標成封閉
+        self.assertEqual((fresh["cut"], fresh["back"]), ([[35, 135.002], [35, 135.008]], [[35, 135.008], [35, 135.002]]))
+        self.assertEqual(fresh["across"], [[35, 135.2025], [35, 135.21], [35, 135.2175]])
+        self.assertEqual(fresh["detour"], [[35, 135.3], [35, 135.32]])
+        self.assertIn("封閉路名不明 丙～丁", road["unnamed"]["text"])  # 漏寫路名：不能變成「沒有封路」
+        self.assertNotIn("沒有封路", road["unnamed"]["text"])
         self.assertIn("封閉：甲高速 東～西", fresh["popup"])
         self.assertEqual((fresh["removed"]["lines"], fresh["removed"]["legend"]), ([], False))
         self.assertIn("路線上沒有封路", road["stale"]["text"])

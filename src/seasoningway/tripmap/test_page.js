@@ -224,6 +224,11 @@ async function roadStatus(browser, url) {
           injected: !!document.querySelector('.roads img'), wider: document.documentElement.scrollWidth - document.documentElement.clientWidth };
       });
       const r = await state();
+      // 接在路段中間、短到兩端在同一段、路網只有繞遠路的替代道路
+      r.cut = await page.evaluate(() => closureLine([[35.0, 135.002], [35.0, 135.008]], false).map(p => p.map(v => +v.toFixed(4))));
+      r.back = await page.evaluate(() => closureLine([[35.0, 135.008], [35.0, 135.002]], false).map(p => p.map(v => +v.toFixed(4))));
+      r.across = await page.evaluate(() => closureLine([[35.0, 135.2025], [35.0, 135.2175]], false).map(p => p.map(v => +v.toFixed(4))));
+      r.detour = await page.evaluate(() => closureLine([[35.0, 135.3], [35.0, 135.32]], false));
       if (saved) {
         r.popup = await page.evaluate(() => { const l = closureLayer && closureLayer.getLayers()[1]; if (!l) return ''; l.openPopup(); return document.querySelector('.rc-pop').textContent; });
         await page.evaluate(() => window.testRoads(null));
@@ -246,6 +251,7 @@ async function roadStatus(browser, url) {
     soon: await run('2098-12-28T10:00:00+09:00', null),
     fresh: await run('2099-01-02T09:00:00+09:00', saved),
     stale: await run('2099-01-03T09:00:00+09:00', { ...saved, items: [] }),
+    unnamed: await run('2099-01-02T09:00:00+09:00', { ...saved, items: [{ section: '丙～丁' }] }),
     bad: await run('2099-01-02T09:00:00+09:00', { checked: 'x', items: 'y' }),
     after: await run('2099-02-10T09:00:00+09:00', saved),
   };

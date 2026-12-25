@@ -1295,9 +1295,10 @@ function netRoute(a, b) {
   res.line.push(ends[1]);
   return ROUTES[key] = res;
 }
-// 封路路段沿路網的形狀：points 依序連起來，每段走最短的路。express 只走高速公路，其他只走一般道路
-// （兩種常常並排，混著走會畫到旁邊那條）；不分單行方向。接不上路網、或繞太遠（路網缺這條路）的那段畫直線
-const CLOSURE_SNAP = 3;  // 給的點離路網幾公里內才接
+// 封路路段沿路網的形狀：points 依序連起來，每段走最短的路，兩端切在路段上最近的位置。express 只走高速公路，其他只走一般道路
+// （兩種常常並排，混著走會畫到旁邊那條）；不分單行方向。接不上路網、或比直線繞太多就畫直線：
+// 路網不收旅行期間封閉的路，繞很遠的多半是還能走的替代道路，不能標成封閉
+const CLOSURE_SNAP = 1, CLOSURE_DETOUR = d => d * 1.5 + 1;  // 公里
 function closureLine(points, express) {
   const line = [];
   for (let i = 1; i < points.length; i++) {
@@ -1307,42 +1308,68 @@ function closureLine(points, express) {
   return line;
 }
 function roadPath(a, b, express) {
-  const G = NET, on = k => (G.cl[k] === 0) === express, at = n => [G.lat[n] / 1e5, G.lon[n] / 1e5];
+  const G = NET, at = n => [G.lat[n] / 1e5, G.lon[n] / 1e5];
   const nets = G.closureNets || (G.closureNets = {});
-  const adj = nets[express] || (nets[express] = (() => {
-    const m = new Map(), add = (u, k) => { const x = m.get(u); if (x) x.push(k); else m.set(u, [k]); };
-    for (let k = 0; k < G.eu.length; k++) if (on(k)) { add(G.eu[k], k); add(G.ev[k], k); }
-    return m;
+  const net = nets[express] || (nets[express] = (() => {
+    const adj = new Map(), edges = [], add = (n, k) => { const x = adj.get(n); if (x) x.push(k); else adj.set(n, [k]); };
+    for (let k = 0; k < G.eu.length; k++) if ((G.cl[k] === 0) === express) { edges.push(k); add(G.eu[k], k); add(G.ev[k], k); }
+    return { adj, edges };
   })());
-  // 高速公路兩個方向是分開的線，最近的路口可能在不相通的那一邊：起點、終點附近的路口都算
-  const near = p => { let best = Infinity; const c = []; for (const n of adj.keys()) { const d = hav(p, at(n)); if (d <= CLOSURE_SNAP) { c.push([n, d]); if (d < best) best = d; } }
-    return new Map(c.filter(x => x[1] <= best + .3)); };
-  const from = near(a), to = near(b), limit = hav(a, b) * 2.5 + 5;
-  if (!from.size || !to.size) return null;
-  const dist = new Map(), via = new Map(), done = new Set(), heap = [];
+  const shape = k => { const pts = [at(G.eu[k])]; for (let j = G.so[k]; j < G.so[k + 1]; j++) pts.push([G.sh[2 * j] / 1e5, G.sh[2 * j + 1] / 1e5]); pts.push(at(G.ev[k])); return pts; };
+  // p 附近的路段，和 p 在上面最近的位置：{k, d 離幾公里, i 在第幾小段, q 位置, km 從起點算起}。
+  // 高速公路兩個方向是分開的線，最近的可能在不相通的那一邊，所以差不多近的都算
+  const near = p => {
+    const cos = Math.cos(p[0] * Math.PI / 180) * 111.2, c = []; let best = Infinity;
+    for (const k of net.edges) {
+      let hit = null, len = 0, y0 = (G.lat[G.eu[k]] / 1e5 - p[0]) * 111.2, x0 = (G.lon[G.eu[k]] / 1e5 - p[1]) * cos;
+      for (let j = G.so[k], i = 0; j <= G.so[k + 1]; j++, i++) {
+        const end = j === G.so[k + 1], y1 = ((end ? G.lat[G.ev[k]] : G.sh[2 * j]) / 1e5 - p[0]) * 111.2, x1 = ((end ? G.lon[G.ev[k]] : G.sh[2 * j + 1]) / 1e5 - p[1]) * cos;
+        const dx = x1 - x0, dy = y1 - y0, l2 = dx * dx + dy * dy, t = l2 ? Math.max(0, Math.min(1, -(x0 * dx + y0 * dy) / l2)) : 0;
+        const d = Math.hypot(x0 + t * dx, y0 + t * dy), l = Math.sqrt(l2);
+        if (d <= CLOSURE_SNAP && (!hit || d < hit.d)) hit = { k, d, i, q: [p[0] + (y0 + t * dy) / 111.2, p[1] + (x0 + t * dx) / cos], km: len + t * l };
+        len += l; x0 = x1; y0 = y1;
+      }
+      if (hit) { hit.rest = len - hit.km; c.push(hit); if (hit.d < best) best = hit.d; }
+    }
+    return c.filter(x => x.d <= best + .3);
+  };
+  const from = near(a), to = near(b);
+  if (!from.length || !to.length) return null;
+  let best = CLOSURE_DETOUR(hav(a, b)), goal = null;
+  // 同一個路段上：直接切中間那段
+  for (const f of from) for (const t of to) if (f.k === t.k) { const d = Math.abs(f.km - t.km) + f.d + t.d; if (d < best) { best = d; goal = { f, t }; } }
+  const dist = new Map(), via = new Map(), done = new Set(), heap = [], ends = new Map();
   const push = (d, n) => { let j = heap.length; heap.push(null); while (j) { const q = (j - 1) >> 1; if (heap[q][0] <= d) break; heap[j] = heap[q]; j = q; } heap[j] = [d, n]; };
   const pop = () => { const top = heap[0], last = heap.pop(); if (heap.length) { let j = 0; for (;;) { let c = 2 * j + 1; if (c >= heap.length) break; if (c + 1 < heap.length && heap[c + 1][0] < heap[c][0]) c++; if (heap[c][0] >= last[0]) break; heap[j] = heap[c]; j = c; } heap[j] = last; } return top; };
-  from.forEach((d, n) => { dist.set(n, d); push(d, n); });
-  let end = -1;
+  const relax = (n, d, by) => { if (!done.has(n) && d < (dist.has(n) ? dist.get(n) : Infinity)) { dist.set(n, d); via.set(n, by); push(d, n); } };
+  for (const f of from) { relax(G.eu[f.k], f.d + f.km, f); relax(G.ev[f.k], f.d + f.rest, f); }
+  for (const t of to) for (const [n, d] of [[G.eu[t.k], t.d + t.km], [G.ev[t.k], t.d + t.rest]]) { const x = ends.get(n); if (!x || d < x.d) ends.set(n, { d, t }); }
   while (heap.length) {
     const [d, n] = pop();
+    if (d >= best) break;
     if (done.has(n)) continue; done.add(n);
-    if (d > limit) break;
-    if (to.has(n)) { end = n; break; }
-    for (const k of adj.get(n)) {
-      const m = G.eu[k] === n ? G.ev[k] : G.eu[k], x = d + G.km[k];
-      if (!done.has(m) && x < (dist.has(m) ? dist.get(m) : Infinity)) { dist.set(m, x); via.set(m, k); push(x, m); }
+    const e = ends.get(n); if (e && d + e.d < best) { best = d + e.d; goal = { n, t: e.t }; }
+    for (const k of net.adj.get(n)) relax(G.eu[k] === n ? G.ev[k] : G.eu[k], d + G.km[k], k);
+  }
+  if (!goal) return null;
+  // 路段上的一點到它的一端（toEnd：往 ev）
+  const cut = (x, toEnd) => { const pts = shape(x.k); return [x.q, ...(toEnd ? pts.slice(x.i + 1) : pts.slice(0, x.i + 1).reverse())]; };
+  let out;
+  if (goal.f) {
+    const { f, t } = goal, pts = shape(f.k);
+    out = f.km <= t.km ? [f.q, ...pts.slice(f.i + 1, t.i + 1), t.q] : [f.q, ...pts.slice(t.i + 1, f.i + 1).reverse(), t.q];
+  } else {
+    out = cut(goal.t, G.ev[goal.t.k] === goal.n);  // 從終點往回接
+    for (let n = goal.n; ;) {
+      const by = via.get(n);
+      if (typeof by === "object") { out.push(...cut(by, G.ev[by.k] === n).reverse()); break; }
+      const pts = shape(by), fwd = G.ev[by] === n;
+      out.push(...(fwd ? pts.reverse() : pts)); n = fwd ? G.eu[by] : G.ev[by];
     }
+    out.reverse();
   }
-  if (end < 0) return null;
-  const out = [at(end)];
-  for (let n = end; via.has(n);) {
-    const k = via.get(n), pts = [], back = G.ev[k] === n;  // back：這段順著走到 n
-    for (let j = G.so[k]; j < G.so[k + 1]; j++) pts.push([G.sh[2 * j] / 1e5, G.sh[2 * j + 1] / 1e5]);
-    n = back ? G.eu[k] : G.ev[k];
-    out.push(...(back ? pts.reverse() : pts), at(n));
-  }
-  return out.reverse();
+  out = out.filter((p, i) => !i || hav(p, out[i - 1]) > .001);  // 接點重複的去掉
+  return out.length > 1 ? out : null;
 }
 // 開車區段：只有取車點（pickup）到還車點（dropoff）之間畫路線、算開車時數。
 // 回傳 [第幾天, 這天的第幾站]；站的編號 0 是前一晚住處，景點從 1 起，最後是今晚住處。
@@ -1979,8 +2006,9 @@ let roadDoc = null, closureLayer = null;
 function cleanRoads(d) {
   const at = Date.parse(d && d.checked); if (!d || Number.isNaN(at) || !Array.isArray(d.items)) return null;
   const str = v => typeof v === "string" ? v.trim() : "", num = v => typeof v === "number" && Number.isFinite(v);
-  return { at, note: str(d.note), items: d.items.filter(x => x && typeof x === "object" && str(x.road)).map(x => ({
-    road: str(x.road), section: str(x.section), closed: x.state !== "restricted", express: x.express === true, reason: str(x.reason), period: str(x.period),
+  return { at, note: str(d.note), // 讀不出路名的也留著：默默丟掉的話，頁面會寫「沒有封路」
+    items: d.items.map(x => x && typeof x === "object" ? x : {}).map(x => ({
+    road: str(x.road) || "路名不明", section: str(x.section), closed: x.state !== "restricted", express: x.express === true, reason: str(x.reason), period: str(x.period),
     days: (Array.isArray(x.days) ? x.days : []).map(iso => DAYS.findIndex(y => y.iso === iso)).filter(i => i >= 0),
     points: (Array.isArray(x.points) ? x.points : []).filter(p => Array.isArray(p) && p.length === 2 && num(p[0]) && num(p[1]) && Math.abs(p[0]) <= 90 && Math.abs(p[1]) <= 180),
     source: x.source && /^https:\/\//.test(str(x.source.url)) ? { url: str(x.source.url), title: str(x.source.title) || "來源" } : null })) };
