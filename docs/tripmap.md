@@ -32,9 +32,9 @@
 | `python3 sw.py render <旅程>` | 驗證後產生 `out/<旅程>/map/`。地圖頁只由此產生，不手寫 HTML |
 | `python3 sw.py fetch <旅程> drive` | 以 OSRM 試算逐日開車，寫入 `cache/drive.txt`；改讀使用者在地圖頁排的行程見[「讀取使用者在頁面上的資料」](#讀取使用者在頁面上的資料) |
 | `python3 sw.py fetch <旅程> roads --pbf <檔案>` | 以已擷取旅程範圍的 OSM PBF 建路網。須另外安裝 `osmium` |
-| `python3 sw.py fetch <旅程> basemap` | 準備向量底圖，哪個地區都能做，約半分鐘。範圍、地名語言見 map schema 的 `basemap`，鐵路與建置日期的選項見 `--help`；用 `--rail` 時出處寫進 `basemap.credits`。Protomaps 每日建置只保留最近幾天，預設用最近的一個。抓的圖磚分四組：外圍（頁面 z4–7）、細緻（到 z12，最多 400 塊，超過就降低最大縮放）、景點附近 1.5 公里（到 z15，連同其他三組和鐵路整個檔最多 16 MB，超過時從最大縮放往下減）、山影（z5–9）。手寫的 `fine_zooms` 讓整個檔超過 25 MB（轉成 base64 會超過發布工具一個檔 32 MiB 的上限）時擋下，不寫出檔案。圖磚只留頁面畫得到的圖層與屬性；鐵路簡化後另存一份 GeoJSON。另外畫一張模糊預覽圖，內嵌在頁面裡 |
+| `python3 sw.py fetch <旅程> basemap` | 準備向量底圖，哪個地區都能做，約半分鐘。範圍、地名語言見 map schema 的 `basemap`，鐵路與建置日期的選項見 `--help`；用 `--rail` 時出處寫進 `basemap.credits`。Protomaps 每日建置只保留最近幾天，預設用最近的一個。抓的圖磚分四組：外圍（頁面 z4–7）、細緻（到 z12，最多 400 塊，超過就降低最大縮放）、景點附近 1.5 公里（到 z15，連同其他三組和鐵路整個檔最多 16 MB，超過時從最大縮放往下減）、山影（z5–9）。整個檔（四組圖磚加鐵路）超過 25 MB（轉成 base64 會超過發布工具一個檔 32 MiB 的上限）時擋下，不寫出檔案（多半是手寫的縮放或範圍太大）。圖磚只留頁面畫得到的圖層與屬性；鐵路簡化後另存一份 GeoJSON。另外畫一張模糊預覽圖，內嵌在頁面裡 |
 | `python3 sw.py photos <旅程>` | 把 `photos.json` 列的照片縮成 720 px 寬的 WebP（品質 30，使用者看過對比圖後選定），改寫 `photos.json` 的檔名；已是夠小的 WebP 就不動。原本 900 px 的 JPEG 每張約 120 KB，縮後約 35 KB。缺 Pillow 時自動安裝。`render` 對還沒縮的照片提醒 |
-| `python3 sw.py fetch <旅程> place-ids --ids <ID …>` | 查指定地點的 Place ID；只查排進行程的點（demo key 額度有限）；一次最多 50 個，超過就一個都不查。每查到一個就存進快取，中途出錯時錯誤訊息列出還沒查的點，接著只查那些。其他選取方式與接受較遠候選的參數見 `python3 sw.py fetch <旅程> place-ids --help`。金鑰取自環境變數 `GOOG_MAPS_DEMO_KEY`，未設定時由環境的網路密鑰補上。查完重新 `render` 並發布 |
+| `python3 sw.py fetch <旅程> place-ids --ids <ID …>` | 查指定地點的 Place ID；只查排進行程的點（demo key 額度有限）；一次最多 50 個，超過就一個都不查。每查到一個就存進快取，中途出錯時錯誤訊息列出還沒查的點（連同原本的 `--accept`），接著只查那些。其他選取方式與接受較遠候選的參數見 `python3 sw.py fetch <旅程> place-ids --help`。金鑰取自環境變數 `GOOG_MAPS_DEMO_KEY`，未設定時由環境的網路密鑰補上。查完重新 `render` 並發布 |
 
 底圖工具的需求：網路。開始前一次檢查 `build.protomaps.com`、`s3.amazonaws.com`（山影的高程）連不連得到，被擋的一次列出（雲端環境要使用者加進網路允許清單）。缺的 Python 套件 `pmtiles shapely mapbox-vector-tile requests pillow numpy` 由 `fetch basemap` 自動裝進執行引擎的環境；下載的原始圖磚快取在工作目錄（`--work`，預設見 `--help`）。不需要 Node 或瀏覽器。細節見 [basemap_tiles.py](../src/seasoningway/tripmap/basemap_tiles.py)。
 

@@ -32,7 +32,8 @@ try { swTemplate(swSaved); } catch (e) {}  // 出錯也要讓頁面照常顯示�
 // 主機不支援 Range（回 200）時整個檔下載一次再切。頁面一開就開始讀第一個畫面要的圖磚，和繪圖程式（MapLibre，約 220 KB）同時下載
 const BASE = /*__BASE__*/null;
 const SWB = BASE && BASE.vector ? (() => {
-  const T = { ok: 0, fail: 0, hit: 0, reqs: 0, drawn: 0 }, KEY = BASE.store + ":base/data.txt#" + BASE.v + "/", FILE = "base/data.txt";
+  // gone：主機說沒有這個檔（404、410），或直接打開檔案（file: 讀不了其他檔）：再試也沒用
+  const T = { ok: 0, fail: 0, hit: 0, reqs: 0, drawn: 0, gone: location.protocol === "file:" }, KEY = BASE.store + ":base/data.txt#" + BASE.v + "/", FILE = "base/data.txt";
   const db = new Promise(res => {
     try { const q = indexedDB.open("seasoningway-files", 1); q.onupgradeneeded = () => q.result.createObjectStore("files"); q.onsuccess = () => res(q.result); q.onerror = q.onblocked = () => res(null); }
     catch (e) { res(null); }
@@ -68,6 +69,7 @@ const SWB = BASE && BASE.vector ? (() => {
     const a = g[0][1], b = Math.max(...g.map(it => it[1] + pad(it[2]))), ctl = new AbortController();
     let r = null;
     try { r = await fetch(FILE, { headers: { Range: "bytes=" + a / 3 * 4 + "-" + (b / 3 * 4 - 1) }, signal: ctl.signal }); } catch (e) {}
+    if (r) T.gone = r.status === 404 || r.status === 410;
     if (r && r.status === 200) {  // 不支援 Range：第一個回來的整個讀完，其他的取消
       if (whole) ctl.abort(); else whole = r.text().then(t => t || Promise.reject());
       return fromWhole(g);
@@ -90,13 +92,17 @@ const SWB = BASE && BASE.vector ? (() => {
     }
     groups.forEach(read);
   }
-  // 第一個畫面：照地圖頁打開時「全程」的範圍（BASE.start）和地圖框的大小（桌面在左、手機在上）估縮放，先讀那幾張圖磚、山影和鐵路
+  // 第一個畫面：照地圖頁打開時「全程」的範圍（BASE.start）和地圖框的大小（桌面在左、手機在上）估縮放和中心，先讀那幾張圖磚、山影和鐵路。
+  // 算法和 fitAll、fitMinZoom 相同：邊距左右 24＋68、上下各 24（中心因此偏右 22），縮放取 0.25 的倍數、最多 10、至少填滿外圍範圍，不超出外圍範圍
   try {
     const desk = innerWidth >= 960, W = desk ? innerWidth - Math.min(Math.max(380, innerWidth * .42), 620) : innerWidth;
-    const H = desk ? innerHeight - 96 : Math.max(200, innerHeight * .36);
+    const H = desk ? innerHeight - 52 : Math.max(200, innerHeight * .36);
     const mx = lon => (lon + 180) / 360, my = lat => { const s = Math.sin(lat * Math.PI / 180); return .5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI); };
-    const [w, s, e, n] = BASE.start, cx = (mx(w) + mx(e)) / 2, cy = (my(n) + my(s)) / 2;
-    const z = Math.min(Math.log2((W - 92) / (Math.max(mx(e) - mx(w), 1e-6) * 256)), Math.log2((H - 48) / (Math.max(my(s) - my(n), 1e-6) * 256)), 10) - 1;
+    const [w, s, e, n] = BASE.start, B = BASE.wide, bx = mx(B.west), by = my(B.north), bw = mx(B.east) - bx, bh = my(B.south) - by;
+    const fit = Math.min(Math.log2((W - 92) / (Math.max(mx(e) - mx(w), 1e-6) * 256)), Math.log2((H - 48) / (Math.max(my(s) - my(n), 1e-6) * 256)), 10);
+    const z = Math.max(Math.floor(fit * 4) / 4, Math.ceil(Math.log2(Math.max(W / bw, H / bh) / 256) * 4) / 4) - 1;
+    const world = 512 * 2 ** z, inside = (c, a, size, half) => Math.max(a + half, Math.min(a + size - half, c));
+    const cx = inside((mx(w) + mx(e)) / 2 + 22 / world, bx, bw, W / 2 / world), cy = inside((my(n) + my(s)) / 2, by, bh, H / 2 / world);
     const ids = [];
     const cover = (set, tz) => {
       const px = 512 * 2 ** (z - tz), n2 = 2 ** tz;
@@ -309,7 +315,6 @@ main { padding: 0 12px 40px; display: grid; grid-template-columns: minmax(0, 1fr
 .detail .verdict .who { font-size: 13px; color: var(--muted); }
 .detail .verdict p { font-size: 16px; font-weight: 700; line-height: 1.5; margin-top: 5px; text-wrap: pretty; }
 .detail .what { margin-bottom: 12px; text-wrap: pretty; }
-.detail { overflow-wrap: anywhere; }
 .detail .sec { border-top: 1px solid var(--rule); padding: 11px 0; }
 .detail .sec > h3 { font-size: 13px; font-weight: 700; color: var(--muted); margin: 0 0 4px; }
 .detail .sec.booked .kv + .kv { margin-top: 14px; }
@@ -317,8 +322,8 @@ main { padding: 0 12px 40px; display: grid; grid-template-columns: minmax(0, 1fr
 .watch li { margin: 2px 0; }
 /* 實用資訊：左欄項目名稱（最寬 5.5 個字，再長就折行），右欄是值；值不拉到整張卡寬，金額才不會離名稱太遠 */
 .kv { margin: 0; display: grid; grid-template-columns: fit-content(5.5em) minmax(0, 1fr); gap: 7px 10px; line-height: 1.5; }
-.kv dt { color: var(--muted); font-size: 13px; padding-top: 2px; min-width: 58px; overflow-wrap: anywhere; }
-.kv dd { margin: 0; font-variant-numeric: tabular-nums; max-width: 22em; overflow-wrap: anywhere; }
+.kv dt { color: var(--muted); font-size: 13px; padding-top: 2px; min-width: 58px; }
+.kv dd { margin: 0; font-variant-numeric: tabular-nums; max-width: 22em; }
 .kv dd small, .kv .cond { color: var(--muted); font-size: 13px; }
 .kv .cond { display: block; line-height: 1.5; }
 /* 一個項目有好幾個選項：一行一個，名稱在左、金額或時間靠右，條件在下一行 */
@@ -520,7 +525,7 @@ body.dragging .tchip { border-style: dashed; border-color: color-mix(in srgb, va
 .slist { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; margin: 0 -4px; padding: 0 4px; }
 .srow { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-top: 1px solid var(--rule); }
 .srow .sd { flex: 1; min-width: 0; font-size: 14px; line-height: 1.35; }
-.srow .sd small { display: block; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+.srow .sd small { display: block; color: var(--muted); font-size: 12px; }
 .srow.cur .sd { color: var(--accent); font-weight: 600; }
 .sheet button.sb { font: inherit; font-size: 13px; min-height: 34px; border: 1px solid var(--rule); background: var(--surface); color: var(--ink); border-radius: 999px; padding: 4px 12px; cursor: pointer; white-space: nowrap; }
 .sheet button.sb.pri { border-color: color-mix(in srgb, var(--accent) 50%, var(--rule)); color: var(--accent); font-weight: 600; }
@@ -898,11 +903,13 @@ const fileKey = (url, v) => DATA.page.storage + ":" + url + "#" + v;
 // 回傳可以放進 src 的網址：存過的用 blob: 網址，沒存過的下載後存起來；都不行就用原本的網址。
 // 只存圖片：主機對不存在的路徑回 200 的錯誤頁時，存了就一直用那份。
 // 每個檔只建一個 blob: 網址，再要時沿用；不 revoke：畫面上的照片還在用，數量最多是這一版的照片數
-const fileURLs = new Map();
-function cachedURL(url, v) {
-  const key = fileKey(url, v);
-  if (!fileURLs.has(key)) fileURLs.set(key, (async () => {
-    const saved = await fileStore("readonly", s => s.get(key));
+// bad：上次拿到、但顯示不出來的網址（存著的檔壞了）：不用存著的，重新下載並蓋掉；幾張圖用同一個檔時只重新下載一次
+const fileURLs = new Map(), badURLs = new Set();
+function cachedURL(url, v, bad) {
+  const key = fileKey(url, v), again = !!bad && !badURLs.has(bad);
+  if (again) badURLs.add(bad);
+  if (again || !fileURLs.has(key)) fileURLs.set(key, (async () => {
+    const saved = again ? null : await fileStore("readonly", s => s.get(key));
     if (saved instanceof Blob) return URL.createObjectURL(saved);
     try {
       const r = await fetch(url); if (!r.ok) return url;
@@ -935,7 +942,7 @@ else document.getElementById("tiles-date").textContent = BASE.date;
 // 底圖兩層範圍：外圍（拉遠看全程）上面疊細緻（景點所在的地區）
 const FB = BASE.fine, FBOUNDS = [[FB.south, FB.west], [FB.north, FB.east]];
 const WB = BASE.wide, WBOUNDS = [[WB.south, WB.west], [WB.north, WB.east]];
-// 可以放大到最細的向量圖磚（地圖頁縮放＝向量縮放＋1）再多一級
+// 最多放大到最細的圖磚再多一級：BASE.max 是向量縮放，地圖頁的縮放是它＋1，再多一級就是＋2
 const map = L.map("map", { zoomControl: false, attributionControl: false, minZoom: 4, maxZoom: BASE.blank ? 12 : Math.max(12, BASE.max + 2), zoomSnap: 0.25, zoomDelta: 0.5,
   maxBounds: WBOUNDS, maxBoundsViscosity: 1 }).setView([PAGE.view.lat, PAGE.view.lon], PAGE.view.zoom);
 // 最小縮放＝外圍底圖剛好填滿地圖框，不會看到底圖邊緣。比現在還大時先不用動畫放大：setMinZoom 自己放大會用動畫，
@@ -1078,10 +1085,13 @@ function startGL() {
   const gl2 = (() => { try { const c = document.createElement("canvas"); return !!(c.getContext("webgl2") || c.getContext("webgl")); } catch (e) { return false; } })();
   if (swGL.state !== "ok" || !gl2 || typeof DecompressionStream === "undefined") return endLoading(false);
   // 讀不到的圖磚等一下再讀（網路一時斷掉）：MapLibre 不會重新要出錯的圖磚，在這裡放棄的話那塊一直空著
-  const getRetry = async id => { for (const wait of [1000, 3000, 8000, 0]) { const v = await SWB.get(id); if (v !== undefined || !wait) return v;
-    await new Promise(r => setTimeout(r, wait)); } };
-  maplibregl.addProtocol("sw", async params => {
-    const m = params.url.match(/^sw:\/\/(\w)\/(\d+)\/(\d+)\/(\d+)$/), v = m && await getRetry(m[1] + "/" + m[2] + "/" + m[3] + "/" + m[4]);
+  // 沒有底圖檔、或圖磚已經移出畫面（MapLibre 取消，signal）就不再試
+  const getRetry = async (id, signal) => { for (const wait of [1000, 3000, 8000, 0]) {
+    const v = await SWB.get(id); if (v !== undefined || !wait || SWB.T.gone || (signal && signal.aborted)) return v;
+    await new Promise(r => { const t = setTimeout(r, wait); if (signal) signal.addEventListener("abort", () => { clearTimeout(t); r(); }, { once: true }); });
+    if (signal && signal.aborted) return undefined; } };
+  maplibregl.addProtocol("sw", async (params, ctl) => {
+    const m = params.url.match(/^sw:\/\/(\w)\/(\d+)\/(\d+)\/(\d+)$/), v = m && await getRetry(m[1] + "/" + m[2] + "/" + m[3] + "/" + m[4], ctl && ctl.signal);
     if (v === undefined) throw new Error("讀不到底圖");
     SWB.T.drawn++;
     if (m[1] === "h") return { data: (v || BLANK_PNG).slice().buffer };
@@ -1550,7 +1560,9 @@ function fillMini(c) {
   showPhotos(body);
 }
 function showPhotos(el) {
-  el.querySelectorAll("img[data-src]").forEach(img => { const url = img.dataset.src; img.removeAttribute("data-src"); cachedURL(url, img.dataset.v).then(u => { img.src = u; }); });
+  el.querySelectorAll("img[data-src]").forEach(img => { const url = img.dataset.src; img.removeAttribute("data-src"); cachedURL(url, img.dataset.v).then(u => {
+    if (u.startsWith("blob:")) img.addEventListener("error", () => cachedURL(url, img.dataset.v, u).then(n => { img.src = n; }), { once: true });
+    img.src = u; }); });
 }
 // 刪掉存著、但這一版頁面已經不用的照片和底圖（換掉或刪除的）：只看這趟旅程的，別的旅程的檔不動。
 // 新舊兩版頁面可能交替打開（例如舊版的分頁還開著），所以不用的檔要 PRUNE_DAYS 天都沒有任何一版用到才刪，
@@ -2332,30 +2344,46 @@ function paintStars() {
   document.querySelectorAll("[data-starcount]").forEach(el => { el.textContent = starSet.size; });
   document.querySelectorAll("[data-grpstar]").forEach(el => { const n = [...starSet].filter(id => byId[id] && grpKey(byId[id]) === el.dataset.grpstar).length; el.textContent = n ? "★ " + n : ""; });
 }
+// 資料庫文件的更新時間（毫秒）：照時間比，不照字串（有沒有毫秒、時區寫法不同都一樣）；不是字串、沒有或看不懂的當成最舊
+const docTime = x => { const t = typeof x === "string" ? Date.parse(x) : NaN; return Number.isFinite(t) ? t : -Infinity; };
+// 寫入資料庫的一份文件：一次只寫一筆，寫的時候又改了就接著寫最新的；暫時連不上（unavailable）隔一下再試一次，等待時也算還在寫。
+// SET_TIMEOUT 內沒回應當成失敗，之後的改動才寫得進去
+const SET_TIMEOUT = 15000;
+function docPusher(o) {
+  let busy = false, again = false;
+  const write = () => new Promise((ok, no) => { const t = setTimeout(() => no(new Error("寫入逾時")), SET_TIMEOUT);
+    Promise.resolve(o.ref().set(o.doc())).then(ok, no).finally(() => clearTimeout(t)); });
+  return async () => {
+    if (!o.ref()) return;
+    if (busy) { again = true; return; }
+    busy = true;
+    do {
+      again = false; o.ui("同步中…");
+      let error = null;
+      for (const retry of [false, true]) {
+        try { error = null; await write(); break; } catch (e) { error = e || {}; }
+        if (retry || error.code !== "unavailable") break;
+        await new Promise(r => setTimeout(r, 1200 + Math.random() * 1200)); again = false;  // 重試時寫的就是最新的
+      }
+      if (!again) o.ui(error ? "同步失敗，" + o.what + "先存在這個瀏覽器" : "已同步到 claude.ai，Claude 讀得到");
+    } while (again);
+    busy = false;
+  };
+}
 // 星號同步：在 claude.ai 上存進 artifact 資料庫；其他地方打開只存在瀏覽器
-let starRef = null, starBusy = false, starAgain = false, starTimer = 0, syncText = "星號存在這個瀏覽器";
+let starRef = null, starTimer = 0, syncText = "星號存在這個瀏覽器";
 function syncUI(t) { syncText = t; const el = document.getElementById("starsync"); if (el) el.textContent = t; }
 function saveStarsLocal() { try { localStorage.setItem(SK + "stars", JSON.stringify([...starSet])); localStorage.setItem(SK + "stars-at", starAt); } catch (e) {} }
 function queuePush() { if (!starRef) return; clearTimeout(starTimer); starTimer = setTimeout(pushStars, 700); }  // 連按幾下只寫一次
-async function pushStars(retry) {
-  if (!starRef) return;
-  if (starBusy) { starAgain = true; return; }
-  starBusy = true; syncUI("同步中…");
-  let again = false;
-  try { await starRef.set({ ids: [...starSet].sort(), updated: starAt }); syncUI("已同步到 claude.ai，Claude 讀得到"); }
-  catch (e) { if (e && e.code === "unavailable" && !retry) again = true; else syncUI("同步失敗，星號先存在這個瀏覽器"); }
-  starBusy = false;
-  if (again) setTimeout(() => pushStars(true), 1200 + Math.random() * 1200);
-  else if (starAgain) { starAgain = false; pushStars(); }
-}
+const pushStars = docPusher({ what: "星號", ui: syncUI, ref: () => starRef, doc: () => ({ ids: [...starSet].sort(), updated: starAt }) });
 function remoteStars(d) {
-  if (!d || !Array.isArray(d.ids) || String(d.updated || "") <= starAt) return false;
+  if (!d || !Array.isArray(d.ids) || docTime(d.updated) <= docTime(starAt)) return false;
   starSet = new Set(d.ids.filter(id => byId[id])); starAt = String(d.updated); saveStarsLocal();
   if (starOnly) keepPlace(() => render()); else { paintStars(); catsUI(); }
   return true;
 }
 // 行程同步：同星號（plan/itinerary）
-let planRef = null, planBusy = false, planAgain = false, planTimer = 0, planSyncText = "行程存在這個瀏覽器";
+let planRef = null, planTimer = 0, planSyncText = "行程存在這個瀏覽器";
 function planSyncUI(t) { planSyncText = t; const el = document.getElementById("plansync"); if (el) el.textContent = t; }
 function savePlanLocal() { hasSavedPlan = true; try { localStorage.setItem(SK + "plan", JSON.stringify(plan)); } catch (e) {} }
 function planDoc() {  // 資料庫裡的格式：days 以日期為鍵，{ids: 景點 id（照順序）, stay: 住宿 id}；沒排東西的天不存
@@ -2364,19 +2392,9 @@ function planDoc() {  // 資料庫裡的格式：days 以日期為鍵，{ids: �
   return { days, updated: plan.updated };
 }
 function queuePlanPush() { if (!planRef) return; clearTimeout(planTimer); planTimer = setTimeout(pushPlan, 700); }
-async function pushPlan(retry) {
-  if (!planRef) return;
-  if (planBusy) { planAgain = true; return; }
-  planBusy = true; planSyncUI("同步中…");
-  let again = false;
-  try { await planRef.set(planDoc()); planSyncUI("已同步到 claude.ai，Claude 讀得到"); }
-  catch (e) { if (e && e.code === "unavailable" && !retry) again = true; else planSyncUI("同步失敗，行程先存在這個瀏覽器"); }
-  planBusy = false;
-  if (again) setTimeout(() => pushPlan(true), 1200 + Math.random() * 1200);
-  else if (planAgain) { planAgain = false; pushPlan(); }
-}
+const pushPlan = docPusher({ what: "行程", ui: planSyncUI, ref: () => planRef, doc: planDoc });
 function remotePlan(d) {
-  if (!d || typeof d.days !== "object" || (hasSavedPlan && String(d.updated || "") <= plan.updated)) return false;
+  if (!d || typeof d.days !== "object" || (hasSavedPlan && docTime(d.updated) <= docTime(plan.updated))) return false;
   if (drag) { setTimeout(() => remotePlan(d), 800); return false; }  // 拖曳中先不換
   plan = cleanPlan(d); savePlanLocal(); afterPlanChange();
   return true;
@@ -2390,9 +2408,13 @@ async function connectDoc(db, path, o) {
     const d = snap.exists ? snap.data() : null;
     o.setRef(ref);
     if (o.remote(d)) o.ui("已同步到 claude.ai，Claude 讀得到");
-    else if ((!d && o.hasLocal()) || (d && (o.older ? o.older(d) : String(d.updated || "") < o.at()))) o.push();  // 瀏覽器裡的比較新
+    else if ((!d && o.hasLocal()) || (d && docTime(d.updated) < docTime(o.at()))) o.push();  // 瀏覽器裡的比較新
     else o.ui("已連上 claude.ai，Claude 讀得到");
-    ref.onSnapshot(x => { if (!x.metadata.hasPendingWrites && x.exists) o.remote(x.data()); }, () => {});  // 別的裝置改了
+    ref.onSnapshot(x => {  // 別的裝置改了：照它換；換了、或和這裡記著的同一份，之前寫入失敗的說明就改回已同步
+      if (x.metadata.hasPendingWrites || !x.exists) return;
+      const now = x.data();
+      if (o.remote(now) || (now && docTime(now.updated) === docTime(o.at()))) o.ui("已同步到 claude.ai，Claude 讀得到");
+    }, () => {});
   } catch (e) { clearTimeout(timer); o.ui("連不上 claude.ai，" + o.what + "只存在這個瀏覽器"); }
 }
 (async () => {
@@ -2400,8 +2422,8 @@ async function connectDoc(db, path, o) {
   let db = null;
   try { db = await window.claude.use("db"); } catch (e) {}
   if (!db) return;
-  connectDoc(db, "plan/stars", { what: "星號", ui: syncUI, setRef: r => { starRef = r; }, remote: remoteStars, hasLocal: () => starSet.size > 0, at: () => starAt, push: () => pushStars() });
-  connectDoc(db, "plan/itinerary", { what: "行程", ui: planSyncUI, setRef: r => { planRef = r; }, remote: remotePlan, hasLocal: () => hasSavedPlan && Object.keys(planDoc().days).length > 0, at: () => plan.updated, push: () => pushPlan() });
+  connectDoc(db, "plan/stars", { what: "星號", ui: syncUI, setRef: r => { starRef = r; }, remote: remoteStars, hasLocal: () => starSet.size > 0, at: () => starAt, push: pushStars });
+  connectDoc(db, "plan/itinerary", { what: "行程", ui: planSyncUI, setRef: r => { planRef = r; }, remote: remotePlan, hasLocal: () => hasSavedPlan && Object.keys(planDoc().days).length > 0, at: () => plan.updated, push: pushPlan });
 })();
 function planText() {
   const out = [PAGE.short + "：我的行程" + (DRIVES ? "（開車時數是" + (NET ? "沿 OpenStreetMap 道路估算，不含塞車、天候" : "直線估算") + "）" : "")];
@@ -2692,22 +2714,16 @@ new MutationObserver(rerender).observe(document.documentElement, { attributes: t
   const btn = document.getElementById("appear-btn"), pop = document.getElementById("appear-pop"), root = document.documentElement, loNote = document.getElementById("lo-note");
   const groups = [...pop.querySelectorAll('[role="radiogroup"]')].map(g => [...g.querySelectorAll('[role="radio"]')]);
   const AT = "seasoningway-appearance-at";
-  let lookAt = "", lookRef = null, lookTimer = 0, lookBusy = false, lookAgain = false;
-  try { lookAt = localStorage.getItem(AT) || ((swTheme || swSaved) ? "1970-01-01T00:00:00.000Z" : ""); } catch (e) {}  // 這版以前選的：當成最舊的
+  let lookAt = "", lookRef = null, lookTimer = 0, lookEarly = false;  // lookEarly：還沒連上資料庫時選過
+  try { lookAt = localStorage.getItem(AT) || ((swTheme || swSaved) ? "1970-01-01T00:00:00.000Z" : ""); } catch (e) {}  // 這版以前選的：當成 1970，比沒有時間的新、比這版選的舊。以前選了「跟隨系統＋標準」的裝置沒留下任何紀錄，和全新的裝置分不出來，會照資料庫的換（刻意接受）
   const lookDoc = () => ({ theme: swTheme || "auto", template: root.getAttribute("data-template") || "", updated: lookAt });
-  async function pushLook(retry) {  // 同一份文件一次只寫一筆；暫時連不上就再試一次，失敗時說明改回只存在瀏覽器
-    if (!lookRef) return;
-    if (lookBusy) { lookAgain = true; return; }
-    lookBusy = true;
-    let again = false;
-    try { await lookRef.set(lookDoc()); lookUI("已同步"); }
-    catch (e) { if (e && e.code === "unavailable" && !retry) again = true; else lookUI("同步失敗"); }
-    lookBusy = false;
-    if (again) setTimeout(() => pushLook(true), 1200 + Math.random() * 1200);
-    else if (lookAgain) { lookAgain = false; pushLook(); }
-  }
-  const lookUI = t => { document.getElementById("look-note").textContent = t.startsWith("已") ? "記在 claude.ai 上，用其他裝置打開這頁也一樣。" : "記在這台裝置的瀏覽器裡。"; };
-  const queueLook = () => { if (!lookRef) return; clearTimeout(lookTimer); lookTimer = setTimeout(pushLook, 700); };
+  // 說明只在真的存進資料庫後才說記在 claude.ai：連上了但還沒選過、正在寫、寫不進去的各有說法
+  const lookUI = t => { document.getElementById("look-note").textContent =
+    t.startsWith("已同步") || (t.startsWith("已連上") && lookAt) ? "記在 claude.ai 上，用其他裝置打開這頁也一樣。"
+      : t.startsWith("已連上") ? "選了會記在 claude.ai 上，用其他裝置打開這頁也一樣。"
+        : t.startsWith("同步中") ? "正在存到 claude.ai…" : "記在這台裝置的瀏覽器裡。"; };
+  const pushLook = docPusher({ what: "外觀", ui: lookUI, ref: () => lookRef, doc: lookDoc });
+  const queueLook = () => { if (!lookRef) { lookEarly = true; return; } lookUI("同步中"); clearTimeout(lookTimer); lookTimer = setTimeout(pushLook, 700); };
   const sync = () => { const m = root.getAttribute("data-sw-theme") || "auto", t = root.getAttribute("data-template") || "";
     groups.flat().forEach(b => { const on = b.dataset.mode !== undefined ? b.dataset.mode === m : b.dataset.tpl === t;
       b.setAttribute("aria-checked", String(on)); b.tabIndex = on ? 0 : -1; });
@@ -2724,14 +2740,14 @@ new MutationObserver(rerender).observe(document.documentElement, { attributes: t
       try { if (t) localStorage.setItem("seasoningway-template", t); else localStorage.removeItem("seasoningway-template"); } catch (e) {}
       map.invalidateSize();
     }
-    // 比目前記著的（可能是時鐘較快的另一台裝置寫的）晚，這次選的才算最新
-    lookAt = new Date(Math.max(Date.now(), lookTime(lookAt) + 1)).toISOString(); try { localStorage.setItem(AT, lookAt); } catch (e) {}
-    queueLook(); sync(); b.focus(); };
+    stampLook(lookAt); queueLook(); sync(); b.focus(); };
+  // 選的時間：比 after（目前記著的，可能是時鐘較快的另一台裝置寫的）晚，這次選的才算最新
+  const stampLook = after => { lookAt = new Date(Math.max(Date.now(), docTime(after) + 1)).toISOString(); try { localStorage.setItem(AT, lookAt); } catch (e) {} };
   // 資料庫裡的比較新（另一台裝置選的，或這台的瀏覽器沒留住）：照它換
-  // 新舊照時間比，不照字串（有沒有毫秒都一樣）；沒有或看不懂的時間比 1970（這版以前選的）還舊
-  const lookTime = x => { const t = Date.parse(x); return Number.isFinite(t) ? t : -1; };
+  // 還沒連上時在這頁選過的，連上後一律算最新，不被時鐘較快的裝置寫的蓋掉
   const remoteLook = d => {
-    if (!d || lookTime(d.updated) <= lookTime(lookAt)) return false;
+    if (lookEarly) { lookEarly = false; if (d && docTime(d.updated) >= docTime(lookAt)) stampLook(d.updated); }
+    if (!d || docTime(d.updated) <= docTime(lookAt)) return false;
     const m = ["light", "dark"].includes(d.theme) ? d.theme : null, t = Object.prototype.hasOwnProperty.call(SW_TEMPLATES, d.template) ? d.template : null;
     swTheme = m; lookAt = String(d.updated);
     try {
@@ -2754,8 +2770,9 @@ new MutationObserver(rerender).observe(document.documentElement, { attributes: t
   pop.addEventListener("focusout", e => { if (e.relatedTarget && !pop.contains(e.relatedTarget) && !btn.contains(e.relatedTarget)) show(false); });
   // passive：iPad 上非 passive 的 pointerdown 會讓捲動先等網頁回應（見拖曳把手那段）
   document.addEventListener("pointerdown", e => { if (!pop.hidden && !pop.contains(e.target) && !btn.contains(e.target)) show(false); }, { passive: true });
-  // 同一個瀏覽器的其他分頁改了外觀：跟著換
+  // 同一個瀏覽器的其他分頁改了外觀：跟著換。只有選的時間變了（選了同一個）時記下時間就好
   addEventListener("storage", e => {
+    if (e.key === AT) { lookAt = e.newValue || lookAt; return; }
     if (e.key !== null && e.key !== "seasoningway-theme" && e.key !== "seasoningway-template") return;
     let t = null; try { swTheme = localStorage.getItem("seasoningway-theme"); t = localStorage.getItem("seasoningway-template"); } catch (err) { return; }
     try { lookAt = localStorage.getItem(AT) || lookAt; } catch (err) {}
@@ -2767,7 +2784,7 @@ new MutationObserver(rerender).observe(document.documentElement, { attributes: t
     let db = null;
     try { db = await window.claude.use("db"); } catch (e) {}
     if (!db) return;
-    connectDoc(db, "prefs/appearance", { what: "外觀", setRef: r => { lookRef = r; }, remote: remoteLook, hasLocal: () => !!lookAt, at: () => lookAt, older: d => lookTime(d.updated) < lookTime(lookAt), push: () => pushLook(), ui: lookUI });
+    connectDoc(db, "prefs/appearance", { what: "外觀", setRef: r => { lookRef = r; }, remote: remoteLook, hasLocal: () => !!lookAt, at: () => lookAt, push: pushLook, ui: lookUI });
   })();
 }
 setTimeout(pruneFiles, 5000);  // 頁面顯示好再整理，不跟開頁搶時間

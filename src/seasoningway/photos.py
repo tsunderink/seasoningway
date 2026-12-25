@@ -84,7 +84,7 @@ def cmd_photos(args: argparse.Namespace, root: Path, today: date) -> int:
         before = after = changed = 0
         listed = {PurePosixPath(p["file"]).as_posix().casefold() for p in photos.values()}
         names = {}  # 轉成的 WebP（不分大小寫，Windows、macOS 的檔案系統不分）→ 原檔
-        done = {}  # 已處理的原檔（以檔案系統的編號認，不分大小寫的檔案系統上 A.jpg、a.jpg 是同一個）→ 新的路徑：幾個地點共用同一張照片時只縮一次
+        done = {}  # 已處理的原檔（以檔案系統的編號認，不分大小寫的檔案系統上 A.jpg、a.jpg 是同一個；部分網路磁碟的編號都是 0，改用路徑認）→ 新的路徑：幾個地點共用同一張照片時只縮一次
         for pid, photo in photos.items():
             relative = PurePosixPath(photo["file"])
             if relative.parts[:1] != ("photos",) or len(relative.parts) < 2 or ".." in relative.parts or "\\" in photo["file"]:
@@ -93,9 +93,11 @@ def cmd_photos(args: argparse.Namespace, root: Path, today: date) -> int:
             path = out.joinpath(*inside.parts)
             if not (source.joinpath(*inside.parts)).is_file():
                 raise Problem(f"{where}：找不到 {pid} 的照片 {relative}")
-            st = source.joinpath(*inside.parts).stat()
-            if (st.st_dev, st.st_ino) in done:
-                photo["file"] = done[st.st_dev, st.st_ino]
+            original = source.joinpath(*inside.parts)
+            st = original.stat()
+            identity = (st.st_dev, st.st_ino) if st.st_ino else original.resolve()
+            if identity in done:
+                photo["file"] = done[identity]
                 continue
             target = relative.with_suffix(".webp")
             if names.setdefault(target.as_posix().casefold(), relative) != relative:
@@ -109,7 +111,7 @@ def cmd_photos(args: argparse.Namespace, root: Path, today: date) -> int:
                 raise Problem(f"{where}：{pid} 的照片 {relative} 讀不到（{error}）") from None
             before += len(data)
             after += len(webp)
-            done[st.st_dev, st.st_ino] = str(target)
+            done[identity] = str(target)
             if did or target != relative:
                 changed += 1
                 path.unlink()
