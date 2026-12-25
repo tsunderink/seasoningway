@@ -137,6 +137,27 @@
             "link": {"type": "number", "exclusiveMinimum": 0}
           }
         },
+        "road_info": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["links"],
+          "description": "路況：寫了才顯示頁首的「路況」卡片和地圖上的封路紅線（資料庫 live/roads，格式見 docs/tripmap.md「路況」）",
+          "properties": {
+            "links": {
+              "type": "array",
+              "description": "當地的即時路況網站，讓使用者開車前自己看",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["name", "url"],
+                "properties": {
+                  "name": {"type": "string", "minLength": 1},
+                  "url": {"type": "string", "pattern": "^https://"}
+                }
+              }
+            }
+          }
+        },
         "closed_roads": {
           "type": "array",
           "description": "旅行期間封閉、路網不收的路（roads.py）：OSM 標籤和值，範圍是 [南, 西, 北, 東]，只拿掉範圍內的部分；沒寫範圍＝整條",

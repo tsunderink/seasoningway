@@ -582,9 +582,37 @@ class MapTest(unittest.TestCase):
                                   "status": "看需要"})  # 沒有空格的長網址要斷行，不能撐寬頁面
         self.write("bookings.json", bookings)
         config = json.loads((self.trip / "map/config.json").read_text(encoding="utf-8"))
-        self.write("map/config.json", {**config, "notes": {"2099-01-02": "https://example.com/" + "b" * 80}})  # 每天的備註也是
-        coordinates = {1: (35.0, 135.0), 2: (35.0, 135.01)}
-        edges = [(1, 2, 5, False, False, 1.0, [])]
+        self.write("map/config.json", {**config, "notes": {"2099-01-02": "https://example.com/" + "b" * 80},  # 每天的備註也是
+                                        "drive": {**config["drive"], "road_info": {"links": [{"name": "即時路況", "url": "https://example.com/live"}]}}})
+        coordinates = {1: (35.0, 135.0), 2: (35.0, 135.01), 3: (35.0, 135.1), 4: (35.0, 135.12),
+                       5: (35.0, 135.2), 6: (35.0, 135.21), 7: (35.0, 135.22), 8: (35.0, 135.3), 9: (35.0, 135.32),
+                       10: (35.4, 135.0), 11: (35.4, 135.05), 12: (35.398, 135.0), 13: (35.398, 135.05),
+                       14: (35.4, 135.1), 15: (35.4, 135.15), 16: (35.398, 135.1), 17: (35.398, 135.15),
+                       18: (35.6, 135.0), 19: (35.601, 135.006), 20: (35.602, 135.0),
+                       21: (35.8, 134.98891), 22: (35.8, 135.06209), 23: (35.8, 135.0887),
+                       24: (35.80036, 134.98891), 25: (35.80036, 135.06209), 26: (35.80036, 135.0887),
+                       27: (35.9, 134.99445), 28: (35.9, 135.04441), 29: (35.9, 134.9667), 30: (35.90072, 135.00555),
+                       31: (36.0, 134.98888), 32: (36.0, 135.05558), 33: (36.0004, 134.98888), 34: (36.0004, 135.05558),
+                       35: (35.7, 135.0), 36: (35.68201, 135.0), 37: (35.7, 134.97785), 38: (35.7, 135.02215),
+                       39: (35.75, 135.0), 40: (35.73201, 135.0), 41: (35.75, 134.97784), 42: (35.75, 135.02216),
+                       43: (35.65, 135.0), 44: (35.65, 134.97787), 45: (35.66799, 135.02213)}
+        edges = [(1, 2, 5, False, False, 1.0, []), (4, 3, 0, False, True, 2.0, [(35.001, 135.11)]),  # 高速公路是單行
+                 (5, 6, 3, False, False, .91, []), (7, 6, 3, False, False, .91, []),
+                 (8, 9, 3, False, False, 12.0, [(35.05, 135.31)]),  # 繞遠路的替代道路
+                 (10, 11, 3, False, False, 4.6, [(35.403, 135.025)]), (12, 13, 3, False, False, 4.53, []),
+                 (14, 15, 3, False, False, 5.1, [(35.41, 135.125)]), (14, 16, 3, False, False, .22, []),
+                 (16, 17, 3, False, False, 4.53, []), (17, 15, 3, False, False, .22, []),
+                 (18, 19, 3, False, False, .55, []), (19, 20, 3, False, False, .55, []),
+                 # 高速公路兩個方向相距 40 公尺，封閉終點外 100 公尺有連接道
+                 (21, 22, 0, False, True, 6.6, []), (22, 23, 0, False, True, 2.4, []), (26, 25, 0, False, True, 2.4, []),
+                 (25, 24, 0, False, True, 6.6, []), (22, 25, 0, True, False, .04, []),
+                 # 端點旁邊有岔路；兩個方向相距 45 公尺、附近不相通的一般道路
+                 (29, 27, 1, False, False, 2.5, []), (27, 28, 1, False, False, 4.5, []), (27, 30, 3, False, False, 1.0, []),
+                 (31, 32, 1, False, True, 6.0, []), (34, 33, 1, False, True, 6.0, []),
+                 # 丁字路口（一般道路、高速公路）；離開路口後繞一圈折回來的路
+                 (35, 36, 3, False, False, 2.0, []), (35, 37, 3, False, False, 2.0, []), (35, 38, 3, False, False, 2.0, []),
+                 (39, 40, 0, False, False, 2.0, []), (39, 41, 0, False, False, 2.0, []), (39, 42, 0, False, False, 2.0, []),
+                 (43, 44, 3, False, False, 2.0, []), (43, 45, 3, False, False, 4.5, [(35.64982, 135.00664), (35.6504, 135.00664), (35.6504, 135.0), (35.6518, 134.99668)])]
         roads.write_bin(coordinates, edges, self.trip / "cache/roads.txt")
         self.write("cache/roads.json", {"asof": "2099-01-01", "snap": {}})
         (self.trip / "map/photos").mkdir()
@@ -602,7 +630,7 @@ class MapTest(unittest.TestCase):
         for size, r in result.items():
             with self.subTest(size):
                 self.assertEqual(r["errors"], [])
-                self.assertEqual(r["roadNodes"], 2)
+                self.assertEqual(r["roadNodes"], 45)
                 self.assertNotIn("INJECTED", r["title"])
                 self.assertIn("住宿・旅館（起＝station 名稱）", r["legend"])  # config.home
                 days, spots, hotels = r["views"]["view-days"], r["views"]["view-list"], r["views"]["view-hotels"]
@@ -661,6 +689,40 @@ class MapTest(unittest.TestCase):
         self.assertIn("免費取消到明天為止", cards["2098-12-29"]["text"])
         self.assertNotIn("機票", cards["2098-12-30"]["text"])
         self.assertNotIn("免費取消", cards["2098-12-31"]["text"])
+        road = result["phone"]["roads"]
+        for name, r in road.items():
+            self.assertEqual((r["errors"], r["injected"], r["wider"]), ([], False, 0), name)
+        self.assertEqual((road["early"]["text"], road["after"]["text"], road["after"]["lines"]), ("", "", []))
+        for name in ("soon", "bad"):  # 沒有資料、資料壞掉：只列連結
+            self.assertEqual(road[name]["text"], "路況開車前看即時路況：即時路況\u00a0↗", name)
+        fresh = road["fresh"]
+        self.assertIn("路況・1/2（五）07:05 查封閉甲高速 東～西大雪・1/1 20:00 起・影響 1/2・公告\u00a0↗管制乙道 東～西", fresh["text"])
+        self.assertIn("<img src=x>", fresh["text"])
+        self.assertIn("乙縣的網站讀不到不是即時路況，沒標紅不代表能走。", fresh["text"])
+        self.assertEqual((fresh["links"], fresh["late"]), (["https://example.com/notice", "https://example.com/live"], 0))
+        self.assertEqual((fresh["lines"], fresh["legend"]), ([None, "8 6", None], True))
+        # 沿高速公路畫，逆著單行方向也畫得出來；一般道路另外找；離路網太遠畫直線；座標壞掉只列在卡片
+        self.assertEqual(fresh["drawn"], [[[35, 135.1], [35.001, 135.11], [35, 135.12]], [[35, 135], [35, 135.01]], [[35.5, 135.5], [35.6, 135.6]], None, None, None])
+        # 接在路段中間就切在那裡，短的封路也畫得出來；只剩繞遠路的替代道路時畫直線，不把它標成封閉
+        self.assertEqual((fresh["cut"], fresh["back"]), ([[35, 135.002], [35, 135.008]], [[35, 135.008], [35, 135.002]]))
+        self.assertEqual(fresh["across"], [[35, 135.2025], [35, 135.21], [35, 135.2175]])
+        self.assertEqual(fresh["detour"], [[35, 135.3], [35, 135.32]])
+        self.assertEqual(fresh["beside"], [[35.4, 135], [35.403, 135.025], [35.4, 135.05]])
+        self.assertEqual(fresh["via"], [[35.4, 135.1], [35.41, 135.125], [35.41, 135.125], [35.4, 135.15]])
+        self.assertEqual(fresh["missing"], [[35.407, 135], [35.407, 135.02]])
+        self.assertEqual(fresh["hairpin"], [[35.6, 135], [35.601, 135.006], [35.602, 135]])
+        for name, km in (("carriageways", 5.5), ("fork", 3), ("dual", 3), ("junction", .4), ("pastJunction", 1.55),
+                         ("crossing", .8), ("crossingFast", 1.8), ("loop", .8)):
+            # 不開過頭再折回、不畫到岔路、分開的車道也沿路畫、端點剛過路口時不停在路口、
+            # 端點偏向橫向的路或折回的彎道時不多畫那一段
+            self.assertAlmostEqual(fresh[name]["km"], km, delta=.045, msg=name)
+            self.assertTrue(fresh[name]["road"], name)
+        self.assertIn("封閉路名不明 丙～丁", road["unnamed"]["text"])  # 漏寫路名：不能變成「沒有封路」
+        self.assertNotIn("沒有封路", road["unnamed"]["text"])
+        self.assertIn("封閉：甲高速 東～西", fresh["popup"])
+        self.assertEqual((fresh["removed"]["lines"], fresh["removed"]["legend"]), ([], False))
+        self.assertIn("路線上沒有封路", road["stale"]["text"])
+        self.assertIn("已經 25 小時沒更新", road["stale"]["text"])
         offline = result["phone"]["offline"]  # 外部網站都連不到：行程和圖釘照樣看得到
         self.assertEqual((offline["plan"], offline["errors"]), (result["phone"]["plan"], []))
         self.assertGreater(offline["pins"], 0)
