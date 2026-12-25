@@ -67,7 +67,7 @@ async function savedPlans(browser, url) {
 
 // 外觀存在 artifact 資料庫（prefs/appearance）：瀏覽器沒留住時照資料庫的；瀏覽器裡的比較新就寫回資料庫；在頁面上選了也寫進去
 async function savedLooks(browser, url) {
-  // fail：每次寫入要丟的錯誤代碼（依序，null 是成功，用完就都成功；'hang' 是一直不回應）；opts.slow：晚一點才連上資料庫；opts.push：最後模擬其他裝置寫入；opts.other：最後模擬其他分頁只改時間
+  // fail：每次寫入要丟的錯誤代碼（依序，null 是成功，用完就都成功；'hang' 是一直不回應、'late' 是 2.2 秒後才寫成）；opts.slow：晚一點才連上資料庫；opts.push：最後模擬其他裝置寫入；opts.other：最後模擬其他分頁只改時間
   const run = async (local, saved, click, fail = [], opts = {}) => {
     const ctx = await browser.newContext({ viewport: SIZES.phone, colorScheme: 'dark' });
     try {
@@ -90,7 +90,7 @@ async function savedLooks(browser, url) {
               await new Promise(r => setTimeout(r, 50));
               const code = fail.shift();
               if (code === 'hang') await new Promise(() => {});
-              if (code) throw { code };
+              if (code === 'late') await new Promise(r => setTimeout(r, 2200)); else if (code) throw { code };
               window.testLooks.push(d);
             } finally { window.testBusy--; }
           },
@@ -142,6 +142,8 @@ async function savedLooks(browser, url) {
     retried: () => run(null, null, '深色', ['unavailable'], { wait: 3600, notes: true }),  // 暫時連不上：再試一次
     pickedWhileRetrying: () => run(null, null, ['深色', '淺色'], ['unavailable'], { gap: 1000, wait: 3600 }),  // 等重試時又選：同時只有一筆寫入
     hung: () => run(null, null, ['深色', '淺色'], ['hang'], { gap: 1300, fast: true }),  // 一直沒回應：逾時後還寫得進去
+    late: () => run(null, null, ['深色', '淺色'], ['late'], { gap: 1300, wait: 2500, fast: true }),  // 逾時的那筆晚到、蓋掉新的：再寫一次新的
+    lateOnly: () => run(null, null, '深色', ['late'], { wait: 4000, fast: true }),  // 逾時後才寫成，沒有更新的選擇：說明改回已存，不重寫
     failedThenRemote: () => run(null, null, '深色', ['permission-denied'], { push: { ...remote, updated: '2199-01-01T00:00:00Z' } }),
     early: () => run(null, { ...remote, updated: '2199-01-02T00:00:00Z' }, '深色', [], { slow: true }),  // 還沒連上就選：不被時鐘較快的裝置蓋掉
     otherTab: () => run(null, null, '深色', [], { other: '2199-01-01T00:00:00.000Z' }),  // 其他分頁只改了時間：下次選的比它晚

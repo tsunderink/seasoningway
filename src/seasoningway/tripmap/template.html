@@ -2347,13 +2347,18 @@ function paintStars() {
 // 資料庫文件的更新時間（毫秒）：照時間比，不照字串（有沒有毫秒、時區寫法不同都一樣）；不是字串、沒有或看不懂的當成最舊
 const docTime = x => { const t = typeof x === "string" ? Date.parse(x) : NaN; return Number.isFinite(t) ? t : -Infinity; };
 // 寫入資料庫的一份文件：一次只寫一筆，寫的時候又改了就接著寫最新的；暫時連不上（unavailable）隔一下再試一次，等待時也算還在寫。
-// SET_TIMEOUT 內沒回應當成失敗，之後的改動才寫得進去
+// SET_TIMEOUT 內沒回應當成失敗，之後的改動才寫得進去；逾時的那筆可能晚到、蓋掉後來寫的，所以它寫成時若已有較新的寫入，就再寫一次最新的
 const SET_TIMEOUT = 15000;
 function docPusher(o) {
-  let busy = false, again = false;
-  const write = () => new Promise((ok, no) => { const t = setTimeout(() => no(new Error("寫入逾時")), SET_TIMEOUT);
-    Promise.resolve(o.ref().set(o.doc())).then(ok, no).finally(() => clearTimeout(t)); });
-  return async () => {
+  let busy = false, again = false, last = 0;
+  const SAVED = "已同步到 claude.ai，Claude 讀得到";
+  const write = () => new Promise((ok, no) => {
+    const n = ++last, doc = o.doc(); let late = false;
+    const t = setTimeout(() => { late = true; no(new Error("寫入逾時")); }, SET_TIMEOUT);
+    Promise.resolve(o.ref().set(doc)).then(() => { clearTimeout(t); ok();
+      if (late && n !== last) push(); else if (late && doc.updated === o.doc().updated) o.ui(SAVED);
+    }, e => { clearTimeout(t); no(e); }); });
+  async function push() {
     if (!o.ref()) return;
     if (busy) { again = true; return; }
     busy = true;
@@ -2365,10 +2370,11 @@ function docPusher(o) {
         if (retry || error.code !== "unavailable") break;
         await new Promise(r => setTimeout(r, 1200 + Math.random() * 1200)); again = false;  // 重試時寫的就是最新的
       }
-      if (!again) o.ui(error ? "同步失敗，" + o.what + "先存在這個瀏覽器" : "已同步到 claude.ai，Claude 讀得到");
+      if (!again) o.ui(error ? "同步失敗，" + o.what + "先存在這個瀏覽器" : SAVED);
     } while (again);
     busy = false;
-  };
+  }
+  return push;
 }
 // 星號同步：在 claude.ai 上存進 artifact 資料庫；其他地方打開只存在瀏覽器
 let starRef = null, starTimer = 0, syncText = "星號存在這個瀏覽器";

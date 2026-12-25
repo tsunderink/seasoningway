@@ -716,6 +716,8 @@ class MapTest(unittest.TestCase):
         self.assertEqual((looks["retried"]["writes"], looks["retried"]["notes"], looks["retried"]["note"]), ([["dark", ""]], ["正在存到 claude.ai…"], synced))
         self.assertEqual((looks["pickedWhileRetrying"]["writes"][-1], looks["pickedWhileRetrying"]["maxBusy"]), (["light", ""], 1))
         self.assertEqual((looks["hung"]["writes"], looks["hung"]["note"]), ([["light", ""]], synced))
+        self.assertEqual((looks["late"]["writes"], looks["late"]["note"]), ([["light", ""], ["dark", ""], ["light", ""]], synced))
+        self.assertEqual((looks["lateOnly"]["writes"], looks["lateOnly"]["note"]), ([["dark", ""]], synced))
         self.assertEqual((looks["failedThenRemote"]["notes"][-1], looks["failedThenRemote"]["tpl"], looks["failedThenRemote"]["note"]),
                          ("記在這台裝置的瀏覽器裡。", "index", synced))
         self.assertEqual((looks["early"]["attr"], looks["early"]["writes"], looks["early"]["lastAt"]), ("dark", [["dark", ""]], "2199-01-02T00:00:00.001Z"))
