@@ -14,6 +14,7 @@ from pathlib import Path
 
 from . import __version__
 from .adapters import cmd_init, cmd_upgrade
+from .booklet.build import cmd_booklet, configure_booklet
 from .budget import cmd_budget
 from .checks import cmd_check
 from .common import CONFIG, RUN, TRIPS, Problem
@@ -101,6 +102,7 @@ COMMANDS = (
             configure_fetch),
     Command("photos", f"把地圖頁的照片縮成 {PHOTO_WIDTH} px 寬的 WebP，減少打開頁面的流量", cmd_photos, Needs.CURRENT,
             slug_argument("旅程代號")),
+    Command("booklet", "產生旅行手冊：照片為主的對開書頁，一份沒有網路也能看的 PDF", cmd_booklet, Needs.CURRENT, configure_booklet),
     Command("new", "從範本開一趟新旅程", cmd_new, Needs.CURRENT, configure_new),
     Command("budget", "計算預算並印出合計", cmd_budget, Needs.CURRENT, slug_argument("旅程代號")),
     Command("published", "發布頁面後記下狀態", cmd_published, Needs.CURRENT, configure_published),

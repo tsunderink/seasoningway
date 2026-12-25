@@ -32,13 +32,14 @@ repo 以外的狀態：
 | 行程 | `trips/<旅程>/itinerary.json`，每天一項 | `itinerary` | `itinerary.md` |
 | 地點 | `trips/<旅程>/places/<id>.json`，一筆一檔 | `place` | 地圖頁（[tripmap.md](tripmap.md)） |
 | 地圖設定 | `trips/<旅程>/map/config.json` | `map` | 地圖頁 |
+| 手冊設定 | `trips/<旅程>/booklet/config.json`（選用） | `booklet` | 旅行手冊（[booklet.md](booklet.md)） |
 | 發布紀錄 | `trips/<旅程>/published.json` | `published` | — |
 
 - 每筆紀錄最上層有 `$schema`，指向引擎 repo 公開的對應 schema（`records.schema_url`）。
 - 物件一律 `additionalProperties: false`，未定義的欄位不能存。填法寫在欄位的 `description`；檔案內不放註解。
 - 數量多、個別修改的紀錄一筆一檔（地點），差異與合併以一筆為單位；數量少、整份檢視的放單一檔案（預訂、行程）。
 - 寫法：2 格縮排、UTF-8、中文不轉義、結尾換行（`records.dump_json`）。`check` 只驗內容，不驗寫法。
-- 領域規則：id、日期、幣別不重複（`records.RECORD_RULES`）；地點的 id 與檔名相同、電話只放 `contact`（`records.place_rules`）；行程依日期排序；預訂的 `end_date` 不早於 `date`；非基準幣別與 `show_also` 的幣別須有匯率（`budget.compute_budget`）；待訂項目超過 `book_on` 時提醒（`views.booking_warnings`）。
+- 領域規則：id、日期、幣別不重複（`records.RECORD_RULES`）；地點的 id 與檔名相同、電話只放 `contact`（`records.place_rules`）；行程依日期排序；手冊設定 `days` 的日期要在行程裡（`records.ref_problems`）；預訂的 `end_date` 不早於 `date`；非基準幣別與 `show_also` 的幣別須有匯率（`budget.compute_budget`）；待訂項目超過 `book_on` 時提醒（`views.booking_warnings`）。
 - 視圖的連結由 `check` 檢查，錯誤訊息指向來源的 JSON。
 - 卡片文字：地點檔顯示在地圖頁卡片上的欄位，寫法與上限定義在 `guides/card-text.md`（`guide scout`、`recheck`、`rewrite-cards` 都附上它）。`check` 以 ⚠️ 提醒（`checks.card_warnings`），只看還沒結束的旅程，一趟旅程一條規則彙整成一行，排進行程的地點列在前面；上限的數字在 `checks.CARD_PROSE`、`CARD_NOTES`、`CARD_FACT`，測試確認與指引的表一致。固定項目的同義名稱取自 `migration.CORE_SYNONYMS`。這趟訂了什麼不寫進地點檔：寫在 `bookings.json` 並以 `place` 指向地點，卡片文字提到訂好的事而預訂清單沒有已訂且指向它的項目時提醒。
 

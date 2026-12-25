@@ -22,4 +22,5 @@ where = ["src"]
 
 [tool.setuptools.package-data]
 seasoningway = ["schemas/*.json", "guides/*.md", "templates/**/*", "templates/project/.gitattributes"]
+"seasoningway.booklet" = ["*.html"]
 "seasoningway.tripmap" = ["*.html", "*.css", "*.js", "*.LICENSE"]

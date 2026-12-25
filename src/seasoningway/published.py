@@ -21,6 +21,7 @@ def publish_hashes(trip: Path) -> dict[str, str]:
     for path in sorted(trip.rglob("*")):
         relative = path.relative_to(trip)
         if (path.is_file() and not path.is_symlink() and path.name != PUBLISHED
+                and relative.parts[0] != "booklet"  # 手冊不發布，改它不必重新發布地圖頁
                 and not any(part in (".git", "__pycache__") or part.startswith(".fetch-") for part in relative.parts)):
             with path.open("rb") as stream:
                 hashes[relative.as_posix()] = hashlib.file_digest(stream, "sha256").hexdigest()

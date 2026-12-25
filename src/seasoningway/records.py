@@ -16,7 +16,8 @@ SCHEMAS = files("seasoningway").joinpath("schemas")
 
 
 RECORDS = {"budget.json": "budget", "bookings.json": "bookings", "itinerary.json": "itinerary"}  # 旅程資料夾裡的紀錄檔 → schema
-NESTED_RECORDS = {("places", None): "place", ("map", "config.json"): "map"}  # 旅程子資料夾裡的紀錄（None＝資料夾裡所有 .json）
+NESTED_RECORDS = {("places", None): "place", ("map", "config.json"): "map",
+                  ("booklet", "config.json"): "booklet"}  # 旅程子資料夾裡的紀錄（None＝資料夾裡所有 .json）
 JSONSCHEMA_MISSING = (f"缺少 jsonschema 套件：刪掉 {VENV}/seasoningway-install.txt 再用 {RUN} 執行一次，引擎會重裝（需要網路）；"
                       f"仍然出現就刪掉 {VENV}/ 再執行一次")
 
@@ -242,6 +243,12 @@ def ref_problems(root: Path, rel: str, name: str, data) -> list[str]:
     trip_dir = root / TRIPS / rel.split("/")[1]
     known: dict[str, set[str] | None] = {}
     out = []
+    if name == "booklet":  # 手冊的 days 以日期為鍵：行程改了日期，舊的短文不能默默消失
+        try:
+            dates = {d["date"] for d in json.loads((trip_dir / "itinerary.json").read_text(encoding="utf-8"))["days"]}
+        except (OSError, ValueError, KeyError, TypeError):
+            dates = set(data.get("days", {}))  # 行程缺檔或格式有問題，另外報
+        out += [f"{rel}：days.{day}：itinerary.json 沒有這一天" for day in data.get("days", {}) if day not in dates]
     for path, notes, value in annotated(name, data):
         kind = notes.get("x-ref")
         if kind not in REF_KINDS or not isinstance(value, str):

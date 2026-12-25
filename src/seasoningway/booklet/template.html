@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; font-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title><!--TITLE--></title>
+<style>
+/*FONTS*/
+/* 一張是左右兩頁的對開（1414×1000 px，和 A4 橫放同比例），最後只剩一頁內容時用單頁 */
+@page { size: 1414px 1000px; margin: 0; }
+@page single { size: 707px 1000px; margin: 0; }
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { color: #23282a; font: 300 14.5px/1.75 "Noto Serif TC", "Noto Serif JP", "Noto Serif KR", serif; -webkit-print-color-adjust: exact; print-color-adjust: exact; overflow-wrap: anywhere; }
+a { color: inherit; text-decoration: none; }
+b { font-weight: 700; }
+.sheet { position: relative; width: 1414px; height: 1000px; overflow: hidden; background: #fbfaf6; break-after: page; }
+.sheet:last-child { break-after: auto; }
+.single { width: 707px; page: single; }
+.sheet > * { position: absolute; }
+.photo { background-size: cover; background-repeat: no-repeat; overflow: hidden; }
+.photo img { position: absolute; max-width: none; }
+.cover { left: 0; top: 0; width: 707px; background: #31504c; }
+h1 { left: 44px; top: 16px; width: 640px; font-weight: 300; line-height: 1.08; letter-spacing: .04em; }
+.sub { left: 50px; font-weight: 500; font-size: 14.5px; line-height: 1.4; }
+.shade { left: 0; top: 0; width: 707px; height: 230px; background: linear-gradient(rgba(0, 0, 0, .72), rgba(0, 0, 0, .5) 55%, transparent); }
+.ink { color: #1d2f3b; }
+.light { color: #fff; }
+.lead { font-size: 17px; line-height: 1.85; text-wrap: pretty; }
+h3 { font-weight: 500; font-size: 16px; line-height: 1.5; }
+.side { font: 400 13px/1.7 "Noto Sans TC", "Noto Sans JP", "Noto Sans KR", sans-serif; }
+.side p + p { margin-top: 3px; }
+.lead + .side { margin-top: 20px; }
+.cap { font: 400 11px/1.5 "Noto Sans TC", "Noto Sans JP", "Noto Sans KR", sans-serif; color: #6b716e; margin-top: 7px; }
+.no { color: #a5301f; white-space: nowrap; }
+.map { position: relative; overflow: hidden; background: #edf0ea; }
+.map img, .map svg { position: absolute; left: 0; top: 0; width: 100%; height: 100%; }
+.map text { font: 400 12px "Noto Sans TC", "Noto Sans JP", "Noto Sans KR", sans-serif; fill: #23282a; paint-order: stroke; stroke: #f6f5f0; stroke-width: 3px; stroke-linejoin: round; }
+.map .d { fill: #a5301f; font-weight: 700; }
+.map .s { font-weight: 700; }
+.when { font: 400 12.5px/1.5 "Noto Sans TC", "Noto Sans JP", "Noto Sans KR", sans-serif; color: #6b716e; }
+h2 { font-weight: 500; font-size: 27px; line-height: 1.3; }
+h2 span { font-weight: 300; color: #a5301f; margin-right: 14px; }
+h2 + p { margin-top: 7px; text-align: justify; text-wrap: pretty; }
+.again { font: 400 12.5px/1.5 "Noto Sans TC", "Noto Sans JP", "Noto Sans KR", sans-serif; color: #a5301f; }
+dl { display: grid; grid-template-columns: 34px 1fr; gap: 0 10px; font: 400 13px/1.7 "Noto Sans TC", "Noto Sans JP", "Noto Sans KR", sans-serif; padding-top: 2px; }
+h2 + dl, p + dl { padding-top: 8px; }
+dt { color: #6b716e; }
+dd, .side p { text-wrap: pretty; }
+.day + .day { margin-top: 34px; }
+#probe { position: absolute; left: 0; top: 0; visibility: hidden; }
+</style>
+</head>
+<body>
+<script>
+const P = /*DATA*/null;
+const H = 1000, PAD = 52, GAP = 26, SLIT = 12, MIN_PHOTO = 220, MAX_PHOTO = 480, FULL = H - 2 * PAD;
+const el = (cls, inner = "", tag = "div") => { const n = document.createElement(tag); if (cls) n.className = cls; n.innerHTML = inner; return n; };
+const esc = s => s.replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const at = (n, css) => { Object.assign(n.style, Object.fromEntries(Object.entries(css).map(([k, v]) => [k, typeof v === "number" ? v + "px" : v]))); return n; };
+const stat = { blank: 0, overflow: 0 }, shown = new Set(P.cover ? [P.cover.credit] : []);
+let probe;
+const height = (node, width) => { at(probe, { width }); probe.replaceChildren(node); return node.getBoundingClientRect().height; };
+
+// 裁切成 w×h，focus 指的地方盡量留在畫面裡。用 <img> 而不是背景圖：PDF 直接收 JPEG，不重新壓縮
+function photo(p, x, y, w, h) {
+  const box = at(el("photo"), { left: x, top: y, width: w, height: h }), img = new Image();
+  const iw = Math.max(w, h * p.ratio), ih = iw / p.ratio;
+  img.src = p.src; img.alt = "";
+  at(img, { width: iw, height: ih, left: -(iw - w) * p.x, top: -(ih - h) * p.y });
+  box.append(img); return box;
+}
+
+// 小地圖：住宿先標，再依天數標景點；標籤會壓到別的標籤、點或邊界時換方向，都不行就只留點
+function mapNode() {
+  const M = P.map, W = M.width, HH = M.height, taken = M.spots.map(s => [s.x - 5, s.y - 5, s.x + 5, s.y + 5]);
+  const hit = r => r[0] < 2 || r[1] < 2 || r[2] > W - 2 || r[3] > HH - 2 || taken.some(t => r[0] < t[2] && r[2] > t[0] && r[1] < t[3] && r[3] > t[1]);
+  let svg = '<polyline points="' + M.path.map(p => p.join()).join(" ") + '" fill="none" stroke="#a5301f" stroke-opacity=".45" stroke-width="1" stroke-dasharray="3 3"/>', labels = "";
+  M.spots.forEach(s => {
+    svg += s.stay ? `<rect x="${s.x - 4}" y="${s.y - 4}" width="8" height="8" fill="#23282a"/>` : `<circle cx="${s.x}" cy="${s.y}" r="3.5" fill="#a5301f"/>`;
+    const w = [...s.name + s.day].reduce((n, c) => n + (c > "\u2e80" ? 12 : 7), s.day ? 4 : 0);
+    const spot = [["start", 8, 4], ["end", -8, 4], ["middle", 0, -9], ["middle", 0, 18], ["start", 7, 15], ["end", -7, 15], ["start", 7, -6], ["end", -7, -6]].find(([a, dx, dy]) => {
+      const x = s.x + dx - (a === "start" ? 0 : a === "end" ? w : w / 2), r = [x, s.y + dy - 11, x + w, s.y + dy + 3];
+      if (hit(r)) return false;
+      taken.push(r); return true;
+    });
+    if (spot) labels += `<text x="${s.x + spot[1]}" y="${s.y + spot[2]}" text-anchor="${spot[0]}"${s.stay ? ' class="s"' : ""}>${s.day ? `<tspan class="d">${s.day}</tspan> ` : ""}${esc(s.name)}</text>`;
+  });
+  return at(el("map", (M.image ? `<img src="${M.image}" alt="">` : "") + `<svg viewBox="0 0 ${W} ${HH}" role="img" aria-label="路線示意">${svg}${labels}</svg>`), { width: W, height: HH });
+}
+
+function creditText(only) {
+  const parts = [];
+  if (P.map) parts.push("數字是第幾天去，方塊是住宿。" + (P.basemap ? "地圖資料 © OpenStreetMap 貢獻者，Protomaps；地形 Terrain Tiles on AWS。" : ""));
+  const used = P.credits.filter(c => !only || only.has(c));
+  if (used.length) parts.push("照片有裁切：" + esc(used.join("；")) + "。");
+  return parts.map(p => `<p class="cap">${p}</p>`).join("");
+}
+
+// 左頁：封面照片在上，下面左欄是短文、住宿與預訂，右欄是小地圖和出處。文字多就縮短照片；縮到底還放不下的住宿與預訂移到最後。
+// 沒有照片時地圖放大當封面，住宿與預訂移到右欄
+function coverPage(sheet) {
+  const left = el(), right = el(), tail = [];
+  if (P.lead) left.append(el("lead", esc(P.lead), "p"));
+  const stays = P.stays.length ? el("side", "<h3>住宿與預訂</h3>" + P.stays.map(s => `<p>${s}</p>`).join("")) : null;
+  const hero = !P.cover && P.map;
+  if (stays) (hero && P.lead ? right : left).append(stays);
+  if (P.map && !hero) right.append(mapNode());
+  right.append(el("credits", creditText()));
+  const room = H - (hero ? P.map.height : 430) - 30 - 40, tall = () => Math.max(height(left, 270), height(right, 305));
+  if (tall() > room && stays) { stays.remove(); tail.push(...P.stays); }
+  const top = hero ? P.map.height : Math.min(640, H - 30 - 40 - Math.ceil(tall()));
+  const cover = P.cover ? photo(P.cover, 0, 0, 707, top) : hero ? mapNode() : at(el(), { left: 0, top: 0, width: 707, height: top });
+  if (!hero) cover.classList.add("cover");
+  const ink = hero || P.cover && !P.cover.dark ? "ink" : "light";
+  const size = Math.min(92, Math.floor(600 / ([...P.title].reduce((n, c) => n + (c > "\u2e80" ? 1.05 : .62), 0) || 1)));
+  const h1 = at(el(ink, esc(P.title), "h1"), { fontSize: size });
+  const sub = at(el("sub " + ink, (P.subtitle ? esc(P.subtitle) + "<br>" : "") + P.dates, "p"), { top: 18 + Math.ceil(size * 1.08) + 4 });
+  sheet.append(cover, ...(P.cover?.busy ? [el("shade")] : []), h1, sub, at(left, { left: 56, top: top + 30, width: 270 }), at(right, { left: 350, top: top + 30, width: 305 }));
+  return tail;
+}
+
+// 欄：放得下就整天放在同一欄；一整天比一欄還長時才拆開，下一欄開頭標「續」
+function columns(days, width, CAP) {
+  const cols = [];
+  let col = null;
+  const open = () => { col = { parts: [], h: 0, days: [] }; cols.push(col); };
+  const node = (blocks, again) => el("day", (again ? `<p class="again">${again}（續）</p>` : "") + blocks.join(""));
+  const put = (n, d, h) => { col.h += h + (col.parts.length ? 34 : 0); col.parts.push(n); if (d >= 0) col.days.push(d); };
+  days.forEach((blocks, d) => {
+    const whole = node(blocks), h = height(whole, width);
+    if (!col || col.parts.length && col.h + 34 + h > CAP) open();
+    if (h <= FULL) return put(whole, d < P.photos.length ? d : -1, h);
+    let rest = blocks.slice(), again = "";
+    const name = (blocks[0].match(/<h2><span>(.*?)<\/span>/) || [, ""])[1];
+    while (rest.length) {
+      let k = rest.length, part = node(rest, again), ph = height(part, width);
+      while (k > 1 && ph > FULL) { k--; part = node(rest.slice(0, k), again); ph = height(part, width); }
+      if (ph > FULL) stat.overflow++;
+      put(part, d < P.photos.length ? d : -1, ph);
+      rest = rest.slice(k); again = name;
+      if (rest.length) open();
+    }
+  });
+  // 最後一頁只用到左欄：裡面不只一天時平分到兩欄，只有一天時右欄全放照片
+  const last = cols.at(-1);
+  if (cols.length % 2 && last.parts.length > 1) {
+    const k = Math.ceil(last.parts.length / 2), move = last.parts.splice(k), from = last.days.splice(k);
+    const sum = ps => ps.reduce((n, p, i) => n + height(p, width) + (i ? 34 : 0), 0);
+    last.h = sum(last.parts); cols.push({ parts: move, days: from, h: sum(move) });
+  } else if (cols.length % 2) cols.push({ parts: [], days: [], h: 0 });
+  return cols;
+}
+
+function build() {
+  probe = document.getElementById("probe");
+  const W = 283, sheets = [], pool = P.photos.map(g => g.slice());
+  const add = () => { const s = el("sheet"); sheets.push(s); return s; };
+  const first = add(), tail = coverPage(first);
+  const days = P.days.slice();
+  if (tail.length) days.push(['<h2>住宿與預訂</h2>', ...tail.map(s => `<div class="side"><p>${s}</p></div>`)]);
+  // 平常每欄留照片的位置；沒有照片，或不留就能少掉只有一天的最後一頁時，文字排滿整欄
+  let cols = columns(days, W, H - PAD - 30 - MIN_PHOTO - GAP);
+  const dense = columns(days, W, FULL);
+  if (!pool.some(g => g.length) || (!cols.at(-1).parts.length && dense.length < cols.length)) cols = dense;
+  // 分照片：每欄先拿自己那幾天的一張；不夠的拿同頁另一欄剩下的；還很空的欄再拿第二張
+  const pics = cols.map(() => []), space = cols.map(col => H - PAD - GAP - Math.ceil(col.h));
+  const own = c => cols[c].days.find(d => pool[d]?.length), beside = c => c ^ 1;
+  const take = (c, from) => { const d = cols[from] && own(from); if (d !== undefined) pics[c].push(pool[d].shift()); };
+  cols.forEach((_, c) => { if (space[c] >= MIN_PHOTO - 40) take(c, c); });
+  cols.forEach((_, c) => { if (space[c] >= MIN_PHOTO - 40 && !pics[c].length) take(c, beside(c)); });
+  cols.forEach((_, c) => { if (space[c] > 400 && pics[c].length === 1) { take(c, c); if (pics[c].length < 2) take(c, beside(c)); } });
+  cols.forEach((col, c) => {
+    const page = Math.floor(c / 2), sheet = page % 2 ? (page === sheets.length * 2 - 1 ? add() : sheets.at(-1)) : sheets.at(-1);
+    const right = page % 2 === 0, second = c % 2 === 1;  // 第 0 頁在第一張的右頁，第 1 頁在第二張的左頁
+    const base = right ? 707 : 0, x = base + (second ? 370 : 56);
+    const text = at(el(), { left: x, width: W });
+    text.append(...col.parts);
+    // 照片：左欄在文字下面、右欄在文字上面；貼齊頁面上下緣，靠外側的一欄也貼齊外緣
+    const outer = right ? second : !second, px = outer && !right ? base : x, pw = outer ? (right ? 1414 - x : x + W) : W;
+    let room = col.parts.length ? space[c] : H;
+    const shots = pics[c];
+    if (!shots.length) { if (room > 380) stat.blank++; at(text, { top: PAD }); sheet.append(text); return; }
+    if (shots.length === 1 && col.parts.length) room = Math.min(room, MAX_PHOTO);
+    const [one, two] = shots, share = !two ? 1 : one.ratio < two.ratio ? .62 : one.ratio > two.ratio ? .38 : .5;
+    const first = two ? Math.round((room - SLIT) * share) : room;
+    let y = second ? 0 : H - room;
+    [first, room - SLIT - first].slice(0, shots.length).forEach((h, i) => {
+      sheet.append(photo(shots[i], px, y, pw, h)); shown.add(shots[i].credit); y += h + SLIT;
+    });
+    sheet.append(at(text, { top: second ? room + GAP : PAD }));
+  });
+  first.querySelector(".credits").innerHTML = creditText(shown);  // 只列真的用上的照片
+  // 右頁沒有內容時，最後一張改成單頁
+  const pages = Math.ceil(cols.length / 2);
+  if (pages > 1 && pages % 2 === 0) sheets.at(-1).classList.add("single");
+  probe.remove();
+  document.body.replaceChildren(...sheets);
+  console.log("seasoningway-booklet " + JSON.stringify({ sheets: sheets.length, pages: pages + 1, blank: stat.blank, overflow: stat.overflow, unused: pool.flat().length }));
+}
+document.body.append(at(el(), {})); document.body.lastChild.id = "probe";
+// 字型載入後才量得準：先放一段用到每種粗細的字，等它們都載入
+document.fonts.ready.then(() => Promise.all([...document.fonts].map(f => f.load().catch(() => {})))).then(build);
+</script>
+</body>
+</html>
