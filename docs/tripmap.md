@@ -23,7 +23,7 @@
 | `cache/place_ids.json` | Google 地圖的 Place ID（選用）；只存 ID，不存 Google 的名稱、座標 | `fetch place-ids` |
 | `cache/drive.txt` | 逐日開車試算 | `fetch drive` |
 | `published.json` | 上次發布的 artifact slug、版本，以及來源與快取的雜湊 | `published` |
-| `out/<旅程>/map/`（資料 repo 根目錄下） | 地圖頁 `index.html`，連同圖磚與照片 | `render` |
+| `out/<旅程>/map/`（資料 repo 根目錄下） | 地圖頁 `index.html`，連同底圖 `base/data.txt` 與照片 | `render` |
 
 ## 指令
 

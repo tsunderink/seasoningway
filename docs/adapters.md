@@ -18,7 +18,7 @@
 - 使用者的規則寫在 `profile/`。同名路徑已有不含標記的自訂檔案時，`init`、`upgrade` 拒絕覆寫，須先備份並移出。
 - `upgrade` 刪除轉接檔路徑內含標記而新版不再產生的檔案與留下的空目錄（含 `adapters.RETIRED_FILES`），並列出刪除的檔案與保留的檔案。
 - `core.hooksPath` 不是 `.githooks` 時，`init`、`upgrade`、`status`、`save` 與 `sw.py` 才設定它；`.git` 唯讀（沙箱）時重複寫入會失敗。
-- project 模式另有不在資料 repo 裡的兩個檔案，何時寫入、由誰加入見 [design.md「資料存放」](design.md#資料存放)與[第 1 節的使用情境](design.md#1-原則)：project 資料夾的 `seasoningway/sw.py`（內容與資料 repo 的 `sw.py` 相同），以及 project 指示（`templates/project-instructions.md`；`init --repo` 用 `templates/project-instructions-repo.md`）。轉接檔的文字只寫兩種模式共通的規則，不提 project。
+- project 模式另有不在資料 repo 裡的兩個檔案，何時寫入、由誰加入見 [design.md「資料存放」](design.md#資料存放)與[第 1 節的使用情境](design.md#1-原則)：project 資料夾的 `seasoningway/sw.py`（內容與資料 repo 的 `sw.py` 相同），以及 project 指示（`templates/project-instructions.md`；`init --repo` 用 `templates/project-instructions-repo.md`）。轉接檔的文字只寫兩種模式共通的規則；提到 project 資料夾的只有 `AGENTS.md`「不把頁面和資料寫進 project 資料夾」一條，沒有 project 時不適用。
 
 ## 比對
 

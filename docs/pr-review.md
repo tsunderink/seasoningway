@@ -16,8 +16,9 @@
 
 **範圍**：
 
-- 第 1 輪審整個 PR：`/code-review <等級> <PR 編號>`。
-- 第 2 輪起只審上一輪審過的 commit 之後的改動。主 session 先 `git checkout --detach <這輪的 commit>`、`git update-ref --no-deref refs/remotes/origin/HEAD <上一輪的 commit>`，再派 subagent 執行不帶目標的 `/code-review <等級>`（它審 `git diff origin/HEAD...HEAD`），結束後還原 `origin/HEAD`。
+- 第 1 輪審整個 PR：`/code-review <等級> <PR 編號> --include-nits --include-pre-existing`。
+- 第 2 輪起只審上一輪審過的 commit 之後的改動。主 session 先 `git checkout --detach <這輪的 commit>`、`git update-ref --no-deref refs/remotes/origin/HEAD <上一輪的 commit>`，再派 subagent 執行不帶目標的 `/code-review <等級> --include-nits --include-pre-existing`（它審 `git diff origin/HEAD...HEAD`），結束後還原 `origin/HEAD`。
+- 兩個 `--include` 參數不能省：Opus 5.5 以後的模型預設不回報 `nit` 與 `pre_existing`，[待清理 issue](#待清理-issue) 就收不到項目。
 - 改回審整個 PR 的情況：PR 的 base 改為其他分支；上一輪的 commit 已不在 head 的歷史中（例如 rebase）；或兩輪之間有 merge commit（`git rev-list --merges <上一輪的 commit>..<這輪的 commit>` 有輸出），因為併入的 base 改動會混進範圍。
 - 沒有新 commit、只為異議重判時，不執行 skill，請 subagent 依 PR 說明的證據重判有異議的項目。
 
@@ -52,7 +53,6 @@
 - **找**：開著、帶 `nits` 標籤的 issue 就是全部的待清理項目（網頁：<https://github.com/tsunderink/seasoningway/issues?q=is%3Aissue+is%3Aopen+label%3Anits>）。列出 issue 與內文：`gh api 'repos/tsunderink/seasoningway/issues?labels=nits&state=open&per_page=100&page=<N>' --jq '.[] | select(.pull_request | not)'`（這個 API 也回傳帶標籤的 PR，用 `--jq` 濾掉）；每個 issue 的留言：`gh api 'repos/tsunderink/seasoningway/issues/<編號>/comments?per_page=100&page=<N>'`。兩者都從 `page=1` 讀到回傳不滿 100 筆為止。
 - **清理**：清理 PR 也是使用者指定的工作項目。每次發版後，或開著的待清理 issue 合計約十項時，合併的 agent 在回報中提醒使用者。清理輪收集所有開著的待清理 issue；清理 PR 照本程序審查。項目分三種處理：修好；不再適用（程式已改掉，或確認是誤判）；刻意設計。誤判與刻意設計的理由在合併前寫進該處的程式註解或對應文件，和「判定」同樣的原因；沒寫就在清理 PR 補上。合併後在各 issue 勾掉處理過的項目，不再適用與刻意設計的在該行註明原因。改 issue 內文或留言前都先重新讀取，只改要勾或劃掉的行。一個 issue 的項目全部勾掉就關閉它。
 - 清理 PR 自己留下的項目，照樣開它自己的 issue。
-- [#49](https://github.com/tsunderink/seasoningway/issues/49) 是舊的合併清單（項目在內文與留言），帶 `nits` 標籤、不再加新項目。留言裡的項目沒有核取方塊，處理後以刪除線標記，後面註明「已處理：#<PR 編號>」「不再適用：<原因>」或「刻意設計：<理由寫在哪裡>」；內文與留言的項目都處理完才關閉。
 
 ## 2. 安全審查
 
