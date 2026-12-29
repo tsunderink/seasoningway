@@ -129,7 +129,7 @@ project 模式：
 1. **schema**：盡量嚴格（列舉、格式、必填、不允許未定義欄位）。文字的長度與寫法不放進 schema，由 `check` 提醒（[data-spec.md](data-spec.md#3-紀錄)「卡片文字」）：`migrate` 改寫不了句子，放進 schema 會讓升級後的資料無法保存。每個 JSON 以 `$schema` 指向引擎 repo 公開的 schema，任何 agent 都能自行驗證；本機驗證用安裝版本隨附的 schema。
 2. **寫入後**：寫檔的 agent 執行 `check` 並自行修正；讀網頁的 subagent 的成果也由主 session 寫入與檢查（[adapters.md](adapters.md#subagent)）。
 3. **`render`、`save`、git hooks**：驗證未通過即不產出、不保存、不 commit。對任何 agent 都成立。
-4. **截圖檢查**：以無頭瀏覽器在手機、平板、桌面尺寸檢視頁面（`guide check-page`）。
+4. **截圖檢查**：以無頭瀏覽器在手機、平板、桌面尺寸檢視頁面，並以 Impeccable 掃描版面（`guide check-page`）。掃描的發現要對照截圖判斷，不擋 `render`、`save`。
 5. **CI**：資料 repo 以 `action.yml` 執行 `check`。最後防線，不是主要關卡。
 
 個資掃描點：`check`（全部檔案）、`save -m` 的說明、`pre-push`（新增的行與 commit 訊息）。規則見 [data-spec.md](data-spec.md#6-個資)。
@@ -161,6 +161,7 @@ project 模式：
 | README「給 AI agent」寫 Windows 與沙箱的備案（`py`、Python 下載、核准在沙箱外執行） | 使用者決定：README 保持精簡；`curl` 或 `python3` 不能用、被沙箱擋下時由 agent 自行處理。安裝後的備案寫在資料 repo 的 `AGENTS.md` |
 | MCP 伺服器 | 各工具設定格式不同，需多跑一個伺服器，agent 仍可繞過它直接寫檔。出現沒有 shell 的 agent 時再評估，且只包 `check` 與 `save` |
 | 整個引擎做成 skill；全域 skill 或 plugin | 不保證載入，需先安裝，版本難以管理，或只限單一工具。skill 只作入口 |
+| 安裝 Impeccable 的 skill 與自動檢查 hook，或放進 CI、每次 `render` 都掃 | 只用它的掃描程式，在檢查頁面時執行。skill 的設計指引以英文網頁為準，hook 會改使用者的 Claude Code 設定；規則含風格意見（例如左側色條），當成關卡會擋下刻意的設計 |
 | 產生 Claude、Codex 的 hooks | 屬工具的進階開關，使用情境（第 1 節）不依賴它；例如 Codex 的 hooks 內容一變即被靜默停用。改由 `AGENTS.md` 的指示與 git hooks 把關 |
 | 模板 repo | 不產生 hooks 後，主要好處只剩不必 clone；貼網址的流程已足夠 |
 | 模板加合併上游、submodule | 前者（含 graft 歷史）是舊引擎已淘汰的流程，由 `sw.py` 與自動升級取代；後者因 `.claude/` 必須在根目錄，放不進 submodule |
