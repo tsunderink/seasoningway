@@ -787,6 +787,11 @@ class MapTest(unittest.TestCase):
         self.assertEqual((looks["early"]["attr"], looks["early"]["writes"], looks["early"]["lastAt"]), ("dark", [["dark", ""]], "2199-01-02T00:00:00.001Z"))
         self.assertEqual((looks["otherTab"]["writes"], looks["otherTab"]["lastAt"]), ([["dark", ""], ["light", ""]], "2199-01-01T00:00:00.001Z"))
         self.assertEqual((looks["numeric"]["attr"], looks["numeric"]["writes"]), ("light", [["light", ""]]))
+        hit = result["phone"]["hit"]  # 按鈕按得到的範圍（docs/tripmap-hig.md）
+        self.assertEqual(hit["small"], [])
+        for key in ("#tiersel", "#view-list", "chipbtn", "star", "addbtn", "morebtn", "mc-group all", "sb", "jump"):
+            self.assertIn(key, " ".join(hit["seen"]))  # 真的量到，不是全被略過
+        self.assertLessEqual(hit["wide"], 0)
         narrow = result["phone"]["narrow"]
         self.assertGreater(narrow["seen"], 6)
         self.assertEqual((narrow["split"], narrow["wider"]), ([], 0))

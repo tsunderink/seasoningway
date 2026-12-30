@@ -505,6 +505,59 @@ async function photoCache(browser, file) {
   }
 }
 
+// 按得到的範圍：從每個按鈕的中心往四邊找，不到 44×44 的列出來。放大到 200%（畫面寬度減半）時頁面不能比視窗寬
+async function hitAreas(browser, url) {
+  const small = [], seen = new Set();
+  const runs = [['iPhone SE', 375, 667, ''], ['iPhone SE', 375, 667, 'town'], ['iPhone SE', 375, 667, 'index'], ['iPad', 834, 1194, ''], ['iPad 橫放', 1194, 834, '']];
+  const wide = await Promise.all(runs.map(async ([name, width, height, template]) => {
+    const ctx = await browser.newContext({ viewport: { width, height }, hasTouch: true, isMobile: true });
+    try {
+      await routeLibs(ctx);
+      await ctx.addInitScript(t => { if (t) localStorage.setItem('seasoningway-template', t); }, template);
+      const page = await ctx.newPage();
+      await page.goto(url, { waitUntil: 'domcontentloaded' });
+      await page.addStyleTag({ content: 'footer { padding-bottom: 100vh !important; } .tray { position: static !important; }' });  // 最後幾列也捲得到畫面中間，不被固定的列蓋住
+      const measure = async where => {
+        const got = await page.evaluate(() => {
+          const out = { all: [], small: [] };
+          const scope = document.querySelector('.sheet') || document;
+          for (const el of scope.querySelectorAll('button:not(:disabled), select, .gdir, .acts a')) {
+            if (el.matches('.grip') || !el.getClientRects().length) continue;  // 拖曳把手刻意較窄（tripmap-ui.md）
+            el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
+            if (!el.closest('.toolbar, .fbar, .mapwrap')) scrollBy(0, -90);  // iPhone SE 的畫面正中間剛好是篩選列下緣
+            const b = el.getBoundingClientRect(), x = b.x + b.width / 2, y = b.y + b.height / 2;
+            const own = (dx, dy) => { const hit = document.elementFromPoint(x + dx, y + dy); return !!hit && el.contains(hit); };
+            if (!own(0, 0)) continue;  // 被固定的列蓋住
+            const reach = (dx, dy) => { let n = 0; while (n < 60 && own(dx * (n + .5), dy * (n + .5))) n += .5; return n; };
+            const w = reach(-1, 0) + reach(1, 0), h = reach(0, -1) + reach(0, 1);
+            const key = el.id && !/\d/.test(el.id) ? '#' + el.id : [...el.classList].join('.') || el.parentElement.classList[0] + ' ' + (el.dataset.act || el.textContent);
+            out.all.push(key);
+            if (w < 43 || h < 43) out.small.push(`${key} ${w}×${h}`);  // 四捨五入到半個像素，留 1px
+          }
+          return out;
+        });
+        got.all.forEach(k => seen.add(k));
+        new Set(got.small).forEach(s => small.push(`${name} ${template || 'standard'} ${where}：${s}`));
+      };
+      await measure('我的行程');
+      await page.evaluate(() => { const c = document.querySelector('#list .mini'); c.open = true; fillMini(c); });
+      await measure('展開的卡片');
+      await page.evaluate(() => document.querySelector('.morebtn').click());
+      await measure('排進哪一天');
+      await page.evaluate(() => document.querySelector('.sh-x').click());
+      for (const id of ['view-list', 'view-hotels']) { await page.evaluate(i => document.getElementById(i).click(), id); await measure(id); }
+      await page.evaluate(() => { scrollTo(0, 0); document.getElementById('appear-btn').click(); });
+      await measure('外觀');
+      if (width !== 375) return 0;
+      await page.setViewportSize({ width: 188, height: 334 });
+      return await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    } finally {
+      await ctx.close();
+    }
+  }));
+  return { small, seen: [...seen], wide: Math.max(...wide) };
+}
+
 (async () => {
   const browser = await launch();
   const url = pathToFileURL(process.argv[2]).href;
@@ -576,6 +629,7 @@ async function photoCache(browser, file) {
   out.phone.offline = await offlineCdn(browser, url);
   out.phone.narrow = await narrowNames(browser, url);
   out.phone.appearance = await appearance(browser, url);
+  out.phone.hit = await hitAreas(browser, url);
   out.phone.savedLooks = await savedLooks(browser, url);
   out.phone.photos = await photoCache(browser, process.argv[2]);
   await browser.close();
