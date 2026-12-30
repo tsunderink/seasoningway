@@ -566,6 +566,15 @@ async function photoCache(browser, file) {
     r.plan = await planCards(page);
     r.maptoggle = await page.isVisible('#maptoggle');  // 只有窄螢幕有「收起地圖」
     if (r.maptoggle) { await page.click('#maptoggle'); await page.click('#maptoggle'); }
+    // 重疊的點：縮放超過 11.5 才挪到旁邊、用細線連回，不隨最大縮放改變。拿還沒排的點疊到別的點上，看有沒有挪開
+    await page.click('#view-list');  // 我的行程不畫還沒排的點
+    r.spread = await page.evaluate(() => {
+      const mk = marks.find(m => m.kind === 'near'), other = marks.find(m => m !== mk && m.kind !== 'near');
+      if (!mk || !other) return null;  // 有的測試頁沒有還沒排的點
+      mk.m.setLatLng(other.m.getLatLng());
+      return [11.5, 11.75, 14].map(z => { map.setView(other.m.getLatLng(), z, { animate: false }); layoutMap();
+        return [mk.st, !!mk.d, !!mk.lm && map.hasLayer(mk.lm)]; });
+    });
     r.errors = errors;
     out[name] = r;
     await ctx.close();
