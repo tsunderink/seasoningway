@@ -524,6 +524,7 @@ async function photoCache(browser, file) {
     r.mapBg = await page.evaluate(() => getComputedStyle(document.getElementById('map')).backgroundColor);
     r.roadInfo = await page.evaluate(() => !!ROAD_INFO && !!DATA.roads);
     r.roadNodes = await page.evaluate(() => NET?.lat.length ?? 0);
+    r.maxZoom = await page.evaluate(() => map.getMaxZoom());
     for (const id of ['view-list', 'view-hotels', 'view-days']) {
       await page.click('#' + id);
       r.views[id] = await text('#list');

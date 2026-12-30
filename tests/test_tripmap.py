@@ -631,6 +631,7 @@ class MapTest(unittest.TestCase):
             with self.subTest(size):
                 self.assertEqual(r["errors"], [])
                 self.assertEqual(r["roadNodes"], 45)
+                self.assertEqual(r["maxZoom"], 14)  # 測試底圖只到很粗的縮放，照樣能放大到看得清密集的點
                 self.assertNotIn("INJECTED", r["title"])
                 self.assertIn("住宿・旅館（起＝station 名稱）", r["legend"])  # config.home
                 days, spots, hotels = r["views"]["view-days"], r["views"]["view-list"], r["views"]["view-hotels"]
