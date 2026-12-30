@@ -1,6 +1,6 @@
 # 地圖頁介面規格
 
-`tripmap/template.html` 已定案的行為，括號內是原因。修改 `template.html` 前先讀相關條目，維持既定行為；介面改動須同步更新本檔。檔案、指令與資料見 [tripmap.md](tripmap.md)，尚未通用化的部分見 [roadmap.md](roadmap.md)。
+`tripmap/template.html` 已定案的行為，括號內是原因。修改 `template.html` 前先讀相關條目，維持既定行為；介面改動須同步更新本檔。檔案、指令與資料見 [tripmap.md](tripmap.md)，尚未通用化的部分見 [roadmap.md](roadmap.md)。觸控範圍、字級、對比等標準參考蘋果的設計指南，見 [tripmap-hig.md](tripmap-hig.md)。
 
 「地區」指地點的 `region`，頁面上的稱呼依設定的 `texts.region_word`（例如「縣」）。
 
