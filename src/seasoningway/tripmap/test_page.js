@@ -65,6 +65,45 @@ async function savedPlans(browser, url) {
   return { local, remote: fromDb, newerLocal, halfSecond, fallback, fallbackWrites };
 }
 
+// 資料庫裡的是時鐘較快的裝置寫的：這台之後加星號、改行程、復原，時間都要比它晚。兩邊都沒有時間時，不說已經同步
+async function clockSkew(browser, url) {
+  const run = async (docs, act) => {
+    const ctx = await browser.newContext({ viewport: SIZES.desktop });
+    try {
+      await routeLibs(ctx);
+      await ctx.addInitScript(docs => {
+        window.testWrites = [];
+        window.claude = { use: async () => ({ doc: path => ({
+          get: async () => ({ exists: !!docs[path], data: () => docs[path] }), set: async d => { window.testWrites.push([path, d.updated]); },
+          onSnapshot: f => { if (docs[path]) setTimeout(() => f({ exists: true, metadata: { hasPendingWrites: false }, data: () => docs[path] }), 50); },
+        }) }) };
+      }, docs);
+      const page = await ctx.newPage(), errors = [];
+      page.on('pageerror', e => errors.push(String(e)));
+      await page.goto(url, { waitUntil: 'domcontentloaded' });
+      await page.waitForFunction(() => document.querySelector('#plansync')?.textContent.startsWith('已'));
+      await page.waitForTimeout(200);
+      const r = await act(page);
+      if (errors.length) throw new Error(errors.join('\n'));
+      return r;
+    } finally {
+      await ctx.close();
+    }
+  };
+  const updated = '2199-01-01T00:00:00.000Z';
+  return {
+    ahead: await run({ 'plan/stars': { ids: [], updated }, 'plan/itinerary': { days: { '2099-01-01': { ids: ['temple'] } }, updated } }, async page => {
+      await page.evaluate(() => { setStars(['temple'], true); const snap = JSON.stringify(plan); addStop('temple', 2, null); commitPlan('改', snap); });
+      const moved = await page.evaluate(() => plan.updated);
+      await page.getByRole('button', { name: '復原' }).click();
+      const undone = await page.evaluate(() => plan.updated);
+      await page.waitForTimeout(1000);
+      return { stars: await page.evaluate(() => starAt), moved, undone, writes: await page.evaluate(() => window.testWrites.sort()) };
+    }),
+    noTime: await run({ 'plan/stars': { ids: ['temple'] } }, page => page.evaluate(() => syncText)),
+  };
+}
+
 // 外觀存在 artifact 資料庫（prefs/appearance）：瀏覽器沒留住時照資料庫的；瀏覽器裡的比較新就寫回資料庫；在頁面上選了也寫進去
 async function savedLooks(browser, url) {
   // fail：每次寫入要丟的錯誤代碼（依序，null 是成功，用完就都成功；'hang' 是一直不回應、'late' 是 2.2 秒後才寫成）；opts.slow：晚一點才連上資料庫；opts.push：最後模擬其他裝置寫入；opts.other：最後模擬其他分頁只改時間
@@ -103,6 +142,8 @@ async function savedLooks(browser, url) {
       await page.waitForFunction(() => document.querySelector('#plansync')?.textContent.startsWith('已'));
       await page.waitForTimeout(300);
       const note = () => page.evaluate(() => document.getElementById('look-note').textContent), notes = [];
+      if (opts.trace) await page.evaluate(() => { window.testNotes = []; new MutationObserver(() => window.testNotes.push([window.testLooks.length, document.getElementById('look-note').textContent]))
+        .observe(document.getElementById('look-note'), { childList: true }); });
       if (click) {
         await page.getByRole('button', { name: '外觀' }).click();
         for (const name of [].concat(click)) {
@@ -124,6 +165,7 @@ async function savedLooks(browser, url) {
       const r = await page.evaluate(() => ({ attr: document.documentElement.getAttribute('data-sw-theme'), tpl: document.documentElement.getAttribute('data-template'),
         savedTpl: localStorage.getItem('seasoningway-template'), note: document.getElementById('look-note').textContent,
         writes: window.testLooks.map(d => [d.theme, d.template]), lastAt: window.testLooks.length ? window.testLooks.at(-1).updated : null }));
+      if (opts.trace) r.trace = await page.evaluate(() => window.testNotes);
       if (opts.gap || opts.push || opts.slow || opts.notes) Object.assign(r, { notes, maxBusy: await page.evaluate(() => window.testMaxBusy || 0) });
       if (errors.length) throw new Error(errors.join('\n'));
       return r;
@@ -142,6 +184,7 @@ async function savedLooks(browser, url) {
     fresh: () => run(null, null),  // 連上了，還沒選過、資料庫也沒有
     retried: () => run(null, null, '深色', ['unavailable'], { wait: 3600, notes: true }),  // 暫時連不上：再試一次
     pickedWhileRetrying: () => run(null, null, ['深色', '淺色'], ['unavailable'], { gap: 1000, wait: 3600 }),  // 等重試時又選：同時只有一筆寫入
+    pickedWhileWriting: () => run(null, null, ['深色', '淺色'], ['late'], { gap: 2500, wait: 1500, trace: true }),  // 第一筆寫入途中又選：第一筆寫完時不說已存
     hung: () => run(null, null, ['深色', '淺色'], ['hang'], { gap: 1300, fast: true }),  // 一直沒回應：逾時後還寫得進去
     late: () => run(null, null, ['深色', '淺色'], ['late'], { gap: 1300, wait: 2500, fast: true }),  // 逾時的那筆晚到、蓋掉新的：再寫一次新的
     lateOnly: () => run(null, null, '深色', ['late'], { wait: 4000, fast: true }),  // 逾時後才寫成，沒有更新的選擇：說明改回已存，不重寫
@@ -288,6 +331,8 @@ async function roadStatus(browser, url) {
       r.crossing = await along([[35.70018, 135.00028], [35.69281, 135.0]], false);
       r.crossingFast = await along([[35.7509, 135.00277], [35.73381, 135.0]], true);
       r.loop = await along([[35.65022, 135.00006], [35.65, 134.99115]], false);
+      r.sameJunction = await along([[35.7009, 134.99889], [35.7009, 135.00111]], false);
+      r.nearLimit = await along([[36.20049, 135.0], [36.2, 135.02228]], false);
       r.detour = await page.evaluate(() => closureLine([[35.0, 135.3], [35.0, 135.32]], false));
       if (saved) {
         r.popup = await page.evaluate(() => { const l = closureLayer && closureLayer.getLayers()[1]; if (!l) return ''; l.openPopup(); return document.querySelector('.rc-pop').textContent; });
@@ -426,7 +471,7 @@ async function appearance(browser, url) {
 // 照片、底圖要用 fetch 取得，file:// 不行，所以用假的 http 網址提供整個資料夾；底圖只讀一部分（HTTP Range，回 206）
 async function photoCache(browser, file) {
   const fs = require('node:fs'), dir = path.dirname(file), served = [];
-  let noRange = false, failBase = 0, noBase = false;  // 主機不支援 Range（回整個檔）；底圖前幾次請求失敗
+  let noRange = false, failBase = 0, noBase = false, badPhoto = false, sea = false;  // 主機不支援 Range（回整個檔）；底圖前幾次請求失敗；照片檔壞掉；畫面上全是海
   const ctx = await browser.newContext({ viewport: SIZES.phone });
   try {
     await routeLibs(ctx);
@@ -436,6 +481,8 @@ async function photoCache(browser, file) {
       const file = path.join(dir, p);  // 其他測試的頁面沒有照片、底圖：沒有的檔回 404
       if (!fs.existsSync(file) || (noBase && p.startsWith('/base/'))) return route.fulfill({ status: 404, body: '' });
       if (p.startsWith('/base/') && failBase > 0) { failBase--; return route.fulfill({ status: 503, body: '' }); }
+      if (badPhoto && p.startsWith('/photos/')) return route.fulfill({ body: 'broken', contentType: 'image/webp' });
+      if (sea && p === '/index.html') return route.fulfill({ contentType: 'text/html', body: fs.readFileSync(file, 'utf8').replace('"f/8/224/101":', '"rail":').replace('"h/8/224/101":', '"-":') });  // 索引裡沒有圖磚，只有鐵路那一段會請求（內容不是真的鐵路）
       const m = !noRange && range && /^bytes=(\d+)-(\d+)$/.exec(range);
       if (!m) return route.fulfill({ path: file });
       const body = fs.readFileSync(file).subarray(Number(m[1]), Number(m[2]) + 1);
@@ -477,6 +524,20 @@ async function photoCache(browser, file) {
       await open();
       return { width, downloads, again: count('/photos/') - had };
     })();
+    // 主機上的照片本身就壞了：只重新下載一次，之後再畫卡片不再下載
+    if (r.first[0] === 'blob:') r.badPhoto = await (async () => {
+      badPhoto = true;
+      await page.evaluate(() => fileStore('readwrite', s => s.getAllKeys().onsuccess = e => e.target.result.filter(k => k.includes(':photos/')).forEach(k => s.delete(k))));
+      const had = count('/photos/');
+      await open();
+      for (let i = 0; i < 3; i++) {
+        await page.waitForTimeout(200);
+        await page.evaluate(() => { const card = document.getElementById('card-temple'); card.querySelector('.mbody').replaceChildren(); fillMini(card); });
+      }
+      await page.waitForTimeout(200);
+      badPhoto = false;
+      return count('/photos/') - had;
+    })();
     // 在地圖上拖曳、放大後，向量底圖和 Leaflet（圖釘、路線）對齊：中心相同、縮放差 1，動畫留下的縮放已清掉
     if (!(await page.evaluate(() => !!glLayer))) return r;  // 沒有底圖的頁面
     await page.evaluate(() => map.setView([35.0, 135.0], 9, { animate: false }));
@@ -493,6 +554,14 @@ async function photoCache(browser, file) {
     r.whole.times = await page.evaluate(() => SWB.T.whole);  // 整個讀完的次數；同時送出的其他請求收到回應就取消，不算
     const after = count('/base/');
     r.whole.again = (await open())[1].hit > 0 && count('/base/') === after && after - before >= 2;
+    // 畫面上全是海、有請求失敗過（重試後成功）：照樣算畫好，預覽圖淡出
+    await page.evaluate(() => fileStore('readwrite', s => s.clear()));
+    noRange = false; sea = true; failBase = 1;
+    await page.goto('http://page.test/index.html', { waitUntil: 'domcontentloaded' });
+    await page.waitForFunction(() => SWB.T.fail > 0, null, { timeout: 5000 }).catch(() => {});
+    r.sea = await page.waitForFunction(() => !document.querySelector('.pvimg'), null, { timeout: 8000 }).then(() => true, () => false)
+      && await page.evaluate(() => SWB.T.fail > 0 && SWB.T.drawn === 0);
+    sea = false;
     // 沒有底圖檔（只上傳了 index.html）：不一再重試，很快收起「載入地圖中⋯」
     await page.evaluate(() => fileStore('readwrite', s => s.clear()));
     noBase = true;
@@ -505,9 +574,9 @@ async function photoCache(browser, file) {
   }
 }
 
-// 按得到的範圍：從每個按鈕的中心往四邊找，不到 44×44 的列出來。放大到 200%（畫面寬度減半）時頁面不能比視窗寬
+// 按得到的範圍：從每個按鈕的中心往四邊找，不到 44×44、或中心被別的東西蓋住的列出來。放大到 200%（畫面寬度減半）時，三個分頁和展開的卡片都不能比視窗寬
 async function hitAreas(browser, url) {
-  const small = [], seen = new Set(), options = [];
+  const small = [], seen = new Set(), options = [], edges = [];
   const runs = [['iPhone SE', 375, 667, ''], ['iPhone SE', 375, 667, 'town'], ['iPhone SE', 375, 667, 'index'], ['iPad', 834, 1194, ''], ['iPad 橫放', 1194, 834, '']];
   const wide = await Promise.all(runs.map(async ([name, width, height, template]) => {
     const ctx = await browser.newContext({ viewport: { width, height }, hasTouch: true, isMobile: true });
@@ -520,17 +589,17 @@ async function hitAreas(browser, url) {
       const measure = async where => {
         const got = await page.evaluate(() => {
           const out = { all: [], small: [] };
-          const scope = document.querySelector('.sheet') || document;
+          const scope = document.querySelector('dialog[open], .sheet') || document;
           for (const el of scope.querySelectorAll('button:not(:disabled), select, .gdir, .acts a')) {
             if (el.matches('.grip') || !el.getClientRects().length) continue;  // 拖曳把手刻意較窄（tripmap-ui.md）
             el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
             if (!el.closest('.toolbar, .fbar, .mapwrap')) scrollBy(0, -90);  // iPhone SE 的畫面正中間剛好是篩選列下緣
             const b = el.getBoundingClientRect(), x = b.x + b.width / 2, y = b.y + b.height / 2;
             const own = (dx, dy) => { const hit = document.elementFromPoint(x + dx, y + dy); return !!hit && el.contains(hit); };
-            if (!own(0, 0)) continue;  // 被固定的列蓋住
             const reach = (dx, dy) => { let n = 0; while (n < 60 && own(dx * (n + .5), dy * (n + .5))) n += .5; return n; };
             const w = reach(-1, 0) + reach(1, 0), h = reach(0, -1) + reach(0, 1);
             const key = el.id && !/\d/.test(el.id) ? '#' + el.id : [...el.classList].join('.') || el.parentElement.classList[0] + ' ' + (el.dataset.act || el.textContent);
+            if (!own(0, 0)) { out.small.push(`${key} 中心被蓋住`); continue; }
             out.all.push(key);
             if (w < 43 || h < 43) out.small.push(`${key} ${w}×${h}`);  // 四捨五入到半個像素，留 1px
           }
@@ -545,20 +614,51 @@ async function hitAreas(browser, url) {
       await page.evaluate(() => document.querySelector('.morebtn').click());
       await measure('排進哪一天');
       await page.evaluate(() => document.querySelector('.sh-x').click());
+      await page.evaluate(() => { const snap = JSON.stringify(plan); addStop('temple', 5, null); commitPlan('改', snap); clearTimeout(toastT); });  // 提示不自動收起
+      await measure('復原');
+      await page.evaluate(() => { document.querySelector('.toast button').click(); document.querySelector('[data-act="import-plan"]').click(); });
+      await measure('匯入行程');
+      await page.evaluate(() => document.getElementById('plan-import-cancel').click());
       for (const id of ['view-list', 'view-hotels']) { await page.evaluate(i => document.getElementById(i).click(), id); await measure(id); }
+      await page.evaluate(() => { document.getElementById('view-list').click(); setTier(5); });
+      await measure('清除篩選');
+      await page.evaluate(() => setTier(1));
+      // 按鈕加大的範圍不蓋到展開箭頭；按在星號範圍的最外緣也按得住
+      const star = await page.evaluate(() => { const s = document.querySelector('#card-temple .star'), c = s.closest('summary').querySelector('.chev');
+        s.scrollIntoView({ block: 'center' }); scrollBy(0, -90);
+        const b = c.getBoundingClientRect(), hit = document.elementFromPoint(b.left + .5, b.top + b.height / 2), a = s.getBoundingClientRect();
+        return { chev: !hit.closest('button'), x: a.left - 9.5, y: a.top + a.height / 2 }; });
+      await page.mouse.move(star.x, star.y); await page.mouse.down();
+      await page.waitForTimeout(250);
+      const pressed = await page.evaluate(([x, y]) => !!document.elementFromPoint(x, y).closest('.star'), [star.x, star.y]);
+      await page.mouse.up();
+      edges.push([star.chev, pressed]);
       await page.evaluate(() => { scrollTo(0, 0); document.getElementById('appear-btn').click(); });
       await measure('外觀');
       await page.evaluate(() => setTier(3));  // 推薦度選中時，外框可能是深底白字，選項要看得見
       const [color, background] = await page.evaluate(() => { const s = getComputedStyle(document.querySelector('#tiersel option')); return [s.color, s.backgroundColor]; });
       options.push([template, color, background]);
+      // 選中時下拉箭頭和文字同色；用鍵盤移到推薦度時，焦點框畫在外框上，左邊不被裁掉
+      await page.keyboard.press('Tab');
+      await page.evaluate(() => document.getElementById('tiersel').focus());
+      edges.push(await page.evaluate(() => { const w = document.querySelector('.selwrap.tiersel'), row = w.closest('.tb-row'), css = getComputedStyle; row.scrollLeft = 0;
+        return [css(w.querySelector('.ic')).color === css(w).color, css(w).outlineStyle === 'solid' && css(document.getElementById('tiersel')).outlineStyle === 'none'
+          && w.getBoundingClientRect().left - 4 >= row.getBoundingClientRect().left]; }));
       if (width !== 375) return 0;
       await page.setViewportSize({ width: 188, height: 334 });
-      return await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+      await page.evaluate(() => setTier(1));
+      let wider = 0;
+      for (const id of ['view-days', 'view-list', 'view-hotels']) {
+        wider = Math.max(wider, await page.evaluate(i => { document.getElementById(i).click();
+          const c = document.querySelector('#card-temple, #list .mini'); if (c) { fillMini(c); c.open = true; }
+          return document.documentElement.scrollWidth - document.documentElement.clientWidth; }, id));
+      }
+      return wider;
     } finally {
       await ctx.close();
     }
   }));
-  return { small, options, seen: [...seen], wide: Math.max(...wide) };
+  return { small, options, edges, seen: [...seen], wide: Math.max(...wide) };
 }
 
 (async () => {
@@ -622,20 +722,42 @@ async function hitAreas(browser, url) {
     r.plan = await planCards(page);
     r.maptoggle = await page.isVisible('#maptoggle');  // 只有窄螢幕有「收起地圖」
     if (r.maptoggle) { await page.click('#maptoggle'); await page.click('#maptoggle'); }
-    // 重疊的點：縮放超過 11.5 才挪到旁邊、用細線連回，不隨最大縮放改變。拿還沒排的點疊到別的點上，看有沒有挪開
+    // 重疊的點：縮放超過 11.5 才挪到旁邊、用細線連回，不隨最大縮放改變（最大縮放改成 18 再量一次）。拿還沒排的點疊到別的點上，看有沒有挪開、挪開後不再重疊
     await page.click('#view-list');  // 我的行程不畫還沒排的點
     r.spread = await page.evaluate(() => {
       const mk = marks.find(m => m.kind === 'near'), other = marks.find(m => m !== mk && m.kind !== 'near');
       if (!mk || !other) return null;  // 有的測試頁沒有還沒排的點
       mk.m.setLatLng(other.m.getLatLng());
-      return [11.5, 11.75, 14].map(z => { map.setView(other.m.getLatLng(), z, { animate: false }); layoutMap();
-        return [mk.st, !!mk.d, !!mk.lm && map.hasLayer(mk.lm)]; });
+      const at = z => { map.setView(other.m.getLatLng(), z, { animate: false }); layoutMap();
+        const apart = marks.every(m => m === mk || m.st === 'dot' || m.st === 'hide' || Math.hypot(m.p.x - mk.p.x, m.p.y - mk.p.y) >= m.ry + mk.ry);
+        return [mk.st, !!mk.d, !!mk.lm && map.hasLayer(mk.lm), apart]; };
+      const zooms = [11.5, 11.75, 14], max = map.getMaxZoom(), out = zooms.map(at);
+      map.setMaxZoom(18); const same = JSON.stringify(zooms.map(at)) === JSON.stringify(out); map.setMaxZoom(max);
+      return { out, same };
+    });
+    // 沒排的點很密時（四周圍一圈、中間疊好幾個），挪開的符號不擋掉行程裡的點的名稱
+    r.names = await page.evaluate(() => {
+      const main = marks.find(m => m.kind === 'main'); if (!main || !marks.some(m => m.kind === 'near')) return null;
+      const s = marks.find(m => m.kind === 'near').s, added = [];
+      focusSpot(null);  // 選中的點一定顯示名稱，先取消
+      map.setView(main.m.getLatLng(), 14, { animate: false });
+      const c = map.latLngToContainerPoint(main.m.getLatLng());
+      for (let i = 0; i < 14; i++) {
+        const p = map.containerPointToLatLng([c.x + 6 * Math.cos(i), c.y + 6 * Math.sin(i)]);
+        const id = 'dense-' + i; addMark({ ...s, id, lat: p.lat, lon: p.lng }, 'near', '', [], i, true).addTo(map); added.push(markOf[id]);
+      }
+      layoutMap();
+      const out = { shown: !!main.ltext, moved: added.filter(m => m.d).length };
+      added.forEach(m => { m.m.remove(); if (m.lm) m.lm.remove(); marks.splice(marks.indexOf(m), 1); delete markOf[m.id]; delete pinIndex[m.id]; });
+      layoutMap();
+      return out;
     });
     r.errors = errors;
     out[name] = r;
     await ctx.close();
   }
   out.desktop.saved = await savedPlans(browser, url);
+  out.desktop.clocks = await clockSkew(browser, url);
   out.desktop.transfer = await transferPlan(browser, url);
   out.desktop.cards = await headerCards(browser, url);
   if (out.phone.roadInfo) out.phone.roads = await roadStatus(browser, url);

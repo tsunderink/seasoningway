@@ -567,7 +567,8 @@ class MapTest(unittest.TestCase):
         self.assertEqual(base["fine"], {"west": 133.59375, "south": 33.72434, "east": 136.40625, "north": 36.031332})
 
     def test_page_runs_in_browser(self):
-        """模板的 JS 只有這裡測：桌面、手機尺寸各開一次，切三個分頁、展開一張卡片、收合地圖（只有手機有），不能有 JS 錯誤。
+        """模板的 JS 只有這裡測：桌面、手機尺寸各開一次，切三個分頁、展開一張卡片、收合地圖（只有手機有），不能有 JS 錯誤；
+        也檢查最大縮放、重疊的點挪開後的位置，其他項目見 test_page.js 各段開頭的註解。
         要 Node 的 playwright 和 maplibre-gl 套件。CI 設 SEASONINGWAY_BROWSER_TEST=require，缺了就算失敗。"""
         self.write_map_inputs()
         self.write("places/garden.json", place("garden", name="Shinsekai Observatory Residence", local_name="Shinsekai Observatory Residence"))
@@ -595,7 +596,8 @@ class MapTest(unittest.TestCase):
                        31: (36.0, 134.98888), 32: (36.0, 135.05558), 33: (36.0004, 134.98888), 34: (36.0004, 135.05558),
                        35: (35.7, 135.0), 36: (35.68201, 135.0), 37: (35.7, 134.97785), 38: (35.7, 135.02215),
                        39: (35.75, 135.0), 40: (35.73201, 135.0), 41: (35.75, 134.97784), 42: (35.75, 135.02216),
-                       43: (35.65, 135.0), 44: (35.65, 134.97787), 45: (35.66799, 135.02213)}
+                       43: (35.65, 135.0), 44: (35.65, 134.97787), 45: (35.66799, 135.02213),
+                       46: (36.2, 135.0), 47: (36.2, 135.02228), 48: (36.20049, 134.9998), 49: (36.20049, 135.0002)}
         edges = [(1, 2, 5, False, False, 1.0, []), (4, 3, 0, False, True, 2.0, [(35.001, 135.11)]),  # 高速公路是單行
                  (5, 6, 3, False, False, .91, []), (7, 6, 3, False, False, .91, []),
                  (8, 9, 3, False, False, 12.0, [(35.05, 135.31)]),  # 繞遠路的替代道路
@@ -612,7 +614,9 @@ class MapTest(unittest.TestCase):
                  # 丁字路口（一般道路、高速公路）；離開路口後繞一圈折回來的路
                  (35, 36, 3, False, False, 2.0, []), (35, 37, 3, False, False, 2.0, []), (35, 38, 3, False, False, 2.0, []),
                  (39, 40, 0, False, False, 2.0, []), (39, 41, 0, False, False, 2.0, []), (39, 42, 0, False, False, 2.0, []),
-                 (43, 44, 3, False, False, 2.0, []), (43, 45, 3, False, False, 4.5, [(35.64982, 135.00664), (35.6504, 135.00664), (35.6504, 135.0), (35.6518, 134.99668)])]
+                 (43, 44, 3, False, False, 2.0, []), (43, 45, 3, False, False, 4.5, [(35.64982, 135.00664), (35.6504, 135.00664), (35.6504, 135.0), (35.6518, 134.99668)]),
+                 # 繞路剛好在上限內的路，起點旁邊有不相通的短路
+                 (46, 47, 3, False, False, 3.98, [(36.2157, 135.01114)]), (48, 49, 3, False, False, .036, [])]
         roads.write_bin(coordinates, edges, self.trip / "cache/roads.txt")
         self.write("cache/roads.json", {"asof": "2099-01-01", "snap": {}})
         (self.trip / "map/photos").mkdir()
@@ -630,10 +634,12 @@ class MapTest(unittest.TestCase):
         for size, r in result.items():
             with self.subTest(size):
                 self.assertEqual(r["errors"], [])
-                self.assertEqual(r["roadNodes"], 45)
+                self.assertEqual(r["roadNodes"], 49)
                 self.assertEqual(r["maxZoom"], 14)  # 測試底圖只到很粗的縮放，照樣能放大到看得清密集的點
                 # 11.5 還是小點；再放大就挪開並畫細線
-                self.assertEqual(r["spread"], [["dot", False, False], ["full", True, True], ["full", True, True]])
+                self.assertEqual(r["spread"], {"out": [["dot", False, False, False], ["full", True, True, True], ["full", True, True, True]], "same": True})
+                self.assertTrue(r["names"]["shown"], r["names"])  # 挪開的符號不擋掉行程的名稱
+                self.assertGreater(r["names"]["moved"], 5)
                 self.assertNotIn("INJECTED", r["title"])
                 self.assertIn("住宿・旅館（起＝station 名稱）", r["legend"])  # config.home
                 days, spots, hotels = r["views"]["view-days"], r["views"]["view-list"], r["views"]["view-hotels"]
@@ -715,9 +721,9 @@ class MapTest(unittest.TestCase):
         self.assertEqual(fresh["missing"], [[35.407, 135], [35.407, 135.02]])
         self.assertEqual(fresh["hairpin"], [[35.6, 135], [35.601, 135.006], [35.602, 135]])
         for name, km in (("carriageways", 5.5), ("fork", 3), ("dual", 3), ("junction", .4), ("pastJunction", 1.55),
-                         ("crossing", .8), ("crossingFast", 1.8), ("loop", .8)):
+                         ("crossing", .8), ("crossingFast", 1.8), ("loop", .8), ("sameJunction", .2), ("nearLimit", 3.976)):
             # 不開過頭再折回、不畫到岔路、分開的車道也沿路畫、端點剛過路口時不停在路口、
-            # 端點偏向橫向的路或折回的彎道時不多畫那一段
+            # 端點偏向橫向的路或折回的彎道時不多畫那一段、兩端不接到同一個路口、接點離路的距離不算進繞路上限
             self.assertAlmostEqual(fresh[name]["km"], km, delta=.045, msg=name)
             self.assertTrue(fresh[name]["road"], name)
         self.assertIn("封閉路名不明 丙～丁", road["unnamed"]["text"])  # 漏寫路名：不能變成「沒有封路」
@@ -780,6 +786,9 @@ class MapTest(unittest.TestCase):
         self.assertEqual(looks["fresh"]["note"], "選了會記在 claude.ai 上，用其他裝置打開這頁也一樣。")  # 還沒寫入，不說已經記了
         self.assertEqual((looks["retried"]["writes"], looks["retried"]["notes"], looks["retried"]["note"]), ([["dark", ""]], ["正在存到 claude.ai…"], synced))
         self.assertEqual((looks["pickedWhileRetrying"]["writes"][-1], looks["pickedWhileRetrying"]["maxBusy"]), (["light", ""], 1))
+        writing = looks["pickedWhileWriting"]  # 第一筆寫入途中又選：寫完第二筆才說已存
+        self.assertEqual(writing["writes"], [["dark", ""], ["light", ""]])
+        self.assertEqual([n for n, text in writing["trace"] if text == synced], [2])
         self.assertEqual((looks["hung"]["writes"], looks["hung"]["note"]), ([["light", ""]], synced))
         self.assertEqual((looks["late"]["writes"], looks["late"]["note"]), ([["light", ""], ["dark", ""], ["light", ""]], synced))
         self.assertEqual((looks["slowNetwork"]["writes"], looks["slowNetwork"]["note"]), ([["dark", ""], ["light", ""], ["light", ""]], synced))
@@ -792,8 +801,9 @@ class MapTest(unittest.TestCase):
         self.assertEqual((looks["numeric"]["attr"], looks["numeric"]["writes"]), ("light", [["light", ""]]))
         hit = result["phone"]["hit"]  # 按鈕按得到的範圍（docs/tripmap-hig.md）
         self.assertEqual(hit["small"], [])
-        for key in ("#tiersel", "#view-list", "chipbtn", "star", "addbtn", "morebtn", "mc-group all", "sb", "jump"):
+        for key in ("#tiersel", "#view-list", "chipbtn", "star", "addbtn", "morebtn", "mc-group all", "sb", "jump", "toast", "#plan-import-cancel", "chipbtn.clear"):
             self.assertIn(key, " ".join(hit["seen"]))  # 真的量到，不是全被略過
+        self.assertEqual(hit["edges"], [[True, True]] * 10)
         self.assertLessEqual(hit["wide"], 0)
         self.assertEqual(len(hit["options"]), 5)
         for template, color, background in hit["options"]:  # 推薦度選單的選項不是白底白字
@@ -812,6 +822,8 @@ class MapTest(unittest.TestCase):
         self.assertEqual(photos["keys"], ["other-trip:photos/a.webp", "test:", "test:base/data.txt",  # test: 是記使用時間的那筆
                                           "test:photos/new.webp", "test:photos/temple.webp"])  # 太久沒用的 old.webp、舊版底圖刪掉，剛用過的留著
         self.assertEqual(photos["broken"], {"width": 1, "downloads": 1, "again": 1})  # 壞掉的重新下載並存好，再開不再下載
+        self.assertEqual(photos["badPhoto"], 2)  # 檔案本身就壞了：重新下載一次就停
+        self.assertTrue(photos["sea"])
         self.assertTrue(photos["gone"])
         self.assertEqual(photos["sync"], {"dz": 1, "dc": True, "scaled": False})
         # 主機不支援 Range、第一次讀失敗：等一下再讀，整個檔只下載一次，讀到的存起來，再開不再下載
@@ -823,6 +835,10 @@ class MapTest(unittest.TestCase):
         self.assertEqual(saved["halfSecond"], {"stops": [], "stays": []})
         self.assertEqual(saved["fallback"], result["desktop"]["plan"])
         self.assertEqual(saved["fallbackWrites"], 0)
+        ahead, after = result["desktop"]["clocks"]["ahead"], "2199-01-01T00:00:00.00"  # 另一台裝置的時鐘較快：每次改動仍比它晚
+        self.assertEqual((ahead["stars"], ahead["moved"], ahead["undone"]), (after + "1Z", after + "1Z", after + "2Z"))
+        self.assertEqual(ahead["writes"], [["plan/itinerary", after + "2Z"], ["plan/stars", after + "1Z"]])
+        self.assertEqual(result["desktop"]["clocks"]["noTime"], "已連上 claude.ai，Claude 讀得到")
         transfer = result["desktop"]["transfer"]
         self.assertTrue(transfer["oneLine"])
         self.assertIn("完整字串", transfer["malformed"])
