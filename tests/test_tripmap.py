@@ -732,6 +732,7 @@ class MapTest(unittest.TestCase):
         self.assertEqual((fresh["removed"]["lines"], fresh["removed"]["legend"]), ([], False))
         self.assertIn("路線上沒有封路", road["stale"]["text"])
         self.assertIn("已經 25 小時沒更新", road["stale"]["text"])
+        self.assertEqual(result["phone"]["preload"], {"read": [3], "zoom": 3})  # 範圍極大的行程：預讀的縮放和地圖的最小縮放一致
         offline = result["phone"]["offline"]  # 外部網站都連不到：行程和圖釘照樣看得到
         self.assertEqual((offline["plan"], offline["errors"]), (result["phone"]["plan"], []))
         self.assertGreater(offline["pins"], 0)

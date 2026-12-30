@@ -376,6 +376,30 @@ async function offlineCdn(browser, url) {
   }
 }
 
+// 範圍極大的行程：手機上開頁時預讀的底圖圖磚，縮放要和地圖實際的起始縮放一致（受最小縮放 4 限制）。
+// 索引裡每一級圖磚的位置相隔 99999，從 Range 看得出讀的是哪一級；繪圖程式擋掉，只剩預讀的請求
+async function preloadZoom(browser, file) {
+  const ctx = await browser.newContext({ viewport: SIZES.phone });
+  try {
+    const read = new Set(), index = {}, world = { north: 85, south: -85, west: -180, east: 180 };
+    for (let z = 0; z < 5; z++) for (let x = 0; x < 2 ** z; x++) for (let y = 0; y < 2 ** z; y++) index[`w/${z}/${x}/${y}`] = [z * 99999, 3];
+    const html = require('node:fs').readFileSync(file, 'utf8').replace(/^const BASE = (.*);$/m, (_, base) =>
+      'const BASE = ' + JSON.stringify({ ...JSON.parse(base), wide: world, start: [-170, -60, 170, 75], sets: { w: [0, 4] }, index }) + ';');
+    await ctx.route(/^https?:/, route => {
+      const { pathname } = new URL(route.request().url()), range = /^bytes=(\d+)/.exec(route.request().headers().range || '');
+      if (pathname === '/index.html') return route.fulfill({ contentType: 'text/html', body: html });
+      if (range) read.add(Math.floor(Number(range[1]) / 4 * 3 / 99999));
+      return route.abort();
+    });
+    const page = await ctx.newPage();
+    await page.goto('http://page.test/index.html', { waitUntil: 'load' });
+    await page.waitForTimeout(300);
+    return { read: [...read], zoom: await page.evaluate(spots => { map.fitBounds(spots, { animate: false }); return Math.floor(map.getZoom() - 1); }, [[-60, -170], [75, 170]]) };
+  } finally {
+    await ctx.close();
+  }
+}
+
 // 很窄的手機（320 點）：英文名稱只在一行真的放不下時才從字中間斷開，頁面不比視窗寬
 async function narrowNames(browser, url) {
   const ctx = await browser.newContext({ viewport: { width: 320, height: 568 } });
@@ -766,6 +790,7 @@ async function hitAreas(browser, url) {
   out.phone.appearance = await appearance(browser, url);
   out.phone.hit = await hitAreas(browser, url);
   out.phone.savedLooks = await savedLooks(browser, url);
+  if (out.phone.roadInfo) out.phone.preload = await preloadZoom(browser, process.argv[2]);
   out.phone.photos = await photoCache(browser, process.argv[2]);
   await browser.close();
   console.log(JSON.stringify(out));
