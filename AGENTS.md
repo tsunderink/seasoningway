@@ -22,6 +22,7 @@
 | 地圖的資料檔、`fetch`、發布 | [docs/tripmap.md](docs/tripmap.md) |
 | `tripmap/template.html` 的介面行為 | [docs/tripmap-ui.md](docs/tripmap-ui.md) |
 | 旅行手冊（離線 PDF）的資料、排頁與輸出 | [docs/booklet.md](docs/booklet.md) |
+| 改動地圖頁介面時參考的蘋果設計指南 | [docs/tripmap-hig.md](docs/tripmap-hig.md) |
 | 未排程的候選項目 | [docs/roadmap.md](docs/roadmap.md) |
 
 撰寫規則：

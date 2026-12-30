@@ -33,7 +33,8 @@ try { swTemplate(swSaved); } catch (e) {}  // 出錯也要讓頁面照常顯示�
 const BASE = /*__BASE__*/null;
 const SWB = BASE && BASE.vector ? (() => {
   // gone：主機說沒有這個檔（404、410），或直接打開檔案（file: 讀不了其他檔）：再試也沒用
-  const T = { ok: 0, fail: 0, hit: 0, reqs: 0, whole: 0, drawn: 0, gone: location.protocol === "file:" }, KEY = BASE.store + ":base/data.txt#" + BASE.v + "/", FILE = "base/data.txt";
+  // fail：請求失敗的次數（之後重試成功的也算）；lost：重試後仍讀不到、放棄的圖磚數
+  const T = { ok: 0, fail: 0, lost: 0, hit: 0, reqs: 0, whole: 0, drawn: 0, gone: location.protocol === "file:" }, KEY = BASE.store + ":base/data.txt#" + BASE.v + "/", FILE = "base/data.txt";
   const db = new Promise(res => {
     try { const q = indexedDB.open("seasoningway-files", 1); q.onupgradeneeded = () => q.result.createObjectStore("files"); q.onsuccess = () => res(q.result); q.onerror = q.onblocked = () => res(null); }
     catch (e) { res(null); }
@@ -93,14 +94,14 @@ const SWB = BASE && BASE.vector ? (() => {
     groups.forEach(read);
   }
   // 第一個畫面：照地圖頁打開時「全程」的範圍（BASE.start）和地圖框的大小（桌面在左、手機在上）估縮放和中心，先讀那幾張圖磚、山影和鐵路。
-  // 算法和 fitAll、fitMinZoom 相同：邊距左右 24＋68、上下各 24（中心因此偏右 22），縮放取 0.25 的倍數、最多 10、至少填滿外圍範圍，不超出外圍範圍
+  // 算法和 fitAll、fitMinZoom 相同：邊距左右 24＋68、上下各 24（中心因此偏右 22），縮放取 0.25 的倍數、最多 10、至少 4（地圖的 minZoom）且填滿外圍範圍，不超出外圍範圍
   try {
     const desk = innerWidth >= 960, W = desk ? innerWidth - Math.min(Math.max(380, innerWidth * .42), 620) : innerWidth;
     const H = desk ? innerHeight - 52 : Math.max(200, innerHeight * .36);
     const mx = lon => (lon + 180) / 360, my = lat => { const s = Math.sin(lat * Math.PI / 180); return .5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI); };
     const [w, s, e, n] = BASE.start, B = BASE.wide, bx = mx(B.west), by = my(B.north), bw = mx(B.east) - bx, bh = my(B.south) - by;
     const fit = Math.min(Math.log2((W - 92) / (Math.max(mx(e) - mx(w), 1e-6) * 256)), Math.log2((H - 48) / (Math.max(my(s) - my(n), 1e-6) * 256)), 10);
-    const z = Math.max(Math.floor(fit * 4) / 4, Math.ceil(Math.log2(Math.max(W / bw, H / bh) / 256) * 4) / 4) - 1;
+    const z = Math.max(Math.floor(fit * 4) / 4, Math.ceil(Math.log2(Math.max(W / bw, H / bh) / 256) * 4) / 4, 4) - 1;
     const world = 512 * 2 ** z, inside = (c, a, size, half) => Math.max(a + half, Math.min(a + size - half, c));
     const cx = inside((mx(w) + mx(e)) / 2 + 22 / world, bx, bw, W / 2 / world), cy = inside((my(n) + my(s)) / 2, by, bh, H / 2 / world);
     const ids = [];
@@ -246,7 +247,9 @@ h1 { padding-right: 96px; font-family: var(--font-display); font-size: 26px; lin
 @media (min-resolution: 2dppx) { .fbar { border-bottom-width: .5px; } }
 .fbar[hidden] { display: none; }
 @media (min-width: 960px) { .fbar { margin: 0; padding: 8px 20px; } }
-.tb-row { display: flex; gap: 8px; align-items: center; min-width: 0; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+.tb-row { display: flex; gap: 8px; align-items: center; min-width: 0; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch;
+  padding-block: 9px; margin-block: -9px; }  /* 會左右捲的容器會裁掉超出的部分：留出按鈕往上下加大的範圍，高度不變 */
+.fbar .tb-row { padding-inline: 4px; margin-inline: -4px; }  /* 最左邊那個的焦點框也不被裁掉 */
 .tb-row::-webkit-scrollbar { display: none; }
 .tb-row.more { mask-image: linear-gradient(to right, #000 calc(100% - 32px), transparent); -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 32px), transparent); }
 .tb-row > * { flex: none; }
@@ -267,8 +270,17 @@ h1 { padding-right: 96px; font-family: var(--font-display); font-size: 26px; lin
 .chipbtn:disabled { opacity: .38; cursor: default; }
 .chipbtn.clear { border-color: color-mix(in srgb, var(--accent) 50%, var(--rule)); color: var(--accent); }
 .selwrap { position: relative; display: inline-flex; }
-.tiersel { appearance: none; -webkit-appearance: none; padding-right: 26px; }
+/* 下拉選單的外觀畫在外框（.tiersel）上，選單本身透明、高 44px，上下多出來的部分也按得到 */
+.selwrap.tiersel { padding: 0; }
+#tiersel { appearance: none; -webkit-appearance: none; font: inherit; color: inherit; background: none; border: 0; border-radius: 999px; height: 44px; margin: -9.25px 0; padding: 0 26px 0 10px; cursor: pointer; }
+/* 焦點框畫在看得到的外框上，不圍著透明的選單 */
+@supports selector(:has(a)) {
+  #tiersel:focus-visible { outline: none; }
+  .selwrap.tiersel:has(#tiersel:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+}
+#tiersel option { color: var(--ink); background: var(--surface); }  /* 桌面的選項不沿用外框選中時的白字 */
 .selwrap .ic { position: absolute; right: 9px; top: 50%; width: 12px; height: 12px; transform: translateY(-50%); pointer-events: none; color: var(--muted); }
+.tiersel.on .ic { color: inherit; }  /* 選中時外框可能是深底，箭頭跟著文字的顏色 */
 .cats { display: flex; gap: 6px; align-items: center; }
 .maptoggle { display: none; }
 
@@ -408,14 +420,14 @@ main { padding: 0 12px 40px; display: grid; grid-template-columns: minmax(0, 1fr
 .mini .mt small { color: var(--muted); margin-left: 6px; font-size: 12px; }
 .mini .ms { display: block; font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .mini[open] .ms .sum { display: none; }  /* 展開後下面就有粗體摘要，不重複 */
-.mini .chev { flex: none; width: 18px; height: 18px; color: var(--muted); transition: transform .2s ease; }
+.mini .chev { flex: none; width: 18px; height: 18px; margin: 0 -6px 0 6px; color: var(--muted); transition: transform .2s ease; }
 .mini[open] .chev { transform: rotate(180deg); }
 /* 星號（想去）：線條星，按下變實心藍星（藍＝使用者的選擇） */
-.star { flex: none; display: grid; place-items: center; width: 36px; height: 36px; margin: -4px -6px -4px -2px; padding: 0; border: 0; background: none; color: var(--muted); border-radius: 50%; cursor: pointer; transition: color .15s ease, transform .15s ease; }
-.star svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linejoin: round; }
+.star { flex: none; display: grid; place-items: center; width: 36px; height: 36px; margin: -4px -6px -4px -2px; padding: 0; border: 0; background: none; color: var(--muted); border-radius: 50%; cursor: pointer; transition: color .15s ease; }
+.star svg { transition: transform .15s ease; width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linejoin: round; }
 .star[aria-pressed="true"] { color: var(--accent); }
 .star[aria-pressed="true"] svg { fill: currentColor; }
-.star:active { transform: scale(.86); }
+.star:active svg { transform: scale(.86); }  /* 只縮圖示：連按鈕一起縮的話，按在範圍最外緣時會按不到 */
 .star:focus-visible { outline: 2px solid var(--accent); outline-offset: -3px; }
 .mini .where { color: var(--ink); font-weight: 600; }
 .mini .where.out { color: var(--muted); font-weight: 400; }
@@ -425,7 +437,7 @@ main { padding: 0 12px 40px; display: grid; grid-template-columns: minmax(0, 1fr
 /* 景點清單：用 grid，不換行的摘要才不會把欄位撐寬 */
 .lv { display: grid; gap: 10px; min-width: 0; contain: inline-size; }
 .lv-head { cursor: default; }
-.lv-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin-top: 10px; }
+.lv-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 16px 8px; margin-top: 10px; }
 .lv-actions .chipbtn { font-size: 13px; }
 .lv-sync { font-size: 12px; color: var(--muted); }
 .lv-copy { width: 100%; min-height: 120px; margin-top: 8px; font: 12px/1.5 ui-monospace, monospace; background: var(--surface); color: var(--ink); border: 1px solid var(--rule); border-radius: 8px; padding: 8px; box-sizing: border-box; }
@@ -521,7 +533,7 @@ body.dragging .tchip { border-style: dashed; border-color: color-mix(in srgb, va
 .sheet h3 { flex: 1; margin: 4px 0 0; font-size: 17px; line-height: 1.4; }
 .sh-x { flex: none; width: 36px; height: 36px; border: 0; border-radius: 50%; background: color-mix(in srgb, var(--ink) 7%, transparent); color: var(--ink); display: grid; place-items: center; cursor: pointer; }
 .sheet .sub { margin: 2px 0 8px; font-size: 13px; color: var(--muted); }
-.sact { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 10px; }
+.sact { display: flex; flex-wrap: wrap; gap: 10px 8px; margin: 0 0 10px; }
 .slist { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; margin: 0 -4px; padding: 0 4px; }
 .srow { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-top: 1px solid var(--rule); }
 .srow .sd { flex: 1; min-width: 0; font-size: 14px; line-height: 1.35; }
@@ -606,7 +618,7 @@ path.dayline.dim { stroke-opacity: .55; }  /* 其他天淡一點但看得到全�
 .mk.st-dot .pin { width: 9px; height: 9px; border: 1.5px solid #fff; background: var(--c); box-shadow: 0 0 1px rgba(0,0,0,.5); }
 .mk.st-dot .pin > * { display: none; }
 .mk.st-hide { display: none; }
-/* 放到最大還擠的點：符號挪到旁邊，細線（leads 層，在所有圖釘下面）連回實際位置 */
+/* 放大後還擠的點：符號挪到旁邊，細線（leads 層，在所有圖釘下面）連回實際位置 */
 .lead-mk { width: 0 !important; height: 0 !important; }
 .lead { position: absolute; left: 0; top: 0; width: var(--dl); height: 0; border-top: 1.5px solid var(--ink); opacity: .55; transform-origin: 0 0; transform: translateY(-.75px) rotate(var(--da)); pointer-events: none; }
 .lead::before { content: ""; position: absolute; left: -3.5px; top: -4.25px; width: 7px; height: 7px; box-sizing: border-box; border-radius: 50%; background: var(--ink); border: 1.5px solid var(--surface); }
@@ -628,8 +640,10 @@ path.dayline.dim { stroke-opacity: .55; }  /* 其他天淡一點但看得到全�
 @media (prefers-reduced-motion: reduce) { .mk .pin.focus::after { animation: none; opacity: .9; } }
 /* 地圖控制項：右上一欄（全程／這天、放大縮小），圖例左下、出處右下 */
 .mapctl { display: grid; gap: 8px; }
-.mc-group { display: grid; background: var(--surface); border: 1px solid var(--rule); border-radius: 10px; box-shadow: 0 1px 4px rgba(0,0,0,.18); overflow: hidden; }
-.mc-group button { font: inherit; font-size: 12px; font-weight: 600; width: 44px; height: 38px; border: 0; background: none; color: var(--ink); cursor: pointer; display: grid; place-items: center; }
+.mc-group { display: grid; background: var(--surface); border: 1px solid var(--rule); border-radius: 10px; box-shadow: 0 1px 4px rgba(0,0,0,.18); }
+.mc-group button { position: relative; font: inherit; font-size: 12px; font-weight: 600; width: 44px; height: 40px; border: 0; background: none; color: var(--ink); cursor: pointer; display: grid; place-items: center; }
+.mc-group button:first-child { border-radius: 9px 9px 0 0; }
+.mc-group button:last-child { border-radius: 0 0 9px 9px; }
 .mc-group button + button { border-top: 1px solid var(--rule); }
 .mc-group button:disabled { color: var(--muted); opacity: .45; cursor: default; }
 .mc-group button:not(:disabled):active { background: color-mix(in srgb, var(--ink) 8%, transparent); }
@@ -660,6 +674,21 @@ path.dayline.dim { stroke-opacity: .55; }  /* 其他天淡一點但看得到全�
 .mapinfo .attr { padding: 0 10px 6px; color: var(--muted); font-size: 11px; max-width: 260px; }
 .leaflet-control-attribution { display: none; }
 
+/* ── 可以按的範圍：至少 44×44，看起來的大小不變（蘋果設計指南，docs/tripmap-hig.md）── */
+.tab, .chipbtn, .chips .jump, .gdir, .sc .go, .star, .addbtn, .morebtn, .grp-h, .tchip, .toast button, .sh-x, .sheet button.sb, .maplegend > button, .mapinfo > button { position: relative; }
+.tab::after, .maptoggle::after, .appear-btn::after, .chipbtn::after, .chips .jump::after, .gdir::after, .morebtn::after, .grp-h::after, .tchip::after, .toast button::after, .sh-x::after, .sheet button.sb::after, .maplegend > button::after {
+  content: ""; position: absolute; top: 50%; left: 50%; width: max(100%, 44px); height: max(100%, 44px); transform: translate(-50%, -50%); }
+/* 兩個相鄰的按鈕各往外側加大，不蓋到對方，也不蓋到展開箭頭（.mini .chev 的左邊距留給 ＋、⋯） */
+.addbtn, .morebtn { z-index: 1; }  /* 展開時箭頭有 transform，會蓋到這兩個按鈕 */
+.star::after { content: ""; position: absolute; inset: -4px 0 -4px -10px; }
+.addbtn::after { content: ""; position: absolute; inset: -4px -8px -4px 0; }
+.mc-group button::after { content: ""; position: absolute; inset: 0; }
+.mc-group button:first-child::after { top: -4px; }
+.mc-group button:last-child::after { bottom: -4px; }
+/* 離地圖下緣只有 10px，其餘往上加；點開後下面是連結，只往上加 */
+.mapinfo > button::after { content: ""; position: absolute; right: 0; bottom: -10px; width: max(100%, 44px); height: 44px; }
+.mapinfo > button[aria-expanded="true"]::after { bottom: 0; }
+
 /* 手機：地圖固定在篩選列下方（放在最後，蓋過前面的設定） */
 @media (max-width: 959px) {
   .toolbar-inner { padding: 6px 12px; }
@@ -667,10 +696,13 @@ path.dayline.dim { stroke-opacity: .55; }  /* 其他天淡一點但看得到全�
   .day-bar .pt { font-size: 16px; }
   .mc-zoom { display: none; }       /* 手機用兩指縮放 */
   .tray { margin: 0 -12px -40px; padding-left: 12px; padding-right: 12px; }
-  .mc-group button { width: 40px; height: 34px; }
+  .mc-group button { width: 40px; height: 36px; }
+  .mc-group button::after { inset: 0 -2px; }
+  .mc-group button:first-child::after { top: -10px; }
+  .mc-group button:last-child::after { bottom: -10px; }
   .lg-panel { max-width: 240px; }
   body.map-hidden .mapwrap { display: none; }
-  .maptoggle { display: inline-block; font: inherit; font-size: 13px; border: 1px solid color-mix(in srgb, var(--accent) 50%, var(--rule)); color: var(--accent); background: var(--surface); border-radius: 999px; padding: 3px 10px; cursor: pointer; white-space: nowrap; }
+  .maptoggle { position: relative; display: inline-block; font: inherit; font-size: 13px; border: 1px solid color-mix(in srgb, var(--accent) 50%, var(--rule)); color: var(--accent); background: var(--surface); border-radius: 999px; padding: 3px 10px; cursor: pointer; white-space: nowrap; }
 }
 @media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto !important; } .day-bar, .day-bar > *, .day-bar::after, path.dayline { transform: none; transition: none; }
   .day-bar::after { transform: scaleX(var(--prog, 0)); } }
@@ -825,7 +857,7 @@ path.dayline.dim { stroke-opacity: .55; }  /* 其他天淡一點但看得到全�
   <div class="listcol">
     <div class="fbar" id="fbar" hidden>
       <div class="tb-row" role="group" aria-label="篩選景點">
-        <span class="selwrap"><select class="tiersel" id="tiersel" aria-label="推薦度"></select><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></span>
+        <span class="selwrap tiersel"><select id="tiersel" aria-label="推薦度"></select><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></span>
         <span id="shown" aria-live="polite" hidden></span>
         <span class="tb-sep" aria-hidden="true"></span>
         <div class="cats" id="cats"></div>
@@ -913,11 +945,12 @@ const fileKey = (url, v) => DATA.page.storage + ":" + url + "#" + v;
 // 回傳可以放進 src 的網址：存過的用 blob: 網址，沒存過的下載後存起來；都不行就用原本的網址。
 // 只存圖片：主機對不存在的路徑回 200 的錯誤頁時，存了就一直用那份。
 // 每個檔只建一個 blob: 網址，再要時沿用；不 revoke：畫面上的照片還在用，數量最多是這一版的照片數
-// bad：上次拿到、但顯示不出來的網址（存著的檔壞了）：不用存著的，重新下載並蓋掉；幾張圖用同一個檔時只重新下載一次
-const fileURLs = new Map(), badURLs = new Set();
+// bad：上次拿到的顯示不出來（存著的檔壞了）：不用存著的，重新下載並蓋掉。每個檔只重新下載一次（照鍵記，不照每次都不同的 blob: 網址）：
+// 幾張圖用同一個檔、或主機上的檔本身就壞了，都不會一直下載；沒下載成的不算
+const fileURLs = new Map(), badFiles = new Set();
 function cachedURL(url, v, bad) {
-  const key = fileKey(url, v), again = !!bad && !badURLs.has(bad);
-  if (again) badURLs.add(bad);
+  const key = fileKey(url, v), again = !!bad && !badFiles.has(key);
+  if (again) badFiles.add(key);
   if (again || !fileURLs.has(key)) fileURLs.set(key, (async () => {
     const saved = again ? null : await fileStore("readonly", s => s.get(key));
     if (saved instanceof Blob) return URL.createObjectURL(saved);
@@ -926,7 +959,7 @@ function cachedURL(url, v, bad) {
       const blob = await r.blob(); if (!blob.type.startsWith("image/")) return url;
       fileStore("readwrite", s => s.put(blob, key)); return URL.createObjectURL(blob);
     } catch (e) { return url; }
-  })().then(u => { if (!u.startsWith("blob:")) fileURLs.delete(key); return u; }));  // 沒存成的下次再試
+  })().then(u => { if (!u.startsWith("blob:")) { fileURLs.delete(key); if (again) badFiles.delete(key); } return u; }));  // 沒存成的下次再試
   return fileURLs.get(key);
 }
 // 優先順序和 CSS 一樣：外觀選單（data-sw-theme）→ claude.ai 檢視器（data-theme）→ 系統
@@ -952,8 +985,10 @@ else document.getElementById("tiles-date").textContent = BASE.date;
 // 底圖兩層範圍：外圍（拉遠看全程）上面疊細緻（景點所在的地區）
 const FB = BASE.fine, FBOUNDS = [[FB.south, FB.west], [FB.north, FB.east]];
 const WB = BASE.wide, WBOUNDS = [[WB.south, WB.west], [WB.north, WB.east]];
-// 最多放大到最細的圖磚再多一級：BASE.max 是向量縮放，地圖頁的縮放是它＋1，再多一級就是＋2
-const map = L.map("map", { zoomControl: false, attributionControl: false, minZoom: 4, maxZoom: BASE.blank ? 12 : Math.max(12, BASE.max + 2), zoomSnap: 0.25, zoomDelta: 0.5,
+// 最多放大到最細的圖磚再多一級（BASE.max 是向量縮放，地圖頁的縮放是它＋1，再多一級就是＋2），至少 MAX_Z：
+// 底圖不夠細時把最細的圖磚放大顯示，密集的點才分得開、名稱才放得下
+const MAX_Z = 14;
+const map = L.map("map", { zoomControl: false, attributionControl: false, minZoom: 4, maxZoom: BASE.blank ? MAX_Z : Math.max(MAX_Z, BASE.max + 2), zoomSnap: 0.25, zoomDelta: 0.5,
   maxBounds: WBOUNDS, maxBoundsViscosity: 1 }).setView([PAGE.view.lat, PAGE.view.lon], PAGE.view.zoom);
 // 最小縮放＝外圍底圖剛好填滿地圖框，不會看到底圖邊緣。比現在還大時先不用動畫放大：setMinZoom 自己放大會用動畫，
 // 動畫結束時蓋掉這期間設的視野（例如打開時的「全程」）
@@ -1087,7 +1122,7 @@ function endLoading(ok) {
   const l = pvLayer; pvLayer = null; setTimeout(() => l.remove(), 400);
 }
 function glIdle(gl) {
-  if (SWB.T.drawn || !SWB.T.fail) return endLoading(true);  // 沒有讀失敗：畫面上全是海（索引裡沒有圖磚）也算畫好
+  if (SWB.T.drawn || !SWB.T.lost) return endLoading(true);  // 沒有放棄的圖磚：畫面上全是海（索引裡沒有圖磚）也算畫好
   // 一段都還沒讀到（例如網路剛斷、底圖檔沒上傳、直接打開檔案時讀不了）：收掉提示，模糊的預覽圖留著，等之後讀到再淡出
   hideLoading();
   gl.once("idle", () => glIdle(gl));
@@ -1104,7 +1139,7 @@ function startGL() {
     if (signal && signal.aborted) return undefined; } };
   maplibregl.addProtocol("sw", async (params, ctl) => {
     const m = params.url.match(/^sw:\/\/(\w)\/(\d+)\/(\d+)\/(\d+)$/), v = m && await getRetry(m[1] + "/" + m[2] + "/" + m[3] + "/" + m[4], ctl && ctl.signal);
-    if (v === undefined) throw new Error("讀不到底圖");
+    if (v === undefined) { if (!(ctl && ctl.signal.aborted)) SWB.T.lost++; throw new Error("讀不到底圖"); }
     if (v) SWB.T.drawn++;
     if (m[1] === "h") return { data: (v || BLANK_PNG).slice().buffer };
     return { data: v ? await gunzip(v) : new ArrayBuffer(0) };
@@ -1316,8 +1351,11 @@ const CLOSURE_DETOUR = d => d * 1.5 + 1;  // 公里
 const CLOSURE_SNAP = express => express ? { max: 1, slack: .3 } : { max: .3, slack: .06 };
 // 差的公里數乘多少計入路長。p 過了路口時，停在路口的走法省下路口到 p 的路，只多了直線距離；p 在路上時，乘 √2 剛好抵得過
 // 直角轉彎，線會畫到 p；p 離路遠、或過路口就急彎折回時，線仍可能停在路口。不能更大：會為了接到最近的車道或橫向的路，開過封閉的終點，
-// 把能走的路標成封閉。只憑座標沒有兩邊都對的算法，兩端的誤差寫在 docs/tripmap.md「路況」，靠準確的座標和中途點解決
+// 把能走的路標成封閉。高速公路的端點離對向車道較近、終點外不遠處又有連接道時，線會多畫到對向，也是同一個取捨（刻意接受）。只憑座標沒有兩邊都對的算法，兩端的誤差寫在 docs/tripmap.md「路況」，靠準確的座標和中途點解決
 const CLOSURE_OFF = 1.42;
+// 兩端都離路約 100 公尺、彼此又近時，可能都接到同一個路口、沒有線可畫。這時重找一次：接到較遠的位置，代價至少是沿路走過去的距離再多一點，
+// 路口就不比沿路畫到底便宜。只在這時用：平常這樣算，端點偏向橫向的路時會多畫那一段
+const CLOSURE_FAR = 1.05;
 function closureLine(points, express) {
   const line = [];
   for (let i = 1; i < points.length; i++) {
@@ -1326,7 +1364,7 @@ function closureLine(points, express) {
   }
   return line;
 }
-function roadPath(a, b, express) {
+function roadPath(a, b, express, far = 0) {
   const G = NET, at = n => [G.lat[n] / 1e5, G.lon[n] / 1e5], snap = CLOSURE_SNAP(express);
   const nets = G.closureNets || (G.closureNets = {});
   const net = nets[express] || (nets[express] = (() => {
@@ -1335,7 +1373,7 @@ function roadPath(a, b, express) {
     return { adj, edges };
   })());
   const shape = k => { const pts = [at(G.eu[k])]; for (let j = G.so[k]; j < G.so[k + 1]; j++) pts.push([G.sh[2 * j] / 1e5, G.sh[2 * j + 1] / 1e5]); pts.push(at(G.ev[k])); return pts; };
-  // p 附近的路段，和 p 在上面最近的位置：{k, d 比最近的路段多遠, i 在第幾小段, q 位置, km 從起點算起}。
+  // p 附近的路段，和 p 在上面最近的位置：{k, d 接到這裡的代價（比最近的路段遠多少換算成公里，見 CLOSURE_OFF）, i 在第幾小段, q 位置, km 從起點算起}。
   const near = p => {
     const cos = Math.cos(p[0] * Math.PI / 180) * 111.2, c = []; let best = Infinity;
     for (const k of net.edges) {
@@ -1349,25 +1387,27 @@ function roadPath(a, b, express) {
       }
       if (hit) { hit.rest = len - hit.km; c.push(hit); if (hit.d < best) best = hit.d; }
     }
-    return c.filter(x => x.d <= best + snap.slack).map(x => ({ ...x, d: (x.d - best) * CLOSURE_OFF }));
+    return c.filter(x => x.d <= best + snap.slack).map(x => ({ ...x, d: Math.max((x.d - best) * CLOSURE_OFF, far * Math.sqrt(x.d * x.d - best * best)) }));
   };
   const from = near(a), to = near(b);
   if (!from.length || !to.length) return null;
-  let best = CLOSURE_DETOUR(hav(a, b)), goal = null;
+  // 選路看代價（路長＋兩端接點的 d），繞路上限只看路長
+  // 重找時（far）不接受兩端接到同一點，也不接受比直線長很多的：短短的封路不能多畫出去
+  const limit = far ? hav(a, b) * 1.5 : CLOSURE_DETOUR(hav(a, b)), least = far ? .001 : 0; let best = Infinity, goal = null;
   // 同一個路段上：直接切中間那段
-  for (const f of from) for (const t of to) if (f.k === t.k) { const d = Math.abs(f.km - t.km) + f.d + t.d; if (d < best) { best = d; goal = { f, t }; } }
-  const dist = new Map(), via = new Map(), done = new Set(), heap = [], ends = new Map();
+  for (const f of from) for (const t of to) if (f.k === t.k) { const km = Math.abs(f.km - t.km), d = km + f.d + t.d; if (km <= limit && km >= least && d < best) { best = d; goal = { f, t }; } }
+  const dist = new Map(), via = new Map(), off = new Map(), done = new Set(), heap = [], ends = new Map();  // off：起點接點的 d
   const push = (d, n) => { let j = heap.length; heap.push(null); while (j) { const q = (j - 1) >> 1; if (heap[q][0] <= d) break; heap[j] = heap[q]; j = q; } heap[j] = [d, n]; };
   const pop = () => { const top = heap[0], last = heap.pop(); if (heap.length) { let j = 0; for (;;) { let c = 2 * j + 1; if (c >= heap.length) break; if (c + 1 < heap.length && heap[c + 1][0] < heap[c][0]) c++; if (heap[c][0] >= last[0]) break; heap[j] = heap[c]; j = c; } heap[j] = last; } return top; };
-  const relax = (n, d, by) => { if (!done.has(n) && d < (dist.has(n) ? dist.get(n) : Infinity)) { dist.set(n, d); via.set(n, by); push(d, n); } };
-  for (const f of from) { relax(G.eu[f.k], f.d + f.km, f); relax(G.ev[f.k], f.d + f.rest, f); }
+  const relax = (n, d, by, o) => { if (d - o <= limit && !done.has(n) && d < (dist.has(n) ? dist.get(n) : Infinity)) { dist.set(n, d); via.set(n, by); off.set(n, o); push(d, n); } };
+  for (const f of from) { relax(G.eu[f.k], f.d + f.km, f, f.d); relax(G.ev[f.k], f.d + f.rest, f, f.d); }
   for (const t of to) for (const [n, d] of [[G.eu[t.k], t.d + t.km], [G.ev[t.k], t.d + t.rest]]) { const x = ends.get(n); if (!x || d < x.d) ends.set(n, { d, t }); }
   while (heap.length) {
     const [d, n] = pop();
     if (d >= best) break;
     if (done.has(n)) continue; done.add(n);
-    const e = ends.get(n); if (e && d + e.d < best) { best = d + e.d; goal = { n, t: e.t }; }
-    for (const k of net.adj.get(n)) relax(G.eu[k] === n ? G.ev[k] : G.eu[k], d + G.km[k], k);
+    const e = ends.get(n), o = off.get(n); if (e && d + e.d < best && d - o + e.d - e.t.d <= limit && d - o + e.d - e.t.d >= least) { best = d + e.d; goal = { n, t: e.t }; }
+    for (const k of net.adj.get(n)) relax(G.eu[k] === n ? G.ev[k] : G.eu[k], d + G.km[k], k, o);
   }
   if (!goal) return null;
   // 路段上的一點到它的一端（toEnd：往 ev）
@@ -1387,7 +1427,7 @@ function roadPath(a, b, express) {
     out.reverse();
   }
   out = out.filter((p, i) => !i || hav(p, out[i - 1]) > .001);  // 接點重複的去掉
-  return out.length > 1 ? out : null;
+  return out.length > 1 ? out : far ? null : roadPath(a, b, express, CLOSURE_FAR);
 }
 // 開車區段：只有取車點（pickup）到還車點（dropoff）之間畫路線、算開車時數。
 // 回傳 [第幾天, 這天的第幾站]；站的編號 0 是前一晚住處，景點從 1 起，最後是今晚住處。
@@ -1655,7 +1695,7 @@ function fillMini(c) {
 }
 function showPhotos(el) {
   el.querySelectorAll("img[data-src]").forEach(img => { const url = img.dataset.src; img.removeAttribute("data-src"); cachedURL(url, img.dataset.v).then(u => {
-    if (u.startsWith("blob:")) img.addEventListener("error", () => cachedURL(url, img.dataset.v, u).then(n => { img.src = n; }), { once: true });
+    if (u.startsWith("blob:")) img.addEventListener("error", () => cachedURL(url, img.dataset.v, true).then(n => { img.src = n; }), { once: true });
     img.src = u; }); });
 }
 // 刪掉存著、但這一版頁面已經不用的照片和底圖（換掉或刪除的）：只看這趟旅程的，別的旅程的檔不動。
@@ -1765,22 +1805,23 @@ function scheduleLayout() { if (layoutQueued) return; layoutQueued = true; reque
 const overlaps = (a, list) => list.some(b => a.x0 < b.x1 && a.x1 > b.x0 && a.y0 < b.y1 && a.y1 > b.y0);
 // 還沒排的點：縮放低於這個等級一律是小點，選中的例外
 const NEAR_SYM_Z = 9;
-// 放到最大（或差半級）還擠在一起的點：挪到旁邊放得下的地方，用細線連回實際位置
-const SPREAD_DZ = .5;
+// 放大超過這個等級還擠在一起的點：挪到旁邊放得下的地方，用細線連回實際位置
+const SPREAD_Z = 11.5;
 const segD = (p, a, b) => { const dx = b.x - a.x, dy = b.y - a.y, l2 = dx * dx + dy * dy, k = l2 ? Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / l2)) : 0;
   return Math.hypot(p.x - a.x - k * dx, p.y - a.y - k * dy); };
 const segX = (a, b, c, d) => { const o = (p, q, r) => (q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x); return o(a, b, c) * o(a, b, d) < 0 && o(c, d, a) * o(c, d, b) < 0; };
-// 挪到哪裡：符號不壓到別的符號和實際位置，細線不穿過別的符號、不交叉；找不到就只顧符號不重疊，再找不到才縮成小點
-function spreadSpot(mk, r, hit, placed, leads, size) {
+// 挪到哪裡：符號不壓到別的符號和實際位置，細線不穿過別的符號、不交叉，也不擋到行程裡的點預留的名稱（names）；找不到就先不管細線，再不管名稱，還是沒有才縮成小點
+function spreadSpot(mk, r, hit, placed, leads, size, names) {
   const o = mk.p0;
   if (o.x < -60 || o.y < -60 || o.x > size.x + 60 || o.y > size.y + 60) return null;  // 畫面外的不用找
   const hx = o.x - hit.mk.p.x, hy = o.y - hit.mk.p.y, a0 = Math.hypot(hx, hy) < .5 ? -Math.PI / 4 : Math.atan2(hy, hx);
   const near = marks.filter(m => m !== mk && Math.abs(m.p0.x - o.x) < 200 && Math.abs(m.p0.y - o.y) < 200);
   const pins = placed.filter(b => Math.abs(b.mk.p.x - o.x) < 200 && Math.abs(b.mk.p.y - o.y) < 200);
   const todo = near.filter(m => !m.st && Math.hypot(m.p0.x - o.x, m.p0.y - o.y) > m.sz / 2);  // 還沒排版的點：之後可能就畫在實際位置
-  const ok = (q, strict) => {
+  const ok = (q, strict, clear) => {
     if (pins.some(b => Math.hypot(b.mk.p.x - q.x, b.mk.p.y - q.y) < b.r + r + 3)) return false;
     if (near.some(m => Math.hypot(m.p0.x - q.x, m.p0.y - q.y) < r + 3)) return false;  // 不蓋住別的點的實際位置
+    if (clear && (overlaps({ x0: q.x - r, x1: q.x + r, y0: q.y - r, y1: q.y + r }, names) || names.some(b => boxSeg(b, o, q)))) return false;
     if (!strict) return true;
     // 細線的起點本來就在擋住它的符號底下，那個符號不算
     if (pins.some(b => Math.hypot(b.mk.p.x - o.x, b.mk.p.y - o.y) > b.r && segD(b.mk.p, o, q) < b.r + 2)) return false;
@@ -1788,12 +1829,12 @@ function spreadSpot(mk, r, hit, placed, leads, size) {
     if (leads.some(l => segX(o, q, l.o, l.q) || segD(q, l.o, l.q) < r + 2)) return false;
     return true;
   };
-  for (const strict of [true, false]) for (let k = 1; k <= 4; k++) {
+  for (const [strict, clear] of [[true, true], [false, true], [false, false]]) for (let k = 1; k <= 4; k++) {
     const R = k * (2 * r + 4), n = 8 * k;
     for (let i = 0; i < n; i++) {
       // 從「背離擋住它的那個點」的方向開始，左右交替往外找
       const a = a0 + (i % 2 ? 1 : -1) * Math.ceil(i / 2) * 2 * Math.PI / n, q = { x: o.x + R * Math.cos(a), y: o.y + R * Math.sin(a) };
-      if (ok(q, strict)) return q;
+      if (ok(q, strict, clear)) return q;
     }
   }
   return null;
@@ -1804,7 +1845,7 @@ function boxSeg(bx, a, b) { const n = Math.max(1, Math.ceil(Math.hypot(b.x - a.x
   return false; }
 function layoutMap() {
   if (!marks.length) return;
-  const z = map.getZoom(), size = map.getSize(), ad = shownDay(), none = ad === null, font = cssC("--font-body"), spread = z > map.getMaxZoom() - SPREAD_DZ;
+  const z = map.getZoom(), size = map.getSize(), ad = shownDay(), none = ad === null, font = cssC("--font-body"), spread = z > SPREAD_Z;
   const crect = map.getContainer().getBoundingClientRect();
   const ctrls = [...map.getContainer().querySelectorAll(".leaflet-control")].map(el => { const r = el.getBoundingClientRect();
     return { x0: r.left - crect.left - 4, y0: r.top - crect.top - 4, x1: r.right - crect.left + 4, y1: r.bottom - crect.top + 4 }; });
@@ -1813,11 +1854,43 @@ function layoutMap() {
     mk.act = a; mk.members = []; mk.multi = "";
     mk.prio = mk.id === focusId ? 1e6 : mk.kind === "main" ? (a ? 9e4 : none ? 8e4 : 6e4) - mk.order
       : mk.kind === "stay" ? (a ? 8.5e4 : none ? 7e4 : 5e4) : mk.pool ? 1e4 + t * 1e3 - mk.order : (a ? 4e4 : 2e4) + t * 1e3 - mk.order;
-    mk.p = mk.p0 = map.latLngToContainerPoint(mk.m.getLatLng()); mk.d = null; mk.st = "";
+    mk.p = mk.p0 = map.latLngToContainerPoint(mk.m.getLatLng()); mk.d = null; mk.st = ""; mk.side = "";
   }
   const sorted = marks.slice().sort((a, b) => b.prio - a.prio);
   const scale = (mk, st) => (st === "small" ? .72 : 1) * (mk.id === focusId ? 1.3 : 1);
   const placed = [], leads = [];
+  // 符號（合成一個的「16·17」較寬）佔的位置
+  const boxOf = ({ mk, r }) => {
+    if (mk.members.length) mk.multi = [mk, ...mk.members].map(x => x.no).sort((x, y) => Number(x) - Number(y)).join("·");
+    mk.rx = mk.multi ? Math.max(mk.sz, textW.get(mk.multi, "700 12px " + cssC("--font-display")) + 16) / 2 * r / (mk.sz / 2) : r; mk.ry = r;
+    return { mk, x0: mk.p.x - mk.rx, x1: mk.p.x + mk.rx, y0: mk.p.y - mk.ry, y1: mk.p.y + mk.ry };
+  };
+  // 名稱的文字和四個可以放的位置；這個縮放不寫名稱的回傳 null
+  const labelOf = mk => {
+    const foc = mk.id === focusId;
+    // 選中的、這天的景點一定試；其他天的放大到一定程度或是「必去」才試
+    const want = foc || (mk.kind === "main" ? mk.act || none || z >= 9 || mk.s.tier === 5 : mk.kind === "stay" ? (mk.act ? z >= 7.5 : z >= 9.5) : (mk.act ? z >= 9.25 : z >= 10.5));
+    if (!want) return null;
+    const text = mk.name + (mk.members.length ? " 等 " + (mk.members.length + 1) + " 處" : "");
+    const fs = foc ? 13 : mk.kind === "near" ? 11 : 12, fw = foc ? 700 : mk.kind === "near" ? 500 : 600;
+    const w = textW.get(text, fw + " " + fs + "px " + font) + 3, h = Math.ceil(fs * 1.25), p = mk.p, rx = mk.rx, ry = mk.ry;
+    return { text, cand: { r: { x0: p.x + rx + 4, x1: p.x + rx + 4 + w, y0: p.y - h / 2, y1: p.y + h / 2 }, l: { x0: p.x - rx - 4 - w, x1: p.x - rx - 4, y0: p.y - h / 2, y1: p.y + h / 2 },
+      b: { x0: p.x - w / 2, x1: p.x + w / 2, y0: p.y + ry + 2, y1: p.y + ry + 2 + h }, t: { x0: p.x - w / 2, x1: p.x + w / 2, y0: p.y - ry - 2 - h, y1: p.y - ry - 2 } } };
+  };
+  const inside = bx => bx.x0 >= 4 && bx.y0 >= 4 && bx.x1 <= size.x - 4 && bx.y1 <= size.y - 4;
+  // 挪開還沒排的點之前，先替已經擺好的點（行程裡的，都排在前面）預留名稱的位置，挪開的符號才不會擋掉名稱
+  let names = null;
+  const reserveNames = () => {
+    const taken = placed.map(boxOf), out = [];
+    for (const m of marks) if (m.kind === "near" && m.id !== focusId) { const r = m.sz / 2; taken.push({ mk: m, x0: m.p0.x - r, x1: m.p0.x + r, y0: m.p0.y - r, y1: m.p0.y + r }); }
+    for (const { mk } of placed) {
+      if (mk.kind === "near" && mk.id !== focusId) continue;
+      const l = labelOf(mk); if (!l) continue;
+      const side = ["r", "l", "b", "t"].find(k => inside(l.cand[k]) && !overlaps(l.cand[k], ctrls) && !overlaps(l.cand[k], taken) && !overlaps(l.cand[k], out));
+      if (side) { mk.side = side; out.push(l.cand[side]); }
+    }
+    return out;
+  };
   for (const mk of sorted) {
     const foc = mk.id === focusId;
     let st = "full";
@@ -1831,7 +1904,7 @@ function layoutMap() {
         if (mk.kind === "main" && hit.mk.kind === "main" && hit.mk.id !== focusId && hit.mk.act === mk.act) { st = "hide"; hit.mk.members.push(mk); }
         else if (mk.kind !== "near") st = "small";
         else {
-          const q = spread && spreadSpot(mk, r, hit, placed, leads, size);
+          const q = spread && spreadSpot(mk, r, hit, placed, leads, size, names ||= reserveNames());
           if (q) { mk.p = q; mk.d = { x: q.x - mk.p0.x, y: q.y - mk.p0.y }; leads.push({ o: mk.p0, q }); } else st = "dot";
         }
       }
@@ -1839,28 +1912,15 @@ function layoutMap() {
     mk.st = st;
     if (st === "full" || st === "small") placed.push({ mk, r: mk.sz / 2 * scale(mk, st) });
   }
-  const boxes = [];
-  for (const b of placed) {
-    const mk = b.mk, k = b.r / (mk.sz / 2);
-    if (mk.members.length) mk.multi = [mk, ...mk.members].map(x => x.no).sort((x, y) => Number(x) - Number(y)).join("·");
-    mk.rx = mk.multi ? Math.max(mk.sz, textW.get(mk.multi, "700 12px " + cssC("--font-display")) + 16) / 2 * k : b.r; mk.ry = b.r;
-    boxes.push({ mk, x0: mk.p.x - mk.rx, x1: mk.p.x + mk.rx, y0: mk.p.y - mk.ry, y1: mk.p.y + mk.ry });
-  }
-  const labels = [], inside = bx => bx.x0 >= 4 && bx.y0 >= 4 && bx.x1 <= size.x - 4 && bx.y1 <= size.y - 4;
+  const boxes = placed.map(boxOf), labels = [];
   for (const mk of sorted) {
     mk.lb = ""; mk.ltext = "";
     const foc = mk.id === focusId;
     if (mk.st === "hide" || mk.st === "dot") continue;
-    // 名稱：選中的、這天的景點一定試；其他天的放大到一定程度或是「必去」才試
-    const want = foc || (mk.kind === "main" ? mk.act || none || z >= 9 || mk.s.tier === 5 : mk.kind === "stay" ? (mk.act ? z >= 7.5 : z >= 9.5) : (mk.act ? z >= 9.25 : z >= 10.5));
-    if (!want) continue;
-    const text = mk.name + (mk.members.length ? " 等 " + (mk.members.length + 1) + " 處" : "");
-    const fs = foc ? 13 : mk.kind === "near" ? 11 : 12, fw = foc ? 700 : mk.kind === "near" ? 500 : 600;
-    const w = textW.get(text, fw + " " + fs + "px " + font) + 3, h = Math.ceil(fs * 1.25), p = mk.p, rx = mk.rx, ry = mk.ry;
-    const cand = { r: { x0: p.x + rx + 4, x1: p.x + rx + 4 + w, y0: p.y - h / 2, y1: p.y + h / 2 }, l: { x0: p.x - rx - 4 - w, x1: p.x - rx - 4, y0: p.y - h / 2, y1: p.y + h / 2 },
-                   b: { x0: p.x - w / 2, x1: p.x + w / 2, y0: p.y + ry + 2, y1: p.y + ry + 2 + h }, t: { x0: p.x - w / 2, x1: p.x + w / 2, y0: p.y - ry - 2 - h, y1: p.y - ry - 2 } };
+    const l = labelOf(mk); if (!l) continue;
+    const { text, cand } = l, sides = mk.side ? [mk.side, "r", "l", "b", "t"] : ["r", "l", "b", "t"];  // 預留的位置先試
     const hitsPin = bx => boxes.some(b => b.mk !== mk && bx.x0 < b.x1 && bx.x1 > b.x0 && bx.y0 < b.y1 && bx.y1 > b.y0) || leads.some(l => boxSeg(bx, l.o, l.q));
-    let side = ["r", "l", "b", "t"].find(k => inside(cand[k]) && !overlaps(cand[k], ctrls) && !hitsPin(cand[k]) && !overlaps(cand[k], labels));
+    let side = sides.find(k => inside(cand[k]) && !overlaps(cand[k], ctrls) && !hitsPin(cand[k]) && !overlaps(cand[k], labels));
     if (!side && foc) side = ["r", "l", "b", "t"].find(k => inside(cand[k]) && !overlaps(cand[k], ctrls)) || "r";
     if (side) { mk.lb = side; mk.ltext = text; labels.push(cand[side]); }
   }
@@ -2299,7 +2359,7 @@ function afterPlanChange(skipId) {
 }
 function commitPlan(msg, snap, skipId) {
   if (JSON.stringify(plan) === snap) { afterPlanChange(skipId); return; }  // 放回原位：沒有改
-  plan.updated = new Date().toISOString(); savePlanLocal(); queuePlanPush();
+  plan.updated = stampAfter(plan.updated); savePlanLocal(); queuePlanPush();
   afterPlanChange(skipId); toast(msg, snap);
 }
 let toastT = 0;
@@ -2309,7 +2369,7 @@ function toast(msg, snap) {
   t.innerHTML = "<span>" + esc(msg) + "</span>" + (snap ? '<button type="button">復原</button>' : "");
   t.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => { t.hidden = true; }, 5000);
   const b = t.querySelector("button");
-  if (b) b.onclick = () => { plan = JSON.parse(snap); plan.updated = new Date().toISOString(); savePlanLocal(); queuePlanPush(); afterPlanChange(); t.hidden = true; };
+  if (b) b.onclick = () => { const updated = stampAfter(plan.updated); plan = JSON.parse(snap); plan.updated = updated; savePlanLocal(); queuePlanPush(); afterPlanChange(); t.hidden = true; };
 }
 // 放下：src＝{id, kind（list／plan／stay）, day}；t＝{zone（chip／stops／stay）, day, idx}
 function applyDrop(src, t) {
@@ -2473,7 +2533,7 @@ function openSheet(id, from, opener) {
 // 星號：按鈕、地圖上的藍星、計數；只看已加星號時重畫（取消的點要消失）
 function setStars(ids, on) {
   ids.forEach(id => { if (on) starSet.add(id); else starSet.delete(id); });
-  starAt = new Date().toISOString(); saveStarsLocal(); queuePush();
+  starAt = stampAfter(starAt); saveStarsLocal(); queuePush();
   if (starOnly) keepPlace(() => render()); else { paintStars(); catsUI(); }
 }
 function paintStars() {
@@ -2485,14 +2545,17 @@ function paintStars() {
 }
 // 資料庫文件的更新時間（毫秒）：照時間比，不照字串（有沒有毫秒、時區寫法不同都一樣）；不是字串、沒有或看不懂的當成最舊
 const docTime = x => { const t = typeof x === "string" ? Date.parse(x) : NaN; return Number.isFinite(t) ? t : -Infinity; };
+// 這次改動的時間：比 after（目前記著的，可能是時鐘較快的另一台裝置寫的）晚，這次改的才算最新
+const stampAfter = after => new Date(Math.max(Date.now(), docTime(after) + 1)).toISOString();
 // 寫入資料庫的一份文件：一次只寫一筆，寫的時候又改了就接著寫最新的；暫時連不上（unavailable）隔一下再試一次，等待時也算還在寫。
 // SET_TIMEOUT 內沒回應當成失敗，之後的改動才寫得進去；逾時的那筆可能晚到、蓋掉較新的（這台後來寫的，或另一台裝置寫的），所以它寫成時若這裡記著的較新，就再寫一次；一樣新就不重寫，網路一直很慢時才不會寫個不停
 const SET_TIMEOUT = 15000;
 function docPusher(o) {
   let busy = false, again = false;
   const SAVED = "已同步到 claude.ai，Claude 讀得到";
+  let sent = null;  // 最近一次送出的那份
   const write = () => new Promise((ok, no) => {
-    const doc = o.doc(); let late = false;
+    const doc = sent = o.doc(); let late = false;
     const t = setTimeout(() => { late = true; no(new Error("寫入逾時")); }, SET_TIMEOUT);
     Promise.resolve(o.ref().set(doc)).then(() => { clearTimeout(t); ok();
       if (!late) return;
@@ -2511,7 +2574,8 @@ function docPusher(o) {
         if (retry || error.code !== "unavailable") break;
         await new Promise(r => setTimeout(r, 1200 + Math.random() * 1200)); again = false;  // 重試時寫的就是最新的
       }
-      if (!again) o.ui(error ? "同步失敗，" + o.what + "先存在這個瀏覽器" : SAVED);
+      // 寫的時候又改了（還在等 queue 的 700 毫秒）、或換成另一台裝置較新的：說明已經照新的寫，不蓋掉
+      if (!again && docTime(o.doc().updated) <= docTime(sent.updated)) o.ui(error ? "同步失敗，" + o.what + "先存在這個瀏覽器" : SAVED);
     } while (again);
     busy = false;
   }
@@ -2557,10 +2621,10 @@ async function connectDoc(db, path, o) {
     if (o.remote(d)) o.ui("已同步到 claude.ai，Claude 讀得到");
     else if ((!d && o.hasLocal()) || (d && docTime(d.updated) < docTime(o.at()))) o.push();  // 瀏覽器裡的比較新
     else o.ui("已連上 claude.ai，Claude 讀得到");
-    ref.onSnapshot(x => {  // 別的裝置改了：照它換；換了、或和這裡記著的同一份，之前寫入失敗的說明就改回已同步
+    ref.onSnapshot(x => {  // 別的裝置改了：照它換；換了、或和這裡記著的同一份（時間相同；兩邊都沒有時間時看不出來，不算），之前寫入失敗的說明就改回已同步
       if (x.metadata.hasPendingWrites || !x.exists) return;
       const now = x.data();
-      if (o.remote(now) || (now && docTime(now.updated) === docTime(o.at()))) o.ui("已同步到 claude.ai，Claude 讀得到");
+      if (o.remote(now) || (now && docTime(now.updated) > -Infinity && docTime(now.updated) === docTime(o.at()))) o.ui("已同步到 claude.ai，Claude 讀得到");
     }, () => {});
   } catch (e) { clearTimeout(timer); o.ui("連不上 claude.ai，" + o.what + "只存在這個瀏覽器"); }
 }
@@ -2687,7 +2751,7 @@ function filters() {
   const opts = [[1, "推薦度：全部"], [3, "有空再去以上"], [4, "推薦以上"], [5, "只看必去"]];
   const sel = document.getElementById("tiersel");
   sel.innerHTML = opts.map(([v, t]) => '<option value="' + v + '"' + (v === minTier ? " selected" : "") + ">" + t + "</option>").join("");
-  sel.classList.toggle("on", minTier > 1);
+  sel.parentElement.classList.toggle("on", minTier > 1);
 }
 document.getElementById("tiersel").addEventListener("change", e => keepPlace(() => setTier(Number(e.target.value))));
 // 類別：數字是符合目前推薦度條件的景點數，0 個的變灰不能按
@@ -2801,7 +2865,7 @@ function legend() {
   el.innerHTML =
     '<div class="lg-row">' + [5, 4, 3, 2, 1].map(dot).join("") + "</div>" +
     '<div class="lg-row"><span><i class="lg-num">1</i>排進行程的景點（數字＝順序，顏色＝推薦度）</span></div>' +
-    (view === "days" ? "" : '<div class="lg-row"><span><i class="lg-sdot"></i>還沒排的景點（點一下排進行程）</span><span><i class="lg-near">' + icon("onsen") + '</i>放大地圖後換成類別符號（擠在一起的先是小點，放到最大會挪到旁邊、用細線連回實際位置）</span></div>') +
+    (view === "days" ? "" : '<div class="lg-row"><span><i class="lg-sdot"></i>還沒排的景點（點一下排進行程）</span><span><i class="lg-near">' + icon("onsen") + '</i>放大地圖後換成類別符號（擠在一起的先是小點，再放大會挪到旁邊、用細線連回實際位置）</span></div>') +
     '<div class="lg-row"><span><i class="lg-stay">' + icon("base") + '</i>住宿・旅館（起＝' + esc(short(byId[HOME])) + '）</span><span><i class="lg-starred">★</i>已加星號</span></div>' +
     // 不開車的旅程不畫路線，只留底圖上的道路、鐵路
     '<div class="lg-row">' + (DRIVES ? '<span><i class="lg-line"></i>這天路線</span><span><i class="lg-line dim"></i>其他天</span>' : "") + '<span><i class="lg-road"></i>高速公路</span><span><i class="lg-nat"></i>國道</span><span><i class="lg-rail"></i>鐵路</span></div>' +
@@ -2890,8 +2954,7 @@ new MutationObserver(rerender).observe(document.documentElement, { attributes: t
       map.invalidateSize();
     }
     stampLook(lookAt); queueLook(); sync(); b.focus(); };
-  // 選的時間：比 after（目前記著的，可能是時鐘較快的另一台裝置寫的）晚，這次選的才算最新
-  const stampLook = after => { lookAt = new Date(Math.max(Date.now(), docTime(after) + 1)).toISOString(); try { localStorage.setItem(AT, lookAt); } catch (e) {} };
+  const stampLook = after => { lookAt = stampAfter(after); try { localStorage.setItem(AT, lookAt); } catch (e) {} };
   // 資料庫裡的比較新（另一台裝置選的，或這台的瀏覽器沒留住）：照它換
   // 還沒連上時在這頁選過的，連上後一律算最新，不被時鐘較快的裝置寫的蓋掉
   const remoteLook = d => {

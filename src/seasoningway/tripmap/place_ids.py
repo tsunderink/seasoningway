@@ -84,9 +84,9 @@ def refresh(trip_dir: Path, cache: Path, today: datetime.date, *,
     review, miss = [], []
     for n, s in enumerate(todo):
         try:
-            # 缺 ID 或座標的結果不能用，略過
+            # 缺 ID、缺座標或座標不是數字（例如 null）的結果不能用，略過
             found = [p for p in search(s["gq"], s["lat"], s["lon"], opts)
-                     if p.get("id") and {"latitude", "longitude"} <= (p.get("location") or {}).keys()]
+                     if p.get("id") and all(isinstance((p.get("location") or {}).get(k), (int, float)) for k in ("latitude", "longitude"))]
         except (OSError, ValueError, http.client.HTTPException, AttributeError, TypeError) as error:
             # HTTPError、連線中斷（讀到一半是 HTTPException）、逾時，或回應不是 JSON、格式不對
             if isinstance(error, urllib.error.HTTPError):
