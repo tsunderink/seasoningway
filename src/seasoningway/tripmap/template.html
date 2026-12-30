@@ -271,6 +271,7 @@ h1 { padding-right: 96px; font-family: var(--font-display); font-size: 26px; lin
 /* 下拉選單的外觀畫在外框（.tiersel）上，選單本身透明、高 44px，上下多出來的部分也按得到 */
 .selwrap.tiersel { padding: 0; }
 #tiersel { appearance: none; -webkit-appearance: none; font: inherit; color: inherit; background: none; border: 0; border-radius: 999px; height: 44px; margin: -9.25px 0; padding: 0 26px 0 10px; cursor: pointer; }
+#tiersel option { color: var(--ink); background: var(--surface); }  /* 桌面的選項不沿用外框選中時的白字 */
 .selwrap .ic { position: absolute; right: 9px; top: 50%; width: 12px; height: 12px; transform: translateY(-50%); pointer-events: none; color: var(--muted); }
 .cats { display: flex; gap: 6px; align-items: center; }
 .maptoggle { display: none; }

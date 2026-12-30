@@ -795,6 +795,10 @@ class MapTest(unittest.TestCase):
         for key in ("#tiersel", "#view-list", "chipbtn", "star", "addbtn", "morebtn", "mc-group all", "sb", "jump"):
             self.assertIn(key, " ".join(hit["seen"]))  # 真的量到，不是全被略過
         self.assertLessEqual(hit["wide"], 0)
+        self.assertEqual(len(hit["options"]), 5)
+        for template, color, background in hit["options"]:  # 推薦度選單的選項不是白底白字
+            with self.subTest(template=template):
+                self.assertNotIn(background, ("rgba(0, 0, 0, 0)", color))
         narrow = result["phone"]["narrow"]
         self.assertGreater(narrow["seen"], 6)
         self.assertEqual((narrow["split"], narrow["wider"]), ([], 0))

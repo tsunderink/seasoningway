@@ -507,7 +507,7 @@ async function photoCache(browser, file) {
 
 // 按得到的範圍：從每個按鈕的中心往四邊找，不到 44×44 的列出來。放大到 200%（畫面寬度減半）時頁面不能比視窗寬
 async function hitAreas(browser, url) {
-  const small = [], seen = new Set();
+  const small = [], seen = new Set(), options = [];
   const runs = [['iPhone SE', 375, 667, ''], ['iPhone SE', 375, 667, 'town'], ['iPhone SE', 375, 667, 'index'], ['iPad', 834, 1194, ''], ['iPad 橫放', 1194, 834, '']];
   const wide = await Promise.all(runs.map(async ([name, width, height, template]) => {
     const ctx = await browser.newContext({ viewport: { width, height }, hasTouch: true, isMobile: true });
@@ -548,6 +548,9 @@ async function hitAreas(browser, url) {
       for (const id of ['view-list', 'view-hotels']) { await page.evaluate(i => document.getElementById(i).click(), id); await measure(id); }
       await page.evaluate(() => { scrollTo(0, 0); document.getElementById('appear-btn').click(); });
       await measure('外觀');
+      await page.evaluate(() => setTier(3));  // 推薦度選中時，外框可能是深底白字，選項要看得見
+      const [color, background] = await page.evaluate(() => { const s = getComputedStyle(document.querySelector('#tiersel option')); return [s.color, s.backgroundColor]; });
+      options.push([template, color, background]);
       if (width !== 375) return 0;
       await page.setViewportSize({ width: 188, height: 334 });
       return await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
@@ -555,7 +558,7 @@ async function hitAreas(browser, url) {
       await ctx.close();
     }
   }));
-  return { small, seen: [...seen], wide: Math.max(...wide) };
+  return { small, options, seen: [...seen], wide: Math.max(...wide) };
 }
 
 (async () => {
