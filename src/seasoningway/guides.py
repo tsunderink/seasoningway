@@ -12,7 +12,8 @@ TOPICS = {
     "rewrite-cards": "照卡片文字的規則改寫既有的地點檔。檢查提醒地點卡片的文字要改寫時用。",
 }
 # 主題後面接的共用段落：沒有 shell 的 subagent 執行不了 guide，拿到的指引要自己完整
-APPENDED = {"scout": ("scout-region", "card-text"), "recheck": ("card-text",), "rewrite-cards": ("card-text",)}
+APPENDED = {"scout": ("scout-region", "card-text"), "recheck": ("card-text",), "rewrite-cards": ("card-text",),
+            "booklet": ("booklet-kit",)}
 
 
 def guide(topic: str) -> str:

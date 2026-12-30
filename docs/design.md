@@ -92,7 +92,7 @@ project 模式：
 | `save --check` | 唯讀。回報未通過的驗證、未保存的改動、未 push 的 commit、缺少的 Git 作者 |
 | `fetch <旅程> <種類>` | 取得需連網的資料並寫入 `cache/`，種類見 [tripmap.md](tripmap.md#指令) |
 | `photos <旅程>` | 把地圖頁的照片縮成 WebP，見 [tripmap.md](tripmap.md#指令) |
-| `booklet <旅程>` | 驗證（同 `check`）後把旅程排成旅行手冊 PDF，寫到 `out/<旅程>/`，見 [booklet.md](booklet.md#指令) |
+| `booklet <旅程>` | 驗證（同 `check`）後把 `booklet/` 的頁面印成旅行手冊 PDF 並檢查版面，寫到 `out/<旅程>/booklet/`，見 [booklet.md](booklet.md#指令) |
 | `new <旅程代號>` | 從範本建立旅程 |
 | `budget <旅程>` | 計算並印出預算合計；預算頁由 `render` 產生 |
 | `published <旅程> <版本>` | 發布後記錄來源與快取的雜湊，首次加 `--slug` |
@@ -102,7 +102,7 @@ project 模式：
 | `upgrade` | 換引擎版本後重寫轉接檔、更新 `engine`、執行 `migrate`；不保存 |
 | `hook git <事件>` | 供 git hooks 呼叫。`pre-commit`：拒絕 `out/` 的產物，對索引快照執行 `check`；`pre-push`：掃描待推送 commit 新增的行與訊息中的個資 |
 
-`fetch basemap` 缺套件時自動安裝準備底圖的 Python 套件（`pmtiles`、`numpy` 等；清單見 `fetch.BASEMAP_PYTHON`），不列為引擎的依賴：只有準備底圖用到，`numpy`、`shapely` 這類編譯套件列為依賴會讓每個 session 安裝引擎都變慢。使用者不操作終端機（第 1 節），所以由引擎代裝，不請使用者自己裝；裝不了時引擎請 agent 告訴使用者這頁沒有底圖和原因。`photos` 缺 Pillow 時同樣自動安裝，不列為依賴：只有縮照片用到；縮不了時頁面照用原檔，只是較耗流量。`booklet` 缺 Pillow、`mapbox-vector-tile` 時也自動安裝。
+`fetch basemap` 缺套件時自動安裝準備底圖的 Python 套件（`pmtiles`、`numpy` 等；清單見 `fetch.BASEMAP_PYTHON`），不列為引擎的依賴：只有準備底圖用到，`numpy`、`shapely` 這類編譯套件列為依賴會讓每個 session 安裝引擎都變慢。使用者不操作終端機（第 1 節），所以由引擎代裝，不請使用者自己裝；裝不了時引擎請 agent 告訴使用者這頁沒有底圖和原因。`photos` 缺 Pillow 時同樣自動安裝，不列為依賴：只有縮照片用到；縮不了時頁面照用原檔，只是較耗流量。`booklet` 的套件（`build.PYTHON`）也一樣：Pillow、numpy、scipy 畫水彩和地圖，`mapbox-vector-tile` 讀底圖，pypdf 把放大排版的 PDF 縮回原尺寸，pypdfium2 把 PDF 轉成檢查用的圖。
 
 ### `save`
 
@@ -180,6 +180,8 @@ project 模式：
 | 把 project 外做的工作事後併入 | 沒有可靠的識別方式；`init` 在沒有資料夾也沒有 `origin` 時不建立、只印出發安裝選項卡（要不要安裝、裝在哪裡）的步驟，在 project 外討論的內容整理成文字貼進 project 的對話 |
 | 底圖預先畫成圖片（例如給不支援 WebGL 的裝置） | 無頭 Chromium 畫一趟要十幾分鐘到一小時以上，檔數逼近一版 512 個的上限，深色要另外換色；看不到向量底圖的只有沒更新系統的很舊裝置（約 2021 年以前），它們仍看得到預覽圖、界線、地名和景點。使用者決定只留向量 |
 | 離線行程用單一 HTML 檔 | iPhone 的「檔案」預覽不執行程式，能不能用 Safari 打開本機的 HTML 沒有 Apple 文件可以確認；PDF 在「檔案」與「書籍」直接打開 |
+| 手冊由程式自動排版（量文字高度後分欄、分頁） | 使用者看過，版面像作業，不像旅遊雜誌：主從、留白、照片和字的搭配要逐頁判斷。改由 agent 用固定的元件逐頁排，程式負責字級、地圖、檢查 |
+| 手冊固定頁數或設頁數上限 | 使用者決定由內容決定頁數：東西多的地方擠在一頁不好讀 |
 | 手冊的 PDF 用 Playwright 或 Python 的 PDF 套件產生 | Playwright 只多一層相依，Chromium 的 `--print-to-pdf` 就夠；Python 套件的中文斷行、字型子集與版面能力不足，或需要系統函式庫 |
 | 地圖頁整個改用 MapLibre（不用 Leaflet） | 圖釘、路線、地名避讓、拖曳排行程都建在 Leaflet 上，重寫風險大；MapLibre 只當 Leaflet 的一個底圖圖層 |
 | 向量圖磚切成很多小檔 | 一趟約 250 個檔，逼近一版 512 個的上限；claude.ai 支援 HTTP Range，合成一個檔只讀需要的部分 |

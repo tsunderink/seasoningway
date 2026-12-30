@@ -1,10 +1,11 @@
-"""booklet：旅行手冊的內容、照片與輸出。"""
+"""booklet：旅行手冊的輸入檢查、留空檢查、排頁與輸出。"""
 import contextlib
 import importlib.util
 import io
 import json
 import os
 import shutil
+import sys
 import tempfile
 import unittest
 from datetime import date
@@ -12,108 +13,49 @@ from pathlib import Path
 from unittest import mock
 
 from seasoningway import cli
-from seasoningway.booklet import basemap, build
+from seasoningway.booklet import build
 from seasoningway.common import Problem
 
-HAS_PIL = importlib.util.find_spec("PIL") is not None
-HAS_TILES = importlib.util.find_spec("mapbox_vector_tile") is not None
 SLUG = "2099-01-example-city"
-SCHEMA = "https://raw.githubusercontent.com/tsunderink/seasoningway/main/src/seasoningway/schemas/booklet.schema.json"
-PLACE = {"id": "temple", "name": "範例寺（本堂）", "location": {"lat": 30.0, "lon": 140.0}}
+THEME = {"title": "範例市冬天手冊", "footer": "範例市冬天", "badge": ["冬天", "的散步"], "season": "winter", "map_page": 2,
+         "keep": ["老街", "範例寺", "河堤步道", "紅磚拱橋"]}
+HAS_TOOLS = all(importlib.util.find_spec(module) for module in build.PYTHON)
 
 
-def photo(path: Path, size: tuple[int, int], color=(200, 210, 220)) -> None:
-    from PIL import Image
-
-    path.parent.mkdir(parents=True, exist_ok=True)
-    Image.new("RGB", size, color).save(path)
+def required() -> bool:
+    return os.environ.get("SEASONINGWAY_BROWSER_TEST") == "require"
 
 
-class TextTest(unittest.TestCase):
-    def test_links_and_escaping(self):
-        self.assertEqual(build.md("[官網](https://example.com/?a=1&b=2) <b>"),
-                         '<a href="https://example.com/?a=1&amp;b=2">官網</a> &lt;b&gt;')
-        self.assertEqual(build.md("飯店 A（[住宿候選](research/lodging.md)），見 [筆記](research/a.md)"), "飯店 A，見 筆記")
-        self.assertNotIn("<a", build.md("[x](javascript:alert)"))
-
-    def test_dates(self):
-        self.assertEqual(build.span_text("2099-01-30", "2099-02-02"), "1 月 30 日至 2 月 2 日")
-        self.assertEqual(build.day_text("2099-01-15"), "1/15（四）")
-        self.assertEqual([build.numeral(n) for n in (1, 10, 11, 20, 31)], ["一", "十", "十一", "二十", "三十一"])
-
-    def test_day_falls_back_to_records(self):
-        day = {"date": "2099-01-15", "plan": "看雪", "places": ["temple"]}
-        title = build.day_blocks(1, day, {}, {"temple": PLACE}, [], None)[0]
-        self.assertIn("</span>範例寺</h2><p>看雪</p>", title)
-        title = build.day_blocks(1, {"date": "2099-01-15", "plan": "看雪"}, {}, {}, [], None)[0]
-        self.assertIn("</span>看雪</h2>", title)
-        self.assertNotIn("<p>看雪", title)
-        title = build.day_blocks(1, day, {"title": "雪", "text": "a<b"}, {"temple": PLACE}, [], None)[0]
-        self.assertIn("</span>雪</h2><p>a&lt;b</p>", title)
-
-    def test_day_rows(self):
-        place = PLACE | {"facts": [{"label": "營業", "value": "9:00–17:00"}, {"label": "停車", "value": "免費"},
-                                   {"label": "費用", "items": [{"name": "大人", "value": "¥500"}]}], "season": {"notes": ["路滑"]}}
-        hotel = {"id": "inn", "name": "範例旅館", "lodging": {"area": "範例"}, "facts": [{"label": "入住", "value": "15:00"}],
-                 "contact": {"address": "範例町 1"}}
-        day = {"date": "2099-01-15", "travel": "巴士", "places": ["temple"], "stay_place": "inn"}
-        bookings = [{"id": "a", "item": "體驗", "date": "2099-01-15", "status": "待訂", "when": "12 月底前"},
-                    {"id": "b", "item": "旅館", "date": "2099-01-15", "status": "已訂", "place": "inn"},
-                    {"id": "c", "item": "別天", "date": "2099-01-16", "status": "已訂"}]
-        both = {"temple": place, "inn": hotel}
-        rows = build.day_blocks(1, day, {}, both, bookings, None)[1:]
-        self.assertEqual([row[8:10] for row in rows], ["交通", "時間", "費用", "注意", "預訂", "住宿"])
-        self.assertIn("<dd>9:00–17:00</dd>", rows[1])  # 只有一個地點時不寫名稱
-        self.assertIn('體驗，<b class="no">還沒訂</b>，12 月底前', rows[4])
-        self.assertIn("<b>範例旅館</b>，入住 15:00，範例町 1", rows[5])
-        self.assertIn("續住範例旅館", build.day_blocks(2, day, {}, both, [], "inn")[-1])
-        two = build.day_blocks(1, day | {"places": ["temple", "inn"]}, {}, both, [], None)
-        self.assertIn("範例寺 9:00–17:00", "".join(two))
-
-    def test_stays(self):
-        days = [{"date": "2099-01-15", "stay_place": "inn"}, {"date": "2099-01-16", "stay_place": "inn"}, {"date": "2099-01-17", "stay": "夜車"}]
-        bookings = [{"id": "b", "item": "旅館", "date": "2099-01-15", "status": "已訂", "place": "inn", "cancel_by": "2099-01-10"},
-                    {"id": "a", "item": "體驗", "status": "待訂"}, {"id": "d", "item": "租車", "status": "已訂"}]
-        self.assertEqual(build.stay_lines(days, {"inn": {"name": "範例旅館"}}, bookings), [
-            "1/15（四）起 2 晚，範例旅館，<b>已訂</b>，1/10（六）前可免費取消。",
-            "1/17（六）起 1 晚，夜車。",
-            '體驗，<b class="no">還沒訂</b>。'])
+def load_kit(name: str):
+    """kit 的模組平常在另一個行程載入；不依賴旅程的才能在測試裡直接載入。"""
+    spec = importlib.util.spec_from_file_location(f"booklet_kit_{name}", build.KIT / f"{name}.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
 
 
-class MapTest(unittest.TestCase):
-    def test_frame_keeps_every_point_inside(self):
-        points = [basemap.mercator(lon, lat) for lon, lat in ((140, 30), (140.2, 30.1), (140.1, 30.5))]
-        left, top, k = basemap.frame(points, 300, 200, 30)
-        for x, y in points:
-            self.assertTrue(30 - 1e-6 <= (x - left) * k <= 270 + 1e-6 and 30 - 1e-6 <= (y - top) * k <= 170 + 1e-6)
-        _, _, k = basemap.frame(points[:1], 300, 200, 30)
-        self.assertAlmostEqual(300 / k * 40075, 8)  # 只有一個點時約 8 公里寬
+@unittest.skipUnless(HAS_TOOLS, "沒有做手冊的 Python 套件（用到時才裝）")
+class GapTest(unittest.TestCase):
+    def page(self, *boxes) -> "Image":
+        from PIL import Image, ImageDraw
 
-    def test_no_basemap(self):
-        with tempfile.TemporaryDirectory() as directory:
-            self.assertIsNone(basemap.draw(Path(directory), (0, 0, 1000), 300, 200))
+        image = Image.new("RGB", (740, 1000), "#fcfcfa")
+        draw = ImageDraw.Draw(image)
+        for y in range(0, 1000, 6):  # 一條條的線代表排滿的字
+            draw.line((0, y, 740, y), fill="#222", width=2)
+        for x, y, w, h in boxes:
+            draw.rectangle((x, y, x + w - 1, y + h - 1), fill="#fcfcfa")
+        return image
 
-    @unittest.skipUnless(HAS_PIL and HAS_TILES, "沒有 Pillow 或 mapbox-vector-tile（做手冊時才裝）")
-    def test_draws_coarse_tile_without_huge_image(self):
-        """外圍圖磚放大幾百倍時只畫看得到的部分：整張展開會用掉幾 GB 記憶體。"""
-        import gzip
-
-        import mapbox_vector_tile
-        from PIL import Image
-
-        square = "POLYGON((0 0, 4096 0, 4096 4096, 0 4096, 0 0))"
-        tile = gzip.compress(mapbox_vector_tile.encode([{"name": "earth", "features": [{"geometry": square, "properties": {"kind": "earth"}}]}]))
-        with tempfile.TemporaryDirectory() as directory:
-            base = Path(directory)
-            (base / "data.bin").write_bytes(tile)
-            (base / "tiles.json").write_text(json.dumps({"format": "vector", "sets": {"w": [0, 0]}, "index": {"w/0/0/0": [0, len(tile)]}}))
-            sizes, new = [], Image.new
-            with mock.patch.object(Image, "new", side_effect=lambda mode, size, *a: (sizes.append(size), new(mode, size, *a))[1]):
-                data = basemap.draw(base, (.5, .4, 300 / .0002), 300, 200)
-        self.assertLessEqual(max(w * h for w, h in sizes), 900 * 600)
-        with Image.open(io.BytesIO(data)) as image:
-            self.assertEqual(image.size, (900, 600))
-            self.assertLess(max(abs(a - b) for a, b in zip(image.getpixel((450, 300)), basemap.PAPER)), 4)
+    def test_finds_holes(self):
+        gaps = load_kit("gaps")
+        find = lambda *boxes: gaps.rectangles(gaps.blank_cells(self.page(*boxes), 1))
+        self.assertEqual(find(), [])
+        x, y, w, h = find((200, 400, 160, 80))[0]
+        self.assertTrue(abs(x - 200) <= 8 and abs(y - 400) <= 8 and abs(w - 160) <= 8 and abs(h - 80) <= 8, (x, y, w, h))
+        self.assertEqual(find((200, 400, 600, 20)), [])  # 段落之間的間隔
+        self.assertEqual(find((0, 965, 740, 35)), [])  # 頁尾的留白
+        self.assertEqual(len(find((40, 100, 160, 80), (400, 600, 200, 100))), 2)
 
 
 class CommandTest(unittest.TestCase):
@@ -124,10 +66,11 @@ class CommandTest(unittest.TestCase):
         shutil.copytree(Path(__file__).parent / "fixtures/demo", self.root)
         self.trip = self.root / "trips" / SLUG
 
-    def config(self, **data) -> None:
-        path = self.trip / "booklet/config.json"
-        path.parent.mkdir(exist_ok=True)
-        path.write_text(json.dumps({"$schema": SCHEMA, **data}, ensure_ascii=False), encoding="utf-8")
+    def booklet(self, page: str = "def page():\n    return ''\n", **theme) -> None:
+        pages = self.trip / "booklet/pages"
+        pages.mkdir(parents=True, exist_ok=True)
+        (pages / "p01.py").write_text(page, encoding="utf-8")
+        (self.trip / "booklet/theme.json").write_text(json.dumps({**THEME, **theme}, ensure_ascii=False), encoding="utf-8")
 
     def run_cli(self, *argv: str) -> tuple[int, str]:
         out = io.StringIO()
@@ -135,113 +78,79 @@ class CommandTest(unittest.TestCase):
             code = cli.main(list(argv), root=self.root, today=date(2098, 11, 15))
         return code, out.getvalue()
 
-    def test_config_is_checked(self):
-        self.config(title="範例", days={"2099-01-16": {"title": "老街"}})
-        self.assertEqual(self.run_cli("check")[0], 0)
-        self.config(days={"2099-01-25": {"title": "老街"}})
-        code, out = self.run_cli("check")
-        self.assertEqual(code, 1)
-        self.assertIn("days.2099-01-25：itinerary.json 沒有這一天", out)
-        self.config(cover={"file": "booklet/photos/none.jpg"})
-        self.assertEqual(self.run_cli("check")[0], 1)
-        self.config(cover={"file": "../other/photo.jpg"})
-        self.assertEqual(self.run_cli("booklet", SLUG)[0], 1)
-        self.assertFalse((self.root / "out").exists())
-
     def test_refusals(self):
+        code, out = self.run_cli("booklet", SLUG)
+        self.assertEqual(code, 1)
+        self.assertIn("guide booklet", out)
         code, out = self.run_cli("booklet", SLUG, "--copy-to", str(self.root / "x"))
         self.assertEqual(code, 1)
         self.assertIn("資料 repo 裡", out)
+        self.booklet()
         with mock.patch.object(build, "find_browser", return_value=None):
             code, out = self.run_cli("booklet", SLUG)
         self.assertEqual(code, 1)
         self.assertIn("SEASONINGWAY_BROWSER", out)
+        (self.trip / "booklet/theme.json").write_text('{"title": "x"}', encoding="utf-8")
+        self.assertIn("缺少 footer、badge、season", self.run_cli("booklet", SLUG)[1])
+        (self.trip / "booklet/theme.json").write_text("[", encoding="utf-8")
+        self.assertIn("theme.json 讀不到", self.run_cli("booklet", SLUG)[1])
+        self.booklet()
+        (self.trip / "booklet/credits.json").write_text("[]", encoding="utf-8")
+        self.assertIn("credits.json 的最外層應為物件", self.run_cli("booklet", SLUG)[1])
+        self.assertFalse((self.root / "out").exists())
 
-    @unittest.skipIf(os.name == "nt", "假的瀏覽器是 shell 腳本")
-    def test_retries_without_sandbox(self):
-        browser = Path(self.tmp.name) / "browser"
-        browser.write_text("""#!/bin/sh
-case "$*" in *--no-sandbox*) ;; *) echo "[1:FATAL:zygote.cc] No usable sandbox!" >&2; echo "r14: 0" >&2; exit 134;; esac
-for a in "$@"; do case "$a" in --print-to-pdf=*) echo %PDF > "${a#--print-to-pdf=}";; esac; done
-echo 'seasoningway-booklet {"sheets": 1}' >&2
-""", encoding="utf-8")
-        browser.chmod(0o755)
-        folder = Path(self.tmp.name)
-        with mock.patch.object(os, "geteuid", return_value=1000):
-            self.assertEqual(build.print_pdf(str(browser), folder / "page.html", folder / "a.pdf", folder / "profile"), {"sheets": 1})
-        self.assertIn("No usable sandbox", build.browser_error("[1:FATAL:zygote.cc] No usable sandbox!\n" + "r14: 0\n" * 9))
+    def test_page_files_need_no_readme(self):
+        self.booklet()
+        self.assertNotIn("p01.py", self.run_cli("check")[1])
 
-    def test_failed_print_leaves_nothing(self):
-        with mock.patch.object(build, "find_browser", return_value="/bin/false"), \
-                mock.patch.object(build, "compose", return_value=("<p>", [])):
+    def test_failure_keeps_previous_booklet(self):
+        self.booklet()
+        old = self.root / "out" / SLUG / "booklet/old.pdf"
+        old.parent.mkdir(parents=True)
+        old.write_bytes(b"old")
+        with mock.patch.object(build, "find_browser", return_value="x"), mock.patch.object(build, "prepare_tools"), \
+                mock.patch.object(build, "compose", side_effect=Problem("壞了")):
             self.assertEqual(self.run_cli("booklet", SLUG)[0], 1)
-        self.assertEqual([p for p in (self.root / "out").rglob("*") if p.is_file()], [])
+        self.assertEqual([p.name for p in (self.root / "out").rglob("*") if p.is_file()], ["old.pdf"])
 
-    @unittest.skipUnless(HAS_PIL, "沒有 Pillow（做手冊時才裝）")
-    def test_photo_becomes_small_jpeg(self):
-        photo(self.trip / "booklet/photos/a.webp", (3000, 1500), (20, 20, 20))
-        trip = build.load_trip(self.root, SLUG)
-        loaded = build.load_photo(trip, {"file": "booklet/photos/a.webp", "focus": [0, 1]}, 1100)
-        self.assertTrue(loaded["src"].startswith("data:image/jpeg;base64,"))
-        self.assertEqual((loaded["ratio"], loaded["width"], loaded["dark"], loaded["busy"], loaded["x"], loaded["y"]), (2, 3000, True, False, 0, 1))
-        (self.trip / "booklet/photos/bad.jpg").write_bytes(b"x")
-        with self.assertRaisesRegex(Problem, "讀不到照片"):
-            build.load_photo(trip, {"file": "booklet/photos/bad.jpg"}, 1100)
+    def test_check_failure_is_not_a_pass(self):
+        """檢查程式自己壞掉時不能當成沒有問題。"""
+        with mock.patch.object(build, "node_env", return_value={}), mock.patch.object(build.shutil, "which", return_value=sys.executable), \
+                self.assertRaisesRegex(Problem, "check.js 執行失敗"):
+            build.layout_checks(self.root, "x")
 
-    @unittest.skipUnless(HAS_PIL, "沒有 Pillow（做手冊時才裝）")
-    def test_map_photos_stand_in(self):
-        photo(self.trip / "map/photos/old-town.webp", (720, 480))
-        (self.trip / "map/photos.json").write_text('{"old-town": {"file": "photos/old-town.webp", "credit": "老街（CC0）"}}', encoding="utf-8")
-        with mock.patch.object(build, "font_css", return_value=""):
-            page, warnings = build.compose(self.root, build.load_trip(self.root, SLUG))
-        self.assertIn('"credits":["老街（CC0）"]', page)
-        self.assertIn("封面照片只有 720 px 寬", warnings[0])
-        (self.trip / "map/photos.json").write_text("[", encoding="utf-8")
-        with self.assertRaisesRegex(Problem, "photos.json 讀不到"):
-            build.map_photos(build.load_trip(self.root, SLUG))
-
-    @unittest.skipUnless(HAS_PIL, "沒有 Pillow（做手冊時才裝）")
-    def test_prints_pdf(self):
-        """實際用 Chromium 排頁：頁數、照片用完、沒有超出頁面。CI 設 SEASONINGWAY_BROWSER_TEST=require，缺瀏覽器就算失敗。"""
+    @unittest.skipUnless(HAS_TOOLS or required(), "沒有做手冊的 Python 套件（用到時才裝）")
+    def test_example_page(self):
+        """示範頁實際用 Chromium 印一次：沒有必修、沒有留空。字型要從 Google Fonts 下載。"""
         if build.find_browser() is None:
-            if os.environ.get("SEASONINGWAY_BROWSER_TEST") == "require":
+            if required():
                 self.fail("找不到瀏覽器")
             self.skipTest("找不到瀏覽器")
-        for name in "abcd":
-            photo(self.trip / f"booklet/photos/{name}.jpg", (1600, 1200))
-        shot = lambda name: {"file": f"booklet/photos/{name}.jpg", "credit": f"照片 {name}（CC0）"}
-        self.config(title="範例市", lead="</script><b>雪</b>", cover=shot("a"), days={
-            "2099-01-15": {"photos": [shot("b")]}, "2099-01-16": {"photos": [shot("c")]}, "2099-01-17": {"photos": [shot("d")]}})
+        from PIL import Image
+
+        self.booklet((build.KIT / "example.py").read_text(encoding="utf-8"))
+        photos = self.trip / "booklet/photos"
+        photos.mkdir()
+        names = ("hero", "lantern", "river", "bridge", "temple", "sweets")
+        for i, name in enumerate(names):
+            Image.effect_noise((1200, 800), 60 + i).convert("RGB").save(photos / f"{name}.jpg")
+        (self.trip / "booklet/credits.json").write_text(json.dumps(
+            {name: {"author": "範例作者", "license": "CC0"} for name in names}, ensure_ascii=False), encoding="utf-8")
         copied = Path(self.tmp.name) / "copy"
-        with mock.patch.object(build, "font_css", return_value=""):
-            code, out = self.run_cli("booklet", SLUG, "--copy-to", str(copied))
+        code, out = self.run_cli("booklet", SLUG, "--copy-to", str(copied))
         self.assertEqual(code, 0, out)
-        self.assertIn("1 張（2 頁）", out)
-        self.assertNotRegex(out, "留白|放不下|超出")
-        pdf = self.root / "out" / SLUG / f"{SLUG}-booklet.pdf"
-        self.assertTrue(pdf.read_bytes().startswith(b"%PDF"))
-        self.assertEqual((copied / pdf.name).read_bytes(), pdf.read_bytes())
-        self.assertEqual([p.name for p in (self.root / "out").iterdir()], [SLUG])
-
-
-class FontTest(unittest.TestCase):
-    def test_only_needed_characters(self):
-        asked = []
-
-        def download(url: str) -> bytes:
-            asked.append(build.urllib.parse.unquote_plus(url))
-            return b"src: url(https://fonts.gstatic.com/x.ttf)" if "googleapis" in url else b"font"
-
-        with mock.patch.object(build, "download", side_effect=download):
-            css = build.font_css("雪 歩 한")
-        sheets = [url for url in asked if "googleapis" in url]
-        self.assertEqual(len(sheets), 12)  # 四種粗細，各有繁中、日文、韓文
-        self.assertTrue(all("text=歩" in url for url in sheets if " JP" in url))
-        self.assertIn("U+96EA", css)
-
-    def test_offline(self):
-        with mock.patch.object(build, "download", side_effect=OSError("連不上")), self.assertRaisesRegex(Problem, "fonts.googleapis.com"):
-            build.font_css("雪")
+        self.assertNotIn("留空", out)
+        self.assertNotIn("地圖「", "".join(line for line in out.splitlines() if line.startswith("必修")))
+        target = self.root / "out" / SLUG / "booklet"
+        self.assertTrue((target / f"{SLUG}-booklet.pdf").read_bytes().startswith(b"%PDF"))
+        self.assertEqual({p.name for p in copied.iterdir()}, {f"{SLUG}-booklet.pdf", f"{SLUG}-booklet-phone.pdf"})
+        self.assertEqual({p.name for p in target.iterdir() if p.suffix == ".html"}, {"page.html"})
+        self.assertEqual([p for p in self.trip.rglob("__pycache__")], [])
+        if build.node_env() is None:
+            self.assertFalse(required(), "沒有 Playwright")
+        else:
+            self.assertIn("必修（有一項就不能交）：0", out)
+            self.assertTrue((target / "checks.txt").is_file())
 
 
 if __name__ == "__main__":

@@ -1,46 +1,51 @@
 # 旅行手冊
 
-把一趟旅程排成對開的旅行手冊 PDF，沒有網路也能看。版面方向（照片為主的對開書頁）由使用者選定。agent 的做法見 `guide booklet`。
+把一趟旅程排成像旅遊情報誌的手冊 PDF，沒有網路也能看。頁面由 agent 逐頁排；引擎提供元件、字級、地圖、印製和檢查。分頁、文案、版面的規則是 agent 的做法，只寫在 `guide booklet`（`guides/booklet.md`、`booklet-kit.md`）。
 
 ## 指令
 
-`booklet <旅程> [--copy-to <資料夾>]`：驗證（同 `check`）、組成 HTML、用 Chromium 印成 `out/<旅程>/<旅程>-booklet.pdf`。
+`booklet <旅程> [--copy-to <資料夾>]`：驗證（同 `check`）→ 執行 `kit/build.py` 印成 PDF → 執行版面檢查。結果整個換掉 `out/<旅程>/booklet/`，中途失敗時保留上一份。
+
+| 產物 | 用途 |
+|---|---|
+| `<旅程>-booklet.pdf`、`<旅程>-booklet-phone.pdf` | 兩頁一張、一頁一張，交給使用者 |
+| `page.html`、`sheet-*.png`、`checks.txt` | 給檢查程式、給 agent 看、完整的檢查結果 |
 
 - `render` 整個換掉 `out/<旅程>/`，手冊會一起消失，因此不會留下和紀錄不一致的舊手冊。
 - `--copy-to` 只複製 PDF，供只能附上特定資料夾檔案的對話使用；資料 repo 內拒絕。
-- 需要連網：Google Fonts，以及第一次安裝套件（Pillow；有底圖時加 `mapbox-vector-tile`）。
+- 需要連網：Google Fonts，以及第一次安裝套件（`build.PYTHON`）。
 - Chromium 依序找：環境變數 `SEASONINGWAY_BROWSER`、`PATH`、`build.BROWSER_PATHS`（Chrome、Edge 都可以）。找不到就停下。
-- 結束時列出提醒：沒有照片、封面太小、沒有底圖、留白的欄、沒用上的照片、超出頁面的文字。
+- 檢查用 Node 和 Playwright；沒有時手冊照樣產生，並提醒少了檢查。檢查程式本身失敗時指令失敗，不當成沒有問題。
 
-## 內容的來源
+## 來源
 
-| 手冊上的 | 來源 |
+都在 `trips/<旅程>/booklet/`：`theme.json`、`dishes.json`、`credits.json`、`ornaments.py`、`pages/p*.py`、`photos/`。格式見 `guide booklet`。
+
+- 頁面是 Python 檔，指令會執行它們；資料 repo 是使用者自己的私人 repo。這些檔不是紀錄，沒有 schema：`build.check_source` 只檢查缺檔、缺欄位和最外層的型別。
+- `checks.script_warnings` 不要求 `booklet/` 裡的程式列在 README。
+- 手冊不發布，`booklet/` 不列入發布紀錄的雜湊（`published.publish_hashes`）。
+
+## `kit/`
+
+在另一個行程執行：頁面檔以 `from parts import *` 取用元件，元件載入時就讀這趟的主題，一個行程只做一份手冊。
+
+| 檔案 | 內容 |
 |---|---|
-| 標題、副標、短文、每天的標題與短文、照片 | `booklet/config.json`（[booklet.schema.json](../src/seasoningway/schemas/booklet.schema.json)），每一項都可以省略 |
-| 省略時 | 標題用旅程名稱；每天的標題用地點名稱，短文用 `plan`；照片用 `map/photos.json` 當天地點的（每天最多兩張），封面用其中第一張 |
-| 交通、住宿 | `itinerary.json` 的 `travel`、`stay_place` 或 `stay`；第一晚列入住、退房、餐食、地址、電話，之後寫「續住」 |
-| 時間、公休、費用、預約 | 當天地點的 `facts`（`build.FACTS`）；一天有好幾個地點時前面加名稱 |
-| 注意 | 當天地點的 `season.notes` |
-| 預訂 | `bookings.json` 當天的項目，住宿除外；還沒訂的用強調色 |
-| 封面頁的「住宿與預訂」 | 依入住順序的住宿（晚數、訂了沒、取消期限），加上其他還沒訂的 |
-| 地圖 | 行程的地點，底圖取自 `cache/base/`（`basemap.py` 畫成圖片，只有陸地、水、樹林、山影） |
+| `build.py` | 收集頁面、印 PDF、列出地圖相碰、假名、留空 |
+| `parts.py`、`food.py` | 文字、照片、標題、標籤；美食頁 |
+| `maps.py`、`pins.py`、`geomap.py`、`detail.py`、`icons.py` | Q 版地圖：繪製、小圖和站名的位置、投影與推開、從 `cache/base` 取地形、圖示 |
+| `seasons.py`、`watercolor.py`、`theme_winter.py` | 四季的顏色、水彩筆觸、冬天的裝飾 |
+| `fonts.py` | 只含用到的字的字型 |
+| `gaps.py` | 找大片留空 |
+| `check.js`、`edge.js`、`lines.js` | 字疊字、被蓋住、對比；跨過邊的字；斷行 |
+| `example.py` | 示範頁，測試實際產生它 |
 
-紀錄裡指向網址的連結在 PDF 留成連結；指向資料檔的只留文字。
-
-## 排頁
-
-排頁在 `template.html` 的程式裡做：文字高度要在瀏覽器裡量才準。一張 1414×1000 px，左右兩頁；第一張左頁是封面頁，之後每頁兩欄。
-
-- 一天盡量放在同一欄，欄內留至少 220 px 給照片；一天比一欄還長才拆開，下一欄標「續」。
-- 照片先給自己那一天所在的欄，不夠再用同頁另一欄剩下的；還有 400 px 以上的欄放兩張。左欄照片在下、右欄在上，貼齊頁面邊緣。
-- 沒有照片，或不留照片的位置就能少掉只有一天的最後一頁時，文字排滿整欄。最後一張只用到左頁時改成單頁。
-- 封面照片高 430–640 px，依下面的文字縮短；還放不下時「住宿與預訂」移到最後。沒有照片時地圖放大當封面。
-- 標題顏色依照片左上角的明暗；那一塊明暗雜亂時（`build.BUSY`）另外壓暗。
-- 地圖上的標籤互相壓到時換方向，都放不下就只留點。
+- **留空**：看印出來的圖，不看 HTML，所以照片、水彩、花紋都算有東西；地圖的框和照片出處那一頁不看。門檻在 `gaps.py`。
+- **`col`**：固定高度的一欄，照片吃掉剩下的高度，欄底一定對齊；放不下時 `check.js` 列為必修。
+- 手感（白紙、淡色水彩、元件形狀）、字級、地圖的規則由使用者看過樣張確認；要改先給使用者看。
 
 ## PDF 的限制
 
+- 以 4 倍大小排版再縮回來：直接用原尺寸，瀏覽器會把行高捨入成整數，行距忽大忽小。CSS 漸層縮放後會壞掉，壓暗直接做進照片。
 - 照片轉成 JPEG 內嵌：Chromium 把 JPEG 原樣放進 PDF，WebP 會展開成很大的無損圖。
-- 字型用不帶瀏覽器名稱的請求取得固定粗細的 TrueType，只含用到的字；可變字型會變成 Type 3，檔案大好幾倍。繁中字型沒有的日文漢字與諺文用同系列的日文、韓文字型；其他文字（例如泰文）用電腦上的字型。
-- 頁面以 CSP 禁止連網，資料以 `script_json` 放入，紀錄的文字一律跳脫。
-- 排完頁後頁面在 console 印出 `build.READY` 開頭的一行結果；讀不到就視為失敗，不產出。
+- 字型用不帶瀏覽器名稱的請求取得固定粗細的 TrueType；可變字型會變成 Type 3，檔案大好幾倍。繁中字型沒有的日文漢字與諺文用日文、韓文字型。

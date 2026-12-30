@@ -272,8 +272,8 @@ def script_warnings(root: Path) -> list[str]:
     warnings = []
     for script in sorted(p for ext in ("*.py", "*.mjs") for p in (root / TRIPS).glob(f"*/**/{ext}")):
         readme, rel = script.parent / "README.md", script.relative_to(root).as_posix()
-        if "__pycache__" in script.parts:
-            continue
+        if "__pycache__" in script.parts or script.relative_to(root / TRIPS).parts[1] == "booklet":
+            continue  # 手冊的頁面檔（pages/、ornaments.py）由 guide booklet 說明
         if not readme.is_file():
             warnings.append(f"{rel}：同資料夾沒有 README.md；還有用就寫一份列出每支程式，沒用就刪")
         elif script.name not in readme.read_text(encoding="utf-8"):
