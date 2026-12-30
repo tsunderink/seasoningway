@@ -246,7 +246,8 @@ h1 { padding-right: 96px; font-family: var(--font-display); font-size: 26px; lin
 @media (min-resolution: 2dppx) { .fbar { border-bottom-width: .5px; } }
 .fbar[hidden] { display: none; }
 @media (min-width: 960px) { .fbar { margin: 0; padding: 8px 20px; } }
-.tb-row { display: flex; gap: 8px; align-items: center; min-width: 0; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+.tb-row { display: flex; gap: 8px; align-items: center; min-width: 0; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch;
+  padding-block: 9px; margin-block: -9px; }  /* 會左右捲的容器會裁掉超出的部分：留出按鈕往上下加大的範圍，高度不變 */
 .tb-row::-webkit-scrollbar { display: none; }
 .tb-row.more { mask-image: linear-gradient(to right, #000 calc(100% - 32px), transparent); -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 32px), transparent); }
 .tb-row > * { flex: none; }
@@ -267,7 +268,10 @@ h1 { padding-right: 96px; font-family: var(--font-display); font-size: 26px; lin
 .chipbtn:disabled { opacity: .38; cursor: default; }
 .chipbtn.clear { border-color: color-mix(in srgb, var(--accent) 50%, var(--rule)); color: var(--accent); }
 .selwrap { position: relative; display: inline-flex; }
-.tiersel { appearance: none; -webkit-appearance: none; padding-right: 26px; }
+/* 下拉選單的外觀畫在外框（.tiersel）上，選單本身透明、高 44px，上下多出來的部分也按得到 */
+.selwrap.tiersel { padding: 0; }
+#tiersel { appearance: none; -webkit-appearance: none; font: inherit; color: inherit; background: none; border: 0; border-radius: 999px; height: 44px; margin: -9.25px 0; padding: 0 26px 0 10px; cursor: pointer; }
+#tiersel option { color: var(--ink); background: var(--surface); }  /* 桌面的選項不沿用外框選中時的白字 */
 .selwrap .ic { position: absolute; right: 9px; top: 50%; width: 12px; height: 12px; transform: translateY(-50%); pointer-events: none; color: var(--muted); }
 .cats { display: flex; gap: 6px; align-items: center; }
 .maptoggle { display: none; }
@@ -425,7 +429,7 @@ main { padding: 0 12px 40px; display: grid; grid-template-columns: minmax(0, 1fr
 /* 景點清單：用 grid，不換行的摘要才不會把欄位撐寬 */
 .lv { display: grid; gap: 10px; min-width: 0; contain: inline-size; }
 .lv-head { cursor: default; }
-.lv-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin-top: 10px; }
+.lv-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 16px 8px; margin-top: 10px; }
 .lv-actions .chipbtn { font-size: 13px; }
 .lv-sync { font-size: 12px; color: var(--muted); }
 .lv-copy { width: 100%; min-height: 120px; margin-top: 8px; font: 12px/1.5 ui-monospace, monospace; background: var(--surface); color: var(--ink); border: 1px solid var(--rule); border-radius: 8px; padding: 8px; box-sizing: border-box; }
@@ -521,7 +525,7 @@ body.dragging .tchip { border-style: dashed; border-color: color-mix(in srgb, va
 .sheet h3 { flex: 1; margin: 4px 0 0; font-size: 17px; line-height: 1.4; }
 .sh-x { flex: none; width: 36px; height: 36px; border: 0; border-radius: 50%; background: color-mix(in srgb, var(--ink) 7%, transparent); color: var(--ink); display: grid; place-items: center; cursor: pointer; }
 .sheet .sub { margin: 2px 0 8px; font-size: 13px; color: var(--muted); }
-.sact { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 10px; }
+.sact { display: flex; flex-wrap: wrap; gap: 10px 8px; margin: 0 0 10px; }
 .slist { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; margin: 0 -4px; padding: 0 4px; }
 .srow { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-top: 1px solid var(--rule); }
 .srow .sd { flex: 1; min-width: 0; font-size: 14px; line-height: 1.35; }
@@ -628,8 +632,10 @@ path.dayline.dim { stroke-opacity: .55; }  /* 其他天淡一點但看得到全�
 @media (prefers-reduced-motion: reduce) { .mk .pin.focus::after { animation: none; opacity: .9; } }
 /* 地圖控制項：右上一欄（全程／這天、放大縮小），圖例左下、出處右下 */
 .mapctl { display: grid; gap: 8px; }
-.mc-group { display: grid; background: var(--surface); border: 1px solid var(--rule); border-radius: 10px; box-shadow: 0 1px 4px rgba(0,0,0,.18); overflow: hidden; }
-.mc-group button { font: inherit; font-size: 12px; font-weight: 600; width: 44px; height: 38px; border: 0; background: none; color: var(--ink); cursor: pointer; display: grid; place-items: center; }
+.mc-group { display: grid; background: var(--surface); border: 1px solid var(--rule); border-radius: 10px; box-shadow: 0 1px 4px rgba(0,0,0,.18); }
+.mc-group button { position: relative; font: inherit; font-size: 12px; font-weight: 600; width: 44px; height: 40px; border: 0; background: none; color: var(--ink); cursor: pointer; display: grid; place-items: center; }
+.mc-group button:first-child { border-radius: 9px 9px 0 0; }
+.mc-group button:last-child { border-radius: 0 0 9px 9px; }
 .mc-group button + button { border-top: 1px solid var(--rule); }
 .mc-group button:disabled { color: var(--muted); opacity: .45; cursor: default; }
 .mc-group button:not(:disabled):active { background: color-mix(in srgb, var(--ink) 8%, transparent); }
@@ -660,6 +666,21 @@ path.dayline.dim { stroke-opacity: .55; }  /* 其他天淡一點但看得到全�
 .mapinfo .attr { padding: 0 10px 6px; color: var(--muted); font-size: 11px; max-width: 260px; }
 .leaflet-control-attribution { display: none; }
 
+/* ── 可以按的範圍：至少 44×44，看起來的大小不變（蘋果設計指南，docs/tripmap-hig.md）── */
+.tab, .chipbtn, .chips .jump, .gdir, .sc .go, .star, .addbtn, .morebtn, .grp-h, .tchip, .toast button, .sh-x, .sheet button.sb, .maplegend > button, .mapinfo > button { position: relative; }
+.tab::after, .maptoggle::after, .appear-btn::after, .chipbtn::after, .chips .jump::after, .gdir::after, .morebtn::after, .grp-h::after, .tchip::after, .toast button::after, .sh-x::after, .sheet button.sb::after, .maplegend > button::after {
+  content: ""; position: absolute; top: 50%; left: 50%; width: max(100%, 44px); height: max(100%, 44px); transform: translate(-50%, -50%); }
+/* 兩個相鄰的按鈕各往外側加大，不蓋到對方 */
+.addbtn, .morebtn { z-index: 1; }  /* 展開時箭頭有 transform，會蓋到這兩個按鈕 */
+.star::after { content: ""; position: absolute; inset: -4px 0 -4px -10px; }
+.addbtn::after { content: ""; position: absolute; inset: -4px -8px -4px 0; }
+.mc-group button::after { content: ""; position: absolute; inset: 0; }
+.mc-group button:first-child::after { top: -4px; }
+.mc-group button:last-child::after { bottom: -4px; }
+/* 離地圖下緣只有 10px，其餘往上加；點開後下面是連結，只往上加 */
+.mapinfo > button::after { content: ""; position: absolute; right: 0; bottom: -10px; width: max(100%, 44px); height: 44px; }
+.mapinfo > button[aria-expanded="true"]::after { bottom: 0; }
+
 /* 手機：地圖固定在篩選列下方（放在最後，蓋過前面的設定） */
 @media (max-width: 959px) {
   .toolbar-inner { padding: 6px 12px; }
@@ -667,10 +688,13 @@ path.dayline.dim { stroke-opacity: .55; }  /* 其他天淡一點但看得到全�
   .day-bar .pt { font-size: 16px; }
   .mc-zoom { display: none; }       /* 手機用兩指縮放 */
   .tray { margin: 0 -12px -40px; padding-left: 12px; padding-right: 12px; }
-  .mc-group button { width: 40px; height: 34px; }
+  .mc-group button { width: 40px; height: 36px; }
+  .mc-group button::after { inset: 0 -2px; }
+  .mc-group button:first-child::after { top: -10px; }
+  .mc-group button:last-child::after { bottom: -10px; }
   .lg-panel { max-width: 240px; }
   body.map-hidden .mapwrap { display: none; }
-  .maptoggle { display: inline-block; font: inherit; font-size: 13px; border: 1px solid color-mix(in srgb, var(--accent) 50%, var(--rule)); color: var(--accent); background: var(--surface); border-radius: 999px; padding: 3px 10px; cursor: pointer; white-space: nowrap; }
+  .maptoggle { position: relative; display: inline-block; font: inherit; font-size: 13px; border: 1px solid color-mix(in srgb, var(--accent) 50%, var(--rule)); color: var(--accent); background: var(--surface); border-radius: 999px; padding: 3px 10px; cursor: pointer; white-space: nowrap; }
 }
 @media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto !important; } .day-bar, .day-bar > *, .day-bar::after, path.dayline { transform: none; transition: none; }
   .day-bar::after { transform: scaleX(var(--prog, 0)); } }
@@ -825,7 +849,7 @@ path.dayline.dim { stroke-opacity: .55; }  /* 其他天淡一點但看得到全�
   <div class="listcol">
     <div class="fbar" id="fbar" hidden>
       <div class="tb-row" role="group" aria-label="篩選景點">
-        <span class="selwrap"><select class="tiersel" id="tiersel" aria-label="推薦度"></select><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></span>
+        <span class="selwrap tiersel"><select id="tiersel" aria-label="推薦度"></select><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></span>
         <span id="shown" aria-live="polite" hidden></span>
         <span class="tb-sep" aria-hidden="true"></span>
         <div class="cats" id="cats"></div>
@@ -2689,7 +2713,7 @@ function filters() {
   const opts = [[1, "推薦度：全部"], [3, "有空再去以上"], [4, "推薦以上"], [5, "只看必去"]];
   const sel = document.getElementById("tiersel");
   sel.innerHTML = opts.map(([v, t]) => '<option value="' + v + '"' + (v === minTier ? " selected" : "") + ">" + t + "</option>").join("");
-  sel.classList.toggle("on", minTier > 1);
+  sel.parentElement.classList.toggle("on", minTier > 1);
 }
 document.getElementById("tiersel").addEventListener("change", e => keepPlace(() => setTier(Number(e.target.value))));
 // 類別：數字是符合目前推薦度條件的景點數，0 個的變灰不能按
