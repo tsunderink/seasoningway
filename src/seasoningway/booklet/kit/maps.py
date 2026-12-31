@@ -126,14 +126,15 @@ def geo_map(x,y,w,h,stops,name,z=2,s=24,fs=8.6,d=44,mg=(30,30,30,30),k=1,rw=1,cl
     return f'<div style="{st(x,y,w,h,z)}"><img src="{uri(f,w*3)}" style="position:absolute;left:0;top:0;width:{w}px;height:{h}px"><svg style="position:absolute;left:0;top:0;overflow:visible" width="{w}" height="{h}">{o}</svg>{head}</div>'
 def arrow(q,w,t=.5):
     p,a,b=bez(q,t),bez(q,t-.04),bez(q,t+.04);return f'<path d="M-4.500 -5L5.500 0L-4.500 5L-2.500 0Z" transform="translate({p[0]:.1f} {p[1]:.1f}) rotate({math.degrees(math.atan2(b[1]-a[1],b[0]-a[0])):.0f}) scale({.82*w:.2f})" fill="{OR}" stroke="#fff" stroke-width="1.2" stroke-linejoin="round"/>'
+DRIVE=[]  # 里程和時間要核對的，build.py 最後一起列
 def check_drive(date,sub):
     "里程和時間由寫頁面的人照 travel 寫在 sub，這裡只核對數字：travel 是自由文字，自動擷取會把渡輪、步行的時間當成車程"
     day=next((d for d in json.loads((TRIP/"itinerary.json").read_text(encoding="utf-8"))["days"] if d["date"]==date),{});t=day.get("travel") or ""
     if sub is None:
-        if t: print(f"{date} 的小地圖沒有寫里程和時間：照 itinerary.json 的 travel「{t}」寫 sub，不需要就寫 sub=\"\"")
+        if t: DRIVE.append(f"{date} 的小地圖沒有寫里程和時間：照 itinerary.json 的 travel「{t}」寫 sub，不需要就寫 sub=\"\"")
         return ""
     num=lambda q:set(re.findall(r"\d+(?:[.,]\d+)*",re.sub(r"<[^>]*>|\]\([^)]*\)|查詢於 ?[\d-]+"," ",q)))
-    if no:=num(sub)-num(t): print(f"{date} 的小地圖寫「{sub}」，itinerary.json 那天的 travel 沒有這些數字，請核對（分段加總、換單位或畫了兩天的可以不同）："+"、".join(sorted(no)))
+    if no:=num(sub)-num(t): DRIVE.append(f"{date} 的小地圖寫「{sub}」，itinerary.json 那天的 travel 沒有這些數字，請核對（分段加總、換單位或畫了兩天的可以不同）："+"、".join(sorted(no)))
     return sub
 def trip_map(x,y,w,h,stops,title="這趟怎麼走？",sub="方位照實際的位置",**kw):
     "整趟的總圖，建議 400×468。標題放左上角，那裡有站就用 keep、move 讓開"

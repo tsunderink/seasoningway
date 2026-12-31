@@ -265,8 +265,8 @@ h1 { padding-right: 96px; font-family: var(--font-display); font-size: 26px; lin
 .chipbtn { display: inline-flex; align-items: center; gap: 4px; transition: background-color .2s ease, border-color .2s ease, color .2s ease; }
 .chipbtn .ic { width: 14px; height: 14px; }
 .chipbtn .n { color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
-.chipbtn[aria-pressed="true"], .tiersel.on { background: color-mix(in srgb, var(--accent) 14%, var(--surface)); border-color: color-mix(in srgb, var(--accent) 50%, var(--rule)); color: var(--accent); font-weight: 600; }
-.chipbtn[aria-pressed="true"] .n { color: inherit; opacity: .8; }
+.chipbtn[aria-pressed="true"], .tiersel.on { background: color-mix(in srgb, var(--accent) 14%, var(--surface)); border-color: color-mix(in srgb, var(--accent) 50%, var(--rule)); color: color-mix(in srgb, var(--accent) 80%, var(--ink)); font-weight: 600; }  /* 字摻一點內文色：純介面色在淡底上對比只有 4.2 */
+.chipbtn[aria-pressed="true"] .n { color: inherit; }
 .chipbtn:disabled { opacity: .38; cursor: default; }
 .chipbtn.clear { border-color: color-mix(in srgb, var(--accent) 50%, var(--rule)); color: var(--accent); }
 .selwrap { position: relative; display: inline-flex; }
@@ -2931,7 +2931,8 @@ new MutationObserver(rerender).observe(document.documentElement, { attributes: t
   try { lookAt = localStorage.getItem(AT) || ((swTheme || swSaved) ? "1970-01-01T00:00:00.000Z" : ""); } catch (e) {}  // 這版以前選的：當成 1970，比沒有時間的新、比這版選的舊。以前選了「跟隨系統＋標準」的裝置沒留下任何紀錄，和全新的裝置分不出來，會照資料庫的換（刻意接受）
   const lookDoc = () => ({ theme: swTheme || "auto", template: root.getAttribute("data-template") || "", updated: lookAt });
   // 說明只在真的存進資料庫後才說記在 claude.ai：連上了但還沒選過、正在寫、寫不進去的各有說法
-  const lookUI = t => { document.getElementById("look-note").textContent =
+  let lookSaving = false;
+  const lookUI = t => { lookSaving = t.startsWith("同步中"); document.getElementById("look-note").textContent =
     t.startsWith("已同步") || (t.startsWith("已連上") && lookAt) ? "記在 claude.ai 上，用其他裝置打開這頁也一樣。"
       : t.startsWith("已連上") ? "選了會記在 claude.ai 上，用其他裝置打開這頁也一樣。"
         : t.startsWith("同步中") ? "正在存到 claude.ai…" : "記在這台裝置的瀏覽器裡。"; };
@@ -2983,11 +2984,13 @@ new MutationObserver(rerender).observe(document.documentElement, { attributes: t
   // passive：iPad 上非 passive 的 pointerdown 會讓捲動先等網頁回應（見拖曳把手那段）
   document.addEventListener("pointerdown", e => { if (!pop.hidden && !pop.contains(e.target) && !btn.contains(e.target)) show(false); }, { passive: true });
   // 同一個瀏覽器的其他分頁改了外觀：跟著換。只有選的時間變了（選了同一個）時記下時間就好
+  // 這頁正在寫的那筆就不是最新的了，寫完不會再更新說明（docPusher）：先改成記在瀏覽器裡，資料庫收到那個分頁寫的再改回已存
+  const tabLook = at => { if (!at || at === lookAt) return; lookAt = at; if (lookSaving) lookUI(""); };
   addEventListener("storage", e => {
-    if (e.key === AT) { lookAt = e.newValue || lookAt; return; }
+    if (e.key === AT) { tabLook(e.newValue); return; }
     if (e.key !== null && e.key !== "seasoningway-theme" && e.key !== "seasoningway-template") return;
     let t = null; try { swTheme = localStorage.getItem("seasoningway-theme"); t = localStorage.getItem("seasoningway-template"); } catch (err) { return; }
-    try { lookAt = localStorage.getItem(AT) || lookAt; } catch (err) {}
+    try { tabLook(localStorage.getItem(AT)); } catch (err) {}
     swTemplate(t); map.invalidateSize(); sync();
   });
   sync();

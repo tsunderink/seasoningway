@@ -9,7 +9,7 @@ sys.path[:0]=[str(Path(__file__).parent),str(trip/"booklet/pages"),str(trip/"boo
 sys.dont_write_bytecode=True
 import watercolor;watercolor.draw_all()
 import fonts,gaps,parts
-from maps import MAPCSS,BAD
+from maps import MAPCSS,BAD,DRIVE
 from food import FOODCSS
 from pypdf import PdfReader,PdfWriter
 # 每個檔案定義 page()，回傳 (那一頁的 HTML, 底色或 None)；照檔名排序，第一個在左頁
@@ -51,6 +51,7 @@ for q in dict.fromkeys(BAD): print("必修 "+q+"。用 at、move、mg 調整，�
 # 標籤直接拿掉，不換成空格：手寫字和直排標題每個字各有一層標籤
 KN=sorted(set(re.findall(r"[\u3041-\u3096\u30a1-\u30fa\u30fc]+",html.unescape(re.sub(r"<[^>]+>","",re.sub(r'(src|href)="[^"]+"',"","".join(q[0] for q in (P[:-1] if G else P))))))))
 if KN: print("必修 頁面上還有日文假名，地名、店名改用中文或英文："+"、".join(KN))
+for q in dict.fromkeys(DRIVE): print("核對車程 "+q)
 if lost: print("這些照片在 credits.json 缺作者或授權，出處頁沒有列，使用者自己拍的才可以："+"、".join(lost))
 import pypdfium2
 D=pypdfium2.PdfDocument(out/f"{trip.name}-booklet.pdf");empty=0

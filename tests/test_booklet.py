@@ -24,7 +24,7 @@ HAS_TOOLS = all(importlib.util.find_spec(module) for module in build.PYTHON)
 
 
 KIT_TEST = """
-import contextlib, io, json, sys, types, urllib.error
+import io, json, sys, types, urllib.error
 sys.path.insert(0, sys.argv[1])
 import watercolor; watercolor.draw_all()
 import detail, fonts, maps, parts
@@ -40,13 +40,11 @@ assert parts.open_photo("phone").size == (40, 80)
 (parts.TRIP / "itinerary.json").write_text(json.dumps({"days": [
     {"date": "2099-01-15", "travel": "120 km、3.5 小時，渡輪 45 分鐘（[時刻表](https://example.com/c/40)，查詢於 2098-12-40）"}, {"date": "2099-01-16"}]}), encoding="utf-8")
 def drive(sub, date="2099-01-15"):
-    out = io.StringIO()
-    with contextlib.redirect_stdout(out):
-        got = maps.check_drive(date, sub)
-    return got, out.getvalue()
+    maps.DRIVE.clear()
+    return maps.check_drive(date, sub), "\\n".join(maps.DRIVE)
 assert drive("開 120 km<br>約 3.5 小時") == ("開 120 km<br>約 3.5 小時", "")
 got, said = drive("開 120 km，約 40 分鐘")  # 40 只在連結網址和查詢日期裡
-assert got == "開 120 km，約 40 分鐘" and said.endswith("：40\\n"), said
+assert got == "開 120 km，約 40 分鐘" and said.endswith("：40"), said
 got, said = drive(None)
 assert got == "" and "沒有寫里程和時間" in said
 assert drive("") == ("", "")
