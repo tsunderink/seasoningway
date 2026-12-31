@@ -32,7 +32,7 @@ const R=await p.evaluate(()=>{const F=new Map,W=new Map,add=(M,k,c)=>{M.has(k)||
  // 2 被蓋住、超出頁面、被裁切
  for(const c of C){const g=P[c.pg];if(c.l<g.left-1||c.r>g.right+1||c.t<g.top-1||c.b>g.bottom+1)add(F,'超出頁面 '+ctx(c),c.ch);
   cover:for(const [ux,uy] of [[0,0],[-.36,-.36],[.36,-.36],[-.36,.36],[.36,.36]])for(const h of document.elementsFromPoint(c.cx+ux*(c.r-c.l),c.cy+uy*(c.b-c.t))){if(h==c.e||h.contains(c.e)||c.e.contains(h))break;const s=getComputedStyle(h);
-   if(/^(IMG|CANVAS|VIDEO|image)$/.test(h.tagName)||(h.ownerSVGElement&&!/^(text|tspan|textPath|svg|g)$/.test(h.tagName)&&s.fill!='none')||(!h.ownerSVGElement&&(s.backgroundImage!='none'||!/, 0\)$|transparent/.test(s.backgroundColor)))){add(F,'字被蓋住 '+ctx(c)+' 上層 '+h.tagName+'.'+(h.getAttribute('class')||''),c.ch);break cover}}
+   if(/^(IMG|CANVAS|VIDEO|image)$/.test(h.tagName)||(h.ownerSVGElement&&!/^(text|tspan|textPath|svg|g)$/.test(h.tagName)&&s.fill!='none')||(!h.ownerSVGElement&&(s.backgroundImage!='none'||!/^rgba.*, 0\)$|transparent/.test(s.backgroundColor)))){add(F,'字被蓋住 '+ctx(c)+' 上層 '+h.tagName+'.'+(h.getAttribute('class')||''),c.ch);break cover}}
   for(let q=c.e.parentElement;q&&!q.ownerSVGElement;q=q.parentElement){const s=getComputedStyle(q);if(s.overflow!='visible'&&q!=document.body&&q!=document.documentElement){const r=q.getBoundingClientRect();if(c.r>r.right+2||c.b>r.bottom+2||c.l<r.left-2||c.t<r.top-2){add(F,'字被裁切 '+ctx(c),c.ch);break}}}}
  // 3 每段：行、行長、行距、孤字、撐開、行首標點
  const B=new Map;C.forEach(c=>{if(c.e.ownerSVGElement)return;B.has(c.bl)||B.set(c.bl,[]);B.get(c.bl).push(c)});const cjk=/[\u3400-\u9fff\u3040-\u30ff]/,rows=[];

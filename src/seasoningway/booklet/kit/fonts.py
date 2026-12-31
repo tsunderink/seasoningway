@@ -1,5 +1,5 @@
 """手冊的字型：只下載用到的字，內嵌在頁面裡，離線也看得到。"""
-import base64,re,urllib.parse,urllib.request
+import base64,re,urllib.error,urllib.parse,urllib.request
 FONTS={"Chiron Hei HK":(400,500,600,700,900),"Chiron Sung HK":(600,700),"Huninn":(400,)}
 LATIN={"Oleo Script":(700,)}  # 只給大號碼用
 FONT_CHUNK=600  # 一次要太多字時 Google Fonts 會給整套字型
@@ -51,8 +51,11 @@ def font_css(text: str, families: dict | None = None) -> str:
             for region, some in (("JP", kanji), ("KR", hangul)):
                 try:
                     css += "".join(font_face(family, weight, some[i:i + FONT_CHUNK], FALLBACK[family][region]) for i in range(0, len(some), FONT_CHUNK)) if family in FALLBACK else ""
-                except OSError:  # 這種語言也沒有這些字
-                    pass
+                except urllib.error.HTTPError as error:
+                    if error.code != 400:  # 400＝這種語言也沒有這些字；其他是真的下載失敗
+                        raise SystemExit(f"下載手冊的字型失敗（{error}）：再執行一次") from None
+                except OSError as error:
+                    raise SystemExit(f"下載手冊的字型失敗（{error}）：再執行一次") from None
     return css
 
 

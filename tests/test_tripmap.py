@@ -903,11 +903,13 @@ class BasemapToolTest(unittest.TestCase):
         raw = mapbox_vector_tile.encode([
             {"name": "roads", "features": [{"geometry": "LINESTRING (0 0, 10 10)", "properties": {"kind": "highway", "name": "某路", "kind_detail": "motorway"}},
                                            {"geometry": "POINT (5 5)", "properties": {"kind": "highway"}}]},
-            {"name": "boundaries", "features": [{"geometry": "LINESTRING (0 0, 10 10)", "properties": {"kind": "region"}}]},
+            {"name": "boundaries", "features": [{"geometry": "LINESTRING (0 0, 10 10)", "properties": {"kind": "region"}},
+                                                {"geometry": "LINESTRING (0 0, 20 20)", "properties": {"kind": "county"}}]},
             {"name": "pois", "features": [{"geometry": "POINT (1 1)", "properties": {"kind": "cafe"}}]},
             {"name": "places", "features": [{"geometry": "POINT (1 1)", "properties": {"kind": "locality"}}]}])
         tile = mapbox_vector_tile.decode(gzip.decompress(basemap_tiles.slim(raw)))
-        self.assertEqual(list(tile), ["roads"])  # 界線、文字、POI 不畫：地名由頁面另外畫
+        self.assertEqual(list(tile), ["roads", "boundaries"])  # 文字、POI 不畫：地名由頁面另外畫
+        self.assertEqual([f["properties"] for f in tile["boundaries"]["features"]], [{"kind": "region"}])  # 給旅行手冊的地圖用
         self.assertEqual([f["properties"] for f in tile["roads"]["features"]], [{"kind": "highway", "kind_detail": "motorway"}])
         self.assertIsNone(basemap_tiles.slim(mapbox_vector_tile.encode([{"name": "pois", "features": [{"geometry": "POINT (1 1)", "properties": {}}]}])))
         self.assertIsNone(basemap_tiles.slim(b""))

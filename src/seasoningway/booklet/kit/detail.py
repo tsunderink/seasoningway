@@ -12,6 +12,7 @@ class Base:
     def dec(s,k):
         if k not in s.c: s.c[k]=s.mvt.decode(gzip.decompress(s.raw(k)),default_options={"y_coord_down":True})
         return s.c[k]
+    def has(s,layer): return any(layer in s.dec(k) for k in s.ix if k.startswith("w/"))
     def lines(s,name,z,layer,ok):
         "一層的線，座標換成 0–1 的麥卡托，剪掉圖磚邊緣的重複"
         n=2**z;o=[]
@@ -89,7 +90,9 @@ def raster(B,view,warp,w,h,S=4):
     def vec(k,x0,y0,sx,sy,b):
         T=B.dec(k);ld.paste(poly(T.get("earth"),lambda p:1,x0,y0,sx,sy,b),b[:2]);wt.paste(poly(T.get("water"),lambda p:p.get("kind")!="ocean",x0,y0,sx,sy,b),b[:2])
     def hill(k,x0,y0,sx,sy,b):
-        a=Image.open(io.BytesIO(B.raw(k))).getchannel("A").resize((max(1,round(sx)),max(1,round(sy))),3);hs.paste(a,(round(x0),round(y0)))
+        a=Image.open(io.BytesIO(B.raw(k))).getchannel("A");u,v=a.width/sx,a.height/sy;f=lambda q,m:max(0,min(m,q))  # 只放大看得到的部分：整張展開會用光記憶體
+        q=(f((b[0]-x0)*u,a.width),f((b[1]-y0)*v,a.height),f((b[2]-x0)*u,a.width),f((b[3]-y0)*v,a.height))
+        if q[2]>q[0] and q[3]>q[1]: hs.paste(a.resize((b[2]-b[0],b[3]-b[1]),3,box=q),b[:2])
     each("w",min(6,B.sets["w"][1]),vec)
     if "f" in B.sets and kx/2**7>=60: each("f",8 if kx/2**8>=110 else 7,vec)
     if "h" in B.sets:

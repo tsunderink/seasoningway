@@ -1,7 +1,7 @@
 """手冊頁面的元件：文字、照片、標題、標籤。座標都是 740×1000 的頁面 px，字級固定（見 booklet.md「字和行距」）。"""
 import base64,html,io,json,math,os,random,re,subprocess
 from pathlib import Path
-from PIL import Image,ImageEnhance
+from PIL import Image,ImageEnhance,ImageOps
 import fonts
 
 TRIP=Path(os.environ["BOOKLET_TRIP"]);BOOK=TRIP/"booklet";OUT=Path(os.environ["BOOKLET_OUT"]);ART_DIR=OUT/"art"
@@ -27,7 +27,7 @@ def sp(t):
     t=re.sub(rf"(?<=[{_J}])(?=[0-9A-Za-z¥])|(?<=[0-9A-Za-z%])(?=[{_J}])"," ",t)
     return re.sub(r"(?<=\d) (?=(km|m|cc)\b)","",t)
 KEEP="""以前 以後 以上 早上 上午 中午 下午 傍晚 晚上 白天 清早 早點 這天 這次 平日 週日 最後 中間 附近 旁邊 沿途 路上 裡面 店裡 正面 上空 上山 下山 山頂 山腳 山谷 山路 車站 碼頭
-大人 小時 每人 每組 每枚 每小時 四個人 現金 只收現金 免費 取消 全套 折扣券 點數券 空位 排隊 錯過 趕不上 來不及 停止受理 最後受理 受理 入場 進場 開門 關門 鎖門 開店 開放 不開 入住 先入住 早餐 晚餐 用餐 一餐 房間 和室 旅館 飯店
+大人 小時 每人 每組 每枚 每小時 現金 只收現金 免費 取消 全套 折扣券 點數券 空位 排隊 錯過 趕不上 來不及 停止受理 最後受理 受理 入場 進場 開門 關門 鎖門 開店 開放 不開 入住 先入住 早餐 晚餐 用餐 一餐 房間 和室 旅館 飯店
 溫泉 溫泉街 老街 街道 街上 台階 石階 屋頂 庭園 本堂 纜車 吊椅 雪道 雪地 雪況 積雪 停車場 接駁車 優先班 開車 自駕 繞路 走過去 走過 拍照 手套 外套 防滑鞋 手電筒
 海鮮 海鮮丼 壽司 生魚片 味噌湯 豆腐 推薦 排隊 可以 不能 不用 就要 決定 還是 比較 主要 慢慢 很多 必看 先看 先點 一點 每樣 順序 開頭 工作人員 名店 訂單 訂了""".split()+THEME.get("keep",[])  # 不拆行的詞；這趟的地名、菜名寫在 theme.json 的 keep
 KRE="|".join(sorted(set(map(re.escape,KEEP)),key=len,reverse=True))
@@ -68,8 +68,9 @@ def photo_file(k):
     for e in(".jpg",".jpeg",".png",".webp"):
         if (p:=BOOK/"photos"/f"{k}{e}").is_file(): return p
     raise SystemExit(f"找不到照片 booklet/photos/{k}.jpg")
+def open_photo(k): return ImageOps.exif_transpose(Image.open(photo_file(k))).convert("RGB")  # 手機直拍的照片靠 EXIF 記方向
 def pic(k,w,h,fx=.5,fy=.5,zoom=1,sat=1.1,con=1.04,br=1.03,sc=2.4,gam=1,scrim=None):
-    SEEN[k]=1;im=Image.open(photo_file(k)).convert("RGB");W,Hh=im.size;q=max(w/W,h/Hh)*zoom;cw,ch=w/q,h/q;l=(W-cw)*fx;t=(Hh-ch)*fy
+    SEEN[k]=1;im=open_photo(k);W,Hh=im.size;q=max(w/W,h/Hh)*zoom;cw,ch=w/q,h/q;l=(W-cw)*fx;t=(Hh-ch)*fy
     im=im.crop((int(l),int(t),int(l+cw),int(t+ch)));s=min(sc,im.width/w);im=im.resize((max(1,round(w*s)),max(1,round(h*s))),3)
     im=ImageEnhance.Brightness(ImageEnhance.Contrast(ImageEnhance.Color(im).enhance(sat)).enhance(con)).enhance(br)
     if gam!=1: im=im.point([round(255*(v/255)**gam) for v in range(256)]*3)
@@ -102,7 +103,7 @@ def col(x,y,w,h,*items,gap=8,z=3):
     o=""
     for q in items:
         if not isinstance(q,tuple): o+=q;continue
-        _,k,fx,fy,share,least,no,np=q;SEEN[k]=1;im=Image.open(photo_file(k)).convert("RGB")
+        _,k,fx,fy,share,least,no,np=q;SEEN[k]=1;im=open_photo(k)
         s=min(1,2.4*max(w/im.width,.6*h/im.height));im=im.resize((max(1,round(im.width*s)),max(1,round(im.height*s))),3)
         im=ImageEnhance.Brightness(ImageEnhance.Contrast(ImageEnhance.Color(im).enhance(1.1)).enhance(1.04)).enhance(1.03);b=io.BytesIO();im.save(b,"JPEG",quality=82)
         o+=f'<div class="ph gw" style="flex:{share} 1 0;min-height:{least}px"><img style="left:0;top:0;width:100%;height:100%;object-fit:cover;object-position:{fx*100:.0f}% {fy*100:.0f}%" src="{data_uri("image/jpeg",b.getvalue())}">'+(f'<b class="no {np}">{no}</b>' if no else "")+"</div>"
@@ -144,7 +145,8 @@ def bub(x,y,w,h,a,b,z=6,tail=.42,fs=25,fa=14.5,one=False,ls=.22,pair=True,L=True
 def capsule(x,y,w,h,s,fs=24,big=46,z=7,m=22):
     "直排標題：上下各留 m，剩下的空間平均分到字距"
     seg=re.findall(r"<b>(.*?)</b>|([^<]+)",s);cs=[(c,big if a else fs) for a,b in seg for c in (a or b)]
-    t=sum(k for _,k in cs);g=(h-2*m-t)/(len(cs)-1);assert -3<g<14,(s,g);yy=m;o=""
+    t=sum(k for _,k in cs);g=(h-2*m-t)/max(1,len(cs)-1);yy=m;o=""
+    if not -3<g<14: raise SystemExit(f'直排主標「{"".join(c for c,_ in cs)}」的字距算出來是 {g:.0f} px（要在 -3 到 14 之間）：改 h、fs、big 或字數')
     for c,k in cs: o+=f'<b style="top:{yy:.1f}px;font-size:{k}px;line-height:{k}px">{c}</b>';yy+=k+g
     return f'<div class="cap" style="{st(x,y,w,h,z)}border-radius:{w/2}px">{o}</div>'
 def badge(x,y,s,n,icon="",z=9,region=None):

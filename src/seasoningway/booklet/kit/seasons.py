@@ -1,5 +1,5 @@
 """四季的顏色。theme.json 寫 "season"；要微調再用 "colors" 蓋掉個別幾個。
-winter 是使用者看過第 13 版說「像春天」之後改的；spring 就是那一版的顏色。summer、autumn 還沒給使用者看過，第一次用先給他看一頁。
+只有 winter 經使用者看過樣張確認；其他三季第一次用先給他看一頁。
 tint 開頭的是水彩用的三個顏色（底、深、淺）。"""
 def rgb(*h): return [tuple(int(x[i:i+2],16) for i in(1,3,5)) for x in h]
 KEYS="main deep accent box ink bubble capsule shadow tip pale paper star moon road order".split()

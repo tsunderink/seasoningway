@@ -18,10 +18,10 @@ for f in sorted((trip/"booklet/pages").glob("p*.py")):
     parts.MAPS.clear();r=__import__(f.stem).page();M.append([tuple(map(int,q)) for q in parts.MAPS]);P.append(r if isinstance(r,tuple) else (r,parts.PAPER))
 if not P: sys.exit("booklet/pages/ 沒有 p*.py")
 cred=trip/"booklet/credits.json";C=json.loads(cred.read_text(encoding="utf-8")) if cred.is_file() else {}
-lost=sorted(set(parts.SEEN)-set(C));G={}
-for k in sorted(parts.SEEN):
-    if C.get(k): G.setdefault(C[k]["license"],set()).add(C[k]["author"])
-if G: P.append((f'<div style="{parts.st(60,60,620,None,1)}" class="crd"><h6>照片出處</h6><p>照片做過裁切和調色。依授權條款分列作者。</p>'+"".join(f"<h5>{l}</h5><p>{'、'.join(sorted(v))}</p>" for l,v in sorted(G.items()))+"</div>",parts.PAPER))
+ok=lambda c:isinstance(c,dict) and all(isinstance(c.get(q),str) and c[q].strip() for q in("author","license"))
+lost=sorted(k for k in parts.SEEN if not ok(C.get(k)));G={}
+for k in sorted(set(parts.SEEN)-set(lost)): G.setdefault(C[k]["license"],set()).add(C[k]["author"])
+if G: P.append((f'<div style="{parts.st(60,60,620,None,1)}" class="crd"><h6>照片出處</h6><p>照片做過裁切和調色。依授權條款分列作者。</p>'+"".join(f"<h5>{html.escape(l)}</h5><p>{html.escape('、'.join(sorted(v)))}</p>" for l,v in sorted(G.items()))+"</div>",parts.PAPER))
 one=lambda i,x:parts.page(x,P[i][0],P[i][1] or parts.PAPER)
 spread="".join("<section>"+one(i,0)+(one(i+1,740) if i+1<len(P) else "")+"</section>" for i in range(0,len(P),2))
 phone="".join('<section style="width:740px">'+one(i,0)+"</section>" for i in range(len(P)))
@@ -42,15 +42,16 @@ def make(body,name,w,pdf):
     r=browse("--virtual-time-budget=15000","--no-pdf-header-footer",f"--print-to-pdf={raw}",(out/f"{name}4.html").as_uri())
     if not raw.is_file(): sys.exit("印不出 PDF："+"\n".join([q for q in r.stderr.splitlines() if "FATAL" in q][:3] or r.stderr.splitlines()[-5:]))
     W=PdfWriter()
-    for p in PdfReader(raw).pages: p.scale_by(.25);W.add_page(p)
+    for p in PdfReader(raw).pages: W.add_page(p).scale_by(.25)  # 先加進 writer 再縮：pypdf 7 不准改 reader 的頁面
     W.add_metadata({"/Title":parts.THEME["title"]});W.write(pdf);raw.unlink();(out/f"{name}4.html").unlink()
     print(f"已產生 {pdf.name}：{len(W.pages)} 張，{pdf.stat().st_size/1e6:.1f} MB")
 make(spread,"page",1480,out/f"{trip.name}-booklet.pdf");make(phone,"phone",740,out/f"{trip.name}-booklet-phone.pdf")
 (out/"phone.html").unlink();shutil.rmtree(out/"profile",ignore_errors=True)
 for q in dict.fromkeys(BAD): print("必修 "+q+"。用 at、move、mg 調整，或縮短站名")
-KN=sorted(set(re.findall(r"[\u3041-\u3096\u30a1-\u30fa\u30fc]{2,}",html.unescape(re.sub(r"<[^>]+>"," ",re.sub(r'(src|href)="[^"]+"',"","".join(q[0] for q in (P[:-1] if G else P))))))))
+# 標籤直接拿掉，不換成空格：手寫字和直排標題每個字各有一層標籤
+KN=sorted(set(re.findall(r"[\u3041-\u3096\u30a1-\u30fa\u30fc]+",html.unescape(re.sub(r"<[^>]+>","",re.sub(r'(src|href)="[^"]+"',"","".join(q[0] for q in (P[:-1] if G else P))))))))
 if KN: print("必修 頁面上還有日文假名，地名、店名改用中文或英文："+"、".join(KN))
-if lost: print("這些照片在 credits.json 沒有作者和授權，使用者自己拍的才可以："+"、".join(lost))
+if lost: print("這些照片在 credits.json 缺作者或授權，出處頁沒有列，使用者自己拍的才可以："+"、".join(lost))
 import pypdfium2
 D=pypdfium2.PdfDocument(out/f"{trip.name}-booklet.pdf");empty=0
 for i in range(len(D)):
