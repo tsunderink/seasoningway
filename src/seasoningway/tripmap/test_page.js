@@ -106,7 +106,7 @@ async function clockSkew(browser, url) {
 
 // 外觀存在 artifact 資料庫（prefs/appearance）：瀏覽器沒留住時照資料庫的；瀏覽器裡的比較新就寫回資料庫；在頁面上選了也寫進去
 async function savedLooks(browser, url) {
-  // fail：每次寫入要丟的錯誤代碼（依序，null 是成功，用完就都成功；'hang' 是一直不回應、'late' 是 2.2 秒後才寫成）；opts.slow：晚一點才連上資料庫；opts.push：最後模擬其他裝置寫入；opts.other：最後模擬其他分頁只改時間
+  // fail：每次寫入要丟的錯誤代碼（依序，null 是成功，用完就都成功；'hang' 是一直不回應、'late' 是 2.2 秒後才寫成）；opts.slow：晚一點才連上資料庫；opts.push：最後模擬其他裝置寫入；opts.other：最後模擬其他分頁只改時間（opts.stay：之後這頁不再選）
   const run = async (local, saved, click, fail = [], opts = {}) => {
     const ctx = await browser.newContext({ viewport: SIZES.phone, colorScheme: 'dark' });
     try {
@@ -159,8 +159,8 @@ async function savedLooks(browser, url) {
       if (opts.other) {
         await page.evaluate(at => { localStorage.setItem('seasoningway-appearance-at', at);
           dispatchEvent(new StorageEvent('storage', { key: 'seasoningway-appearance-at', newValue: at })); }, opts.other);
-        await page.getByRole('radio', { name: '淺色' }).click();
-        await page.waitForTimeout(1200);
+        if (!opts.stay) await page.getByRole('radio', { name: '淺色' }).click();
+        await page.waitForTimeout(opts.stay || 1200);
       }
       const r = await page.evaluate(() => ({ attr: document.documentElement.getAttribute('data-sw-theme'), tpl: document.documentElement.getAttribute('data-template'),
         savedTpl: localStorage.getItem('seasoningway-template'), note: document.getElementById('look-note').textContent,
@@ -193,6 +193,7 @@ async function savedLooks(browser, url) {
     failedThenRemote: () => run(null, null, '深色', ['permission-denied'], { push: { ...remote, updated: '2199-01-01T00:00:00Z' } }),
     early: () => run(null, { ...remote, updated: '2199-01-02T00:00:00Z' }, '深色', [], { slow: true }),  // 還沒連上就選：不被時鐘較快的裝置蓋掉
     otherTab: () => run(null, null, '深色', [], { other: '2199-01-01T00:00:00.000Z' }),  // 其他分頁只改了時間：下次選的比它晚
+    otherTabWhileWriting: () => run(null, null, '深色', ['late'], { other: '2199-01-01T00:00:00.000Z', stay: 2500 }),  // 寫入途中其他分頁改了：說明不停在正在存
     numeric: () => run({ 'seasoningway-theme': 'light' }, { theme: 'dark', template: '', updated: 0 }),  // 時間不是字串：當成沒有時間
     bad: () => run(null, { theme: '<b>', template: 'nope', updated: '2099-01-02T00:00:00Z' }),
     migrated: () => run(null, { theme: 'light', template: '', updated: '1970-01-01T00:00:00.000Z' }),  // 另一台裝置寫進去的、這版以前選的

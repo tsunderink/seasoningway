@@ -31,7 +31,7 @@
 
 | 檔案 | 內容 |
 |---|---|
-| `build.py` | 收集頁面、印 PDF、列出地圖相碰、假名、留空 |
+| `build.py` | 收集頁面、印 PDF、列出地圖相碰、假名、要核對的車程、留空 |
 | `parts.py`、`food.py` | 文字、照片、標題、標籤；美食頁 |
 | `maps.py`、`pins.py`、`geomap.py`、`detail.py`、`icons.py` | Q 版地圖：繪製、小圖和站名的位置、投影與推開、從 `cache/base` 取地形、圖示 |
 | `seasons.py`、`watercolor.py`、`theme_winter.py` | 四季的顏色、水彩筆觸、冬天的裝飾 |

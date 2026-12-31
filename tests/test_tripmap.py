@@ -799,6 +799,7 @@ class MapTest(unittest.TestCase):
                          ("記在這台裝置的瀏覽器裡。", "index", synced))
         self.assertEqual((looks["early"]["attr"], looks["early"]["writes"], looks["early"]["lastAt"]), ("dark", [["dark", ""]], "2199-01-02T00:00:00.001Z"))
         self.assertEqual((looks["otherTab"]["writes"], looks["otherTab"]["lastAt"]), ([["dark", ""], ["light", ""]], "2199-01-01T00:00:00.001Z"))
+        self.assertEqual((looks["otherTabWhileWriting"]["writes"], looks["otherTabWhileWriting"]["note"]), ([["dark", ""]], "記在這台裝置的瀏覽器裡。"))
         self.assertEqual((looks["numeric"]["attr"], looks["numeric"]["writes"]), ("light", [["light", ""]]))
         hit = result["phone"]["hit"]  # 按鈕按得到的範圍（docs/tripmap-hig.md）
         self.assertEqual(hit["small"], [])
