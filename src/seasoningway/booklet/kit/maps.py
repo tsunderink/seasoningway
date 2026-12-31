@@ -126,15 +126,17 @@ def geo_map(x,y,w,h,stops,name,z=2,s=24,fs=8.6,d=44,mg=(30,30,30,30),k=1,rw=1,cl
     return f'<div style="{st(x,y,w,h,z)}"><img src="{uri(f,w*3)}" style="position:absolute;left:0;top:0;width:{w}px;height:{h}px"><svg style="position:absolute;left:0;top:0;overflow:visible" width="{w}" height="{h}">{o}</svg>{head}</div>'
 def arrow(q,w,t=.5):
     p,a,b=bez(q,t),bez(q,t-.04),bez(q,t+.04);return f'<path d="M-4.500 -5L5.500 0L-4.500 5L-2.500 0Z" transform="translate({p[0]:.1f} {p[1]:.1f}) rotate({math.degrees(math.atan2(b[1]-a[1],b[0]-a[0])):.0f}) scale({.82*w:.2f})" fill="{OR}" stroke="#fff" stroke-width="1.2" stroke-linejoin="round"/>'
-TIME=re.compile(r"(?<![\d:/.])([\d.]+(?: ?[–~～到至-] ?[\d.]+)?) ?(?:(小時)(?: ?(\d+) ?分)?|分)")
+_N=r"[\d.]+(?: ?[–~～到至-] ?[\d.]+)?";_T=rf"(?:{_N} ?小時(?: ?\d+ ?分鐘?)?|{_N} ?分鐘?)";TIME=rf"(?>{_T}(?: ?[–~～到至-] ?{_T})?)(?! ?[–~～到至-] ?\d)"  # 範圍兩端可以各有單位
+KM_FIRST=re.compile(rf"\s*(?:開車|自駕)?[\s約]*([\d,.]+) ?km(?:[\s，、,；;：:（(大約全程共需車開行駛]*({TIME}))?")
+ONE_TIME=re.compile(rf"[^\d]*?({TIME})[^\d]*")
 def drive_text(date):
-    "里程和時間只取 itinerary.json 的 travel，和其他頁是同一個數字。取第一個里程和緊接在後面的時間；沒有里程時，整天只寫一個時間才取。別種交通的時間不能印成車程"
+    "里程和時間只取 itinerary.json 的 travel，和其他頁是同一個數字。只認得指引寫的兩種寫法，其他的不猜：不顯示並提醒"
     day=next((d for d in json.loads((TRIP/"itinerary.json").read_text(encoding="utf-8"))["days"] if d["date"]==date),{});t=day.get("travel") or ""
-    km=re.search(r"([\d,.]+) ?km",t);ts=list(TIME.finditer(t))
-    if km: ts=[m for m in ts if m.start()>=km.end() and re.fullmatch(r"[\s，、,：:（(大約需車程開行駛]*",t[km.end():m.start()])]
-    m=ts[0] if len(ts)==1 else None
-    time_="" if not m else f"約 {m[1]} 小時"+(f" {m[3]} 分" if m[3] else "") if m[2] else f"約 {m[1]} 分鐘"
-    return "，".join(q for q in(f"開 {km[1]} km" if km else "",time_) if q)
+    if m:=KM_FIRST.match(t): km,time_=m[1],m[2]
+    elif m:=ONE_TIME.fullmatch(t): km,time_=None,m[1]
+    else: km=time_=None
+    if not time_ and re.search(r"\d ?(?:小時|分)",t) or not km and re.search(r"\d ?km",t): print(f"{date} 的小地圖沒有顯示完整的車程：itinerary.json 的 travel 要把全天的里程和時間寫在最前面，或用 sub 自己寫")
+    return "，".join(q for q in(f"開 {km} km" if km else "",f"約 {time_}" if time_ else "") if q)
 def trip_map(x,y,w,h,stops,title="這趟怎麼走？",sub="方位照實際的位置",**kw):
     "整趟的總圖，建議 400×468。標題放左上角，那裡有站就用 keep、move 讓開"
     a=max(gm.tw(title,19)*1.15,gm.tw(sub,8.6))
