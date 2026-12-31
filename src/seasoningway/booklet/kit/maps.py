@@ -132,8 +132,8 @@ def check_drive(date,sub):
     if sub is None:
         if t: print(f"{date} 的小地圖沒有寫里程和時間：照 itinerary.json 的 travel「{t}」寫 sub，不需要就寫 sub=\"\"")
         return ""
-    num=lambda q:set(re.findall(r"\d+(?:[.,]\d+)*",re.sub(r"<[^>]*>"," ",q)))
-    if no:=num(sub)-num(t): BAD.append(f"{date} 的小地圖寫「{sub}」，itinerary.json 的 travel 沒有這些數字："+"、".join(sorted(no)))
+    num=lambda q:set(re.findall(r"\d+(?:[.,]\d+)*",re.sub(r"<[^>]*>|\]\([^)]*\)|查詢於 ?[\d-]+"," ",q)))
+    if no:=num(sub)-num(t): print(f"{date} 的小地圖寫「{sub}」，itinerary.json 那天的 travel 沒有這些數字，請核對（分段加總、換單位或畫了兩天的可以不同）："+"、".join(sorted(no)))
     return sub
 def trip_map(x,y,w,h,stops,title="這趟怎麼走？",sub="方位照實際的位置",**kw):
     "整趟的總圖，建議 400×468。標題放左上角，那裡有站就用 keep、move 讓開"

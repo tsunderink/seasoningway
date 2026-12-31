@@ -38,18 +38,19 @@ assert parts.open_photo("phone").size == (40, 80)
 
 # 車程：不猜，只核對 sub 的數字在 travel 裡找得到
 (parts.TRIP / "itinerary.json").write_text(json.dumps({"days": [
-    {"date": "2099-01-15", "travel": "120 km、3.5 小時，渡輪 45 分鐘"}, {"date": "2099-01-16"}]}), encoding="utf-8")
+    {"date": "2099-01-15", "travel": "120 km、3.5 小時，渡輪 45 分鐘（[時刻表](https://example.com/c/40)，查詢於 2098-12-40）"}, {"date": "2099-01-16"}]}), encoding="utf-8")
 def drive(sub, date="2099-01-15"):
-    del maps.BAD[:]; out = io.StringIO()
+    out = io.StringIO()
     with contextlib.redirect_stdout(out):
         got = maps.check_drive(date, sub)
-    return got, len(maps.BAD), "travel" in out.getvalue()
-assert drive("開 120 km<br>約 3.5 小時") == ("開 120 km<br>約 3.5 小時", 0, False)
-assert drive("開 120 km，約 3 小時") == ("開 120 km，約 3 小時", 1, False)
-assert "3" in maps.BAD[0]
-assert drive(None) == ("", 0, True)
-assert drive("") == ("", 0, False)
-assert drive(None, "2099-01-16") == ("", 0, False)
+    return got, out.getvalue()
+assert drive("開 120 km<br>約 3.5 小時") == ("開 120 km<br>約 3.5 小時", "")
+got, said = drive("開 120 km，約 40 分鐘")  # 40 只在連結網址和查詢日期裡
+assert got == "開 120 km，約 40 分鐘" and said.endswith("：40\\n"), said
+got, said = drive(None)
+assert got == "" and "沒有寫里程和時間" in said
+assert drive("") == ("", "")
+assert drive(None, "2099-01-16") == ("", "")
 
 # 補字的字型：沒有這些字（400）就略過，連不上要停下來
 def font(code):

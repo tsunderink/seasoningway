@@ -69,6 +69,6 @@ day_map(48,828,196,146,"2099-01-16",[dict(n=3,name="老街",note="昨晚住這",
 food_map(526,18,176,94,[dict(n=3,name="拉麵",note="1/16",icon="ramen",place="noodle-shop"), …])
 ```
 
-每日小地圖的 `sub` 寫全天的里程和時間（「開 49 km，約 45 分鐘」），照 `itinerary.json` 那天的 `travel` 寫，渡輪、步行的時間不要算進車程。`sub` 的數字在 `travel` 裡找不到時列為必修；沒寫 `sub` 會提醒，不需要就寫 `sub=""`。圖示的名稱和畫法在元件程式的 `icons.py`。
+每日小地圖的 `sub` 寫全天的里程和時間（「開 49 km，約 45 分鐘」），照 `itinerary.json` 那天的 `travel` 寫，渡輪、步行的時間不要算進車程。`sub` 的數字在 `travel` 裡找不到時會提醒，逐一核對：分段加總、換單位或一張圖畫兩天的可以不同，其他的照 `travel` 改。沒寫 `sub` 也會提醒，不需要就寫 `sub=""`。圖示的名稱和畫法在元件程式的 `icons.py`。
 
 需要 Chromium、Chrome 或 Edge，能連 Google Fonts；Python 套件由指令自動安裝。
