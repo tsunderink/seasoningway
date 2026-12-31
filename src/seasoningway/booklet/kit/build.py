@@ -47,7 +47,7 @@ def make(body,name,w,pdf):
     print(f"已產生 {pdf.name}：{len(W.pages)} 張，{pdf.stat().st_size/1e6:.1f} MB")
 make(spread,"page",1480,out/f"{trip.name}-booklet.pdf");make(phone,"phone",740,out/f"{trip.name}-booklet-phone.pdf")
 (out/"phone.html").unlink();shutil.rmtree(out/"profile",ignore_errors=True)
-for q in dict.fromkeys(BAD): print("必修 "+q+"。用 at、move、mg 調整，或縮短站名")
+for q in dict.fromkeys(BAD): print("必修 "+q+("" if "travel" in q else "。用 at、move、mg 調整，或縮短站名"))
 # 標籤直接拿掉，不換成空格：手寫字和直排標題每個字各有一層標籤
 KN=sorted(set(re.findall(r"[\u3041-\u3096\u30a1-\u30fa\u30fc]+",html.unescape(re.sub(r"<[^>]+>","",re.sub(r'(src|href)="[^"]+"',"","".join(q[0] for q in (P[:-1] if G else P))))))))
 if KN: print("必修 頁面上還有日文假名，地名、店名改用中文或英文："+"、".join(KN))

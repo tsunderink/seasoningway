@@ -126,26 +126,23 @@ def geo_map(x,y,w,h,stops,name,z=2,s=24,fs=8.6,d=44,mg=(30,30,30,30),k=1,rw=1,cl
     return f'<div style="{st(x,y,w,h,z)}"><img src="{uri(f,w*3)}" style="position:absolute;left:0;top:0;width:{w}px;height:{h}px"><svg style="position:absolute;left:0;top:0;overflow:visible" width="{w}" height="{h}">{o}</svg>{head}</div>'
 def arrow(q,w,t=.5):
     p,a,b=bez(q,t),bez(q,t-.04),bez(q,t+.04);return f'<path d="M-4.500 -5L5.500 0L-4.500 5L-2.500 0Z" transform="translate({p[0]:.1f} {p[1]:.1f}) rotate({math.degrees(math.atan2(b[1]-a[1],b[0]-a[0])):.0f}) scale({.82*w:.2f})" fill="{OR}" stroke="#fff" stroke-width="1.2" stroke-linejoin="round"/>'
-_N=r"[\d.]+(?: ?[–~～到至-] ?[\d.]+)?";_T=rf"(?:{_N} ?小時(?:半| ?\d+ ?分鐘?)?|{_N} ?分鐘?)"
-TIME=rf"(?>{_T}(?: ?[–~～到至-] ?{_T})?)(?=\s*(?:[，、,；;。.（）()⚠/：:！!「]|$))"  # 範圍兩端可以各有單位；後面要是標點或結尾，才不會漏掉沒認出的部分
-KM_FIRST=re.compile(rf"(?:[\s全程天共約]*(?:開車|自駕)[\s全程天共約：:]*|[\s約]*)([\d,.]+(?: ?[–~～到至-] ?[\d,.]+)?) ?km(?>(?:[\s，、,；;：:（(大約全程共需車開行駛]*({TIME}))?)(?!\s*[（(]?\s*(?:步行|健行|徒步|走路|騎)(?!\D{{0,3}}\d))")
-ONE_TIME=re.compile(rf"[^\d]*?({TIME})[^\d]*")
-def drive_text(date):
-    "里程和時間只取 itinerary.json 的 travel，和其他頁是同一個數字。只認得指引寫的兩種寫法，其他的不猜：不顯示並提醒"
-    day=next((d for d in json.loads((TRIP/"itinerary.json").read_text(encoding="utf-8"))["days"] if d["date"]==date),{});t=re.sub(r"\[([^\]]*)\]\([^)]*\)",r"（\1）",day.get("travel") or "")
-    if m:=KM_FIRST.match(t): km,time_=m[1],m[2]
-    elif m:=ONE_TIME.fullmatch(t): km,time_=None,m[1]
-    else: km=time_=None
-    if not time_ and re.search(r"\d ?(?:個半?|半)? ?(?:小時|分)",t) or not km and re.search(r"\d ?km",t): print(f"{date} 的小地圖沒有顯示完整的車程：itinerary.json 的 travel，開車的日子要把全天的里程和時間寫在最前面，不開車的日子只寫一個時間；或用 sub 自己寫")
-    return "，".join(q for q in(f"開 {km} km" if km else "",f"約 {time_}" if time_ else "") if q)
+def check_drive(date,sub):
+    "里程和時間由寫頁面的人照 travel 寫在 sub，這裡只核對數字：travel 是自由文字，自動擷取會把渡輪、步行的時間當成車程"
+    day=next((d for d in json.loads((TRIP/"itinerary.json").read_text(encoding="utf-8"))["days"] if d["date"]==date),{});t=day.get("travel") or ""
+    if sub is None:
+        if t: print(f"{date} 的小地圖沒有寫里程和時間：照 itinerary.json 的 travel「{t}」寫 sub，不需要就寫 sub=\"\"")
+        return ""
+    num=lambda q:set(re.findall(r"\d+(?:[.,]\d+)*",re.sub(r"<[^>]*>"," ",q)))
+    if no:=num(sub)-num(t): BAD.append(f"{date} 的小地圖寫「{sub}」，itinerary.json 的 travel 沒有這些數字："+"、".join(sorted(no)))
+    return sub
 def trip_map(x,y,w,h,stops,title="這趟怎麼走？",sub="方位照實際的位置",**kw):
     "整趟的總圖，建議 400×468。標題放左上角，那裡有站就用 keep、move 讓開"
     a=max(gm.tw(title,19)*1.15,gm.tw(sub,8.6))
     head=f'<div class="hd" style="{st(6,22,None,None,3)}position:absolute;font-size:19px;color:{DG};line-height:1.3">{jit(title,3)}</div><div class="lms" style="{st(8,48,None,None,3)}position:absolute">{sp(sub)}</div>'
     kw.setdefault("mg",(40,48,46,50));kw["keep"]=[(0,16,a+8,66+13*sub.count("<br>")),*kw.get("keep",())];return geo_map(x,y,w,h,stops,"總圖",head=head,**kw)
 def day_map(x,y,w,h,date,stops,title=None,sub=None,**kw):
-    "每日小地圖，至少 170×90；標題「1/16 這天怎麼走」和里程放左上角"
-    _,m,d=date.split("-");sub=drive_text(date) if sub is None else sub;title=title or f"{int(m)}/{int(d)} 這天怎麼走"
+    "每日小地圖，至少 170×90；標題「1/16 這天怎麼走」和里程（sub）放左上角"
+    _,m,d=date.split("-");sub=check_drive(date,sub);title=title or f"{int(m)}/{int(d)} 這天怎麼走"
     head=f'<div class="dmh">{title}</div>'+(f'<div class="dms">{sp(sub)}</div>' if sub else "")
     for a,b in dict(z=4,s=21,k=.9,rw=.85,d=46,mg=(46,34,48,34)).items(): kw.setdefault(a,b)
     kw["keep"]=[(0,0,max(gm.tw(title,11.4)+10,gm.tw(sub,7.4)+6),28 if sub else 16),*kw.get("keep",())];return geo_map(x,y,w,h,stops,date,head=head,**kw)

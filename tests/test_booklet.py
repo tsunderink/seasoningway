@@ -24,7 +24,7 @@ HAS_TOOLS = all(importlib.util.find_spec(module) for module in build.PYTHON)
 
 
 KIT_TEST = """
-import io, json, sys, types, urllib.error
+import contextlib, io, json, sys, types, urllib.error
 sys.path.insert(0, sys.argv[1])
 import watercolor; watercolor.draw_all()
 import detail, fonts, maps, parts
@@ -36,44 +36,20 @@ exif = Image.Exif(); exif[274] = 6
 Image.new("RGB", (80, 40)).save(photos / "phone.jpg", exif=exif)
 assert parts.open_photo("phone").size == (40, 80)
 
-# 車程：只認得指引寫的兩種寫法，別種交通的時間不算
-def drive(text):
-    (parts.TRIP / "itinerary.json").write_text(json.dumps({"days": [{"date": "2099-01-15", "travel": text}]}), encoding="utf-8")
-    return maps.drive_text("2099-01-15")
-for text, want in {
-    "開車 120 km，約 3 小時 40 分": "開 120 km，約 3 小時 40 分",
-    "49 km、0.7 小時、13:00": "開 49 km，約 0.7 小時",
-    "開車 49 km，約 40–45 分鐘，渡輪 20 分鐘": "開 49 km，約 40–45 分鐘",
-    "49 km，約 45 分鐘，渡輪 1 小時": "開 49 km，約 45 分鐘",
-    "49 km，約 45 分鐘到 1 小時": "開 49 km，約 45 分鐘到 1 小時",
-    "120 km（車程：1 小時–1 小時 30 分）": "開 120 km，約 1 小時–1 小時 30 分",
-    "49 km，全程約 45 分鐘": "開 49 km，約 45 分鐘",
-    "49 km，約 1 小時 30 分到山上": "開 49 km",
-    "49 km，約 1 小時半": "開 49 km，約 1 小時半",
-    "49 km，約 1 小時又 30 分鐘": "開 49 km",
-    "49 km，約 45 分鐘 - 20 分鐘渡輪": "開 49 km",
-    "全天開車：49–60 km，約 45 分鐘 ⚠️ 積雪": "開 49–60 km，約 45 分鐘",
-    "巴士約 45 分鐘（[時刻表](https://example.com/c1)）": "約 45 分鐘",
-    "巴士約 1 小時多": "",
-    "全程約 3 km，約 45 分鐘（步行）": "",
-    "約 3 km，約 45 分鐘（步行）": "",
-    "49 km，約 45 分鐘（步行 5 分鐘另計）": "開 49 km，約 45 分鐘",
-    "3 km 步行": "",
-    "49 km，約 45 分鐘/渡輪 20 分鐘": "開 49 km，約 45 分鐘",
-    "49 km，約 45 分鐘 [路線](https://example.com/a)": "開 49 km，約 45 分鐘",
-    "49 km，約 45 分鐘，步行 5 分鐘": "開 49 km，約 45 分鐘",
-    "49 km，約 45 分鐘–18:00": "開 49 km",
-    "120 km，渡輪 1 小時": "開 120 km",
-    "開車 120 km，渡輪 45 分鐘，步行 1 km，約 15 分鐘": "開 120 km",
-    "步行 1 km，約 15 分鐘，開車 120 km，約 2 小時": "",
-    "巴士約 45 分鐘": "約 45 分鐘",
-    "巴士 1–2 小時": "約 1–2 小時",
-    "搭 09:10 - 40 分鐘": "",
-    "巴士 45 分鐘，再走 5 分鐘": "",
-    "巴士 1 小時，再走 5 分鐘": "",
-    "": "",
-}.items():
-    assert drive(text) == want, (text, drive(text))
+# 車程：不猜，只核對 sub 的數字在 travel 裡找得到
+(parts.TRIP / "itinerary.json").write_text(json.dumps({"days": [
+    {"date": "2099-01-15", "travel": "120 km、3.5 小時，渡輪 45 分鐘"}, {"date": "2099-01-16"}]}), encoding="utf-8")
+def drive(sub, date="2099-01-15"):
+    del maps.BAD[:]; out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        got = maps.check_drive(date, sub)
+    return got, len(maps.BAD), "travel" in out.getvalue()
+assert drive("開 120 km<br>約 3.5 小時") == ("開 120 km<br>約 3.5 小時", 0, False)
+assert drive("開 120 km，約 3 小時") == ("開 120 km，約 3 小時", 1, False)
+assert "3" in maps.BAD[0]
+assert drive(None) == ("", 0, True)
+assert drive("") == ("", 0, False)
+assert drive(None, "2099-01-16") == ("", 0, False)
 
 # 補字的字型：沒有這些字（400）就略過，連不上要停下來
 def font(code):
