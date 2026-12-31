@@ -127,16 +127,16 @@ def geo_map(x,y,w,h,stops,name,z=2,s=24,fs=8.6,d=44,mg=(30,30,30,30),k=1,rw=1,cl
 def arrow(q,w,t=.5):
     p,a,b=bez(q,t),bez(q,t-.04),bez(q,t+.04);return f'<path d="M-4.500 -5L5.500 0L-4.500 5L-2.500 0Z" transform="translate({p[0]:.1f} {p[1]:.1f}) rotate({math.degrees(math.atan2(b[1]-a[1],b[0]-a[0])):.0f}) scale({.82*w:.2f})" fill="{OR}" stroke="#fff" stroke-width="1.2" stroke-linejoin="round"/>'
 _N=r"[\d.]+(?: ?[–~～到至-] ?[\d.]+)?";_T=rf"(?:{_N} ?小時(?:半| ?\d+ ?分鐘?)?|{_N} ?分鐘?)"
-TIME=rf"(?>{_T}(?: ?[–~～到至-] ?{_T})?)(?=\s*(?:[，、,；;。（）()⚠]|$))"  # 範圍兩端可以各有單位；後面要是標點或結尾，才不會漏掉沒認出的部分
-KM_FIRST=re.compile(rf"[\s約開車自駕全程天共：:]*([\d,.]+(?: ?[–~～到至-] ?[\d,.]+)?) ?km(?:[\s，、,；;：:（(大約全程共需車開行駛]*({TIME}))?")
+TIME=rf"(?>{_T}(?: ?[–~～到至-] ?{_T})?)(?=\s*(?:[，、,；;。.（）()⚠/：:！!「]|$))"  # 範圍兩端可以各有單位；後面要是標點或結尾，才不會漏掉沒認出的部分
+KM_FIRST=re.compile(rf"(?:[\s全程天共約]*(?:開車|自駕)[\s全程天共約：:]*|[\s約]*)([\d,.]+(?: ?[–~～到至-] ?[\d,.]+)?) ?km(?>(?:[\s，、,；;：:（(大約全程共需車開行駛]*({TIME}))?)(?!\s*[（(]?\s*(?:步行|健行|徒步|走路|騎)(?!\D{{0,3}}\d))")
 ONE_TIME=re.compile(rf"[^\d]*?({TIME})[^\d]*")
 def drive_text(date):
     "里程和時間只取 itinerary.json 的 travel，和其他頁是同一個數字。只認得指引寫的兩種寫法，其他的不猜：不顯示並提醒"
-    day=next((d for d in json.loads((TRIP/"itinerary.json").read_text(encoding="utf-8"))["days"] if d["date"]==date),{});t=re.sub(r"\[([^\]]*)\]\([^)]*\)",r"\1",day.get("travel") or "")
+    day=next((d for d in json.loads((TRIP/"itinerary.json").read_text(encoding="utf-8"))["days"] if d["date"]==date),{});t=re.sub(r"\[([^\]]*)\]\([^)]*\)",r"（\1）",day.get("travel") or "")
     if m:=KM_FIRST.match(t): km,time_=m[1],m[2]
     elif m:=ONE_TIME.fullmatch(t): km,time_=None,m[1]
     else: km=time_=None
-    if not time_ and re.search(r"\d ?(?:小時|分)",t) or not km and re.search(r"\d ?km",t): print(f"{date} 的小地圖沒有顯示完整的車程：itinerary.json 的 travel，開車的日子要把全天的里程和時間寫在最前面，不開車的日子只寫一個時間；或用 sub 自己寫")
+    if not time_ and re.search(r"\d ?(?:個半?|半)? ?(?:小時|分)",t) or not km and re.search(r"\d ?km",t): print(f"{date} 的小地圖沒有顯示完整的車程：itinerary.json 的 travel，開車的日子要把全天的里程和時間寫在最前面，不開車的日子只寫一個時間；或用 sub 自己寫")
     return "，".join(q for q in(f"開 {km} km" if km else "",f"約 {time_}" if time_ else "") if q)
 def trip_map(x,y,w,h,stops,title="這趟怎麼走？",sub="方位照實際的位置",**kw):
     "整趟的總圖，建議 400×468。標題放左上角，那裡有站就用 keep、move 讓開"
