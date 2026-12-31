@@ -43,6 +43,9 @@ def drive(text):
 assert drive("開車 120 km，約 3 小時 40 分") == "開 120 km，約 3 小時 40 分"
 assert drive("巴士約 45 分鐘") == "約 45 分鐘"
 assert drive("巴士 45 分鐘，再走 5 分鐘") == ""
+assert drive("開車 120 km，渡輪 45 分鐘") == "開 120 km"
+assert drive("開車 49 km，約 40–45 分鐘，渡輪 20 分鐘") == "開 49 km，約 40–45 分鐘"
+assert drive("巴士 1–2 小時") == "約 1–2 小時"
 assert drive("49 km、0.7 小時") == "開 49 km，約 0.7 小時"
 
 # 補字的字型：沒有這些字（400）就略過，連不上要停下來

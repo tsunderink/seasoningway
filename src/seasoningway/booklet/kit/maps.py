@@ -93,7 +93,7 @@ def geo_map(x,y,w,h,stops,name,z=2,s=24,fs=8.6,d=44,mg=(30,30,30,30),k=1,rw=1,cl
         free=lambda p:not any(b[0]-1.5<p[0]<b[2]+1.5 and b[1]-1.5<p[1]<b[3]+1.5 for b in keep)  # 標題、指北針、海名底下不走線
         clip=lambda PP:[c for q in PP for c in cut(q,lambda p:on(*p) and ins(*p) and free(p))]
         bd0=dt.paths(B_.lines("f" if view[0]/2**8>110 else "w",8 if view[0]/2**8>110 else 6,"boundaries",lambda p:p.get("kind")=="region"),view,W,w,h,2.6,3);bd=clip(bd0)
-        if regions and not B_.has("boundaries") and "b" not in _B: _B["b"]=1;print("底圖沒有縣界，縣名可能放到別的縣：重新執行 python3 sw.py fetch <旅程> basemap")
+        if regions and not B_.has("boundaries") and "b" not in _B: _B["b"]=1;print("底圖沒有縣界，縣名可能放到別的縣：重新執行 python3 sw.py fetch <旅程> basemap；抓過還是沒有，就是這個範圍沒有縣界，看圖確認縣名的位置")
         o+="".join(f'<path d="{dt.d_of(q)}" fill="none" stroke="{C_LINE}" stroke-width=".8" stroke-dasharray="3.2 2.2"/>' for q in bd)
         rr=clip(dt.paths([p for _,p in B_.rivers(260)],view,W,w,h,2.2,16,2.6));rr=[q for q in rr if sum(math.dist(q[i],q[i+1]) for i in range(len(q)-1))<2.3*math.hypot(max(p[0] for p in q)-min(p[0] for p in q),max(p[1] for p in q)-min(p[1] for p in q))];rr.sort(key=lambda q:-sum(math.dist(q[i],q[i+1]) for i in range(len(q)-1)))
         o+="".join(f'<path d="{dt.d_of(q)}" fill="none" stroke="{C_RIVER}" stroke-width="{rivers[1]*(1.25 if i<6 else .8):.2f}" stroke-linecap="round" stroke-linejoin="round"/>' for i,q in enumerate(rr[:rivers[0]]))+'</g>'
@@ -129,7 +129,8 @@ def arrow(q,w,t=.5):
 def drive_text(date):
     "里程和時間只取 itinerary.json 的 travel，和其他頁是同一個數字"
     day=next((d for d in json.loads((TRIP/"itinerary.json").read_text(encoding="utf-8"))["days"] if d["date"]==date),{});t=day.get("travel") or ""
-    km,hr=re.search(r"([\d,.]+) ?km",t),re.search(r"([\d.]+) ?小時(?: ?(\d+) ?分)?",t);mi=re.findall(r"(\d+) ?分",t)
+    N=r"([\d.]+(?: ?[–~～-] ?[\d.]+)?)";km,hr=re.search(r"([\d,.]+) ?km",t),re.search(N+r" ?小時(?: ?(\d+) ?分)?",t)
+    mi=re.findall((r"km[\s，、,（(約車程開]*" if km else "")+N+" ?分",t)  # 有里程時，只取緊接在里程後面的分鐘數：別種交通的時間不算
     time_=f"約 {hr[1]} 小時"+(f" {hr[2]} 分" if hr[2] else "") if hr else f"約 {mi[0]} 分鐘" if len(mi)==1 else ""  # 沒寫小時又有好幾個分鐘數時，分不出哪個是全天
     return "，".join(q for q in(f"開 {km[1]} km" if km else "",time_) if q)
 def trip_map(x,y,w,h,stops,title="這趟怎麼走？",sub="方位照實際的位置",**kw):
