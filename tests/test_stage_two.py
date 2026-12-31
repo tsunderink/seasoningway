@@ -157,7 +157,7 @@ class StageTwoTest(unittest.TestCase):
         self.assertIn("已查完 1 個", output)
         self.assertEqual(output.count("--accept"), 1)  # 只帶還沒查的
         cached.write_bytes(initial)
-        broken = [{"id": "no-location"}, {"location": found[0]["location"]}, {"id": "no-name", "location": found[0]["location"]}]
+        broken = [{"id": "no-location"}, {"id": "null-location", "location": {"latitude": None, "longitude": None}}, {"location": found[0]["location"]}, {"id": "no-name", "location": found[0]["location"]}]
         with mock.patch.object(place_ids, "search", return_value=broken), mock.patch.object(place_ids.time, "sleep"):
             self.assertIn("沒有名稱", self.run_cli("fetch", SLUG, "place-ids", "--ids", "example-temple"))  # 缺欄位的略過
         self.assertEqual(json.loads(cached.read_bytes())["ids"]["example-temple"], "no-name")

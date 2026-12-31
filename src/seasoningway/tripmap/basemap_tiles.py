@@ -47,8 +47,9 @@ HILL_QUALITY = 55
 PREVIEW_PX, PREVIEW_QUALITY = 640, 50  # 預覽圖的寬（或高）、WebP 品質：手機上約 20–40 KB
 RAIL_Z, RAIL_MAX = 11, 4000     # 鐵路取自第 11 級向量圖磚（更小的沒有鐵路）；細緻範圍超過這麼多張就不抓
 THREADS = 16
-# 圖磚只留地圖頁會畫的圖層和屬性（文字、地名、建築、POI 都不畫），點也不要：一張約小一半
-KEEP_LAYERS = ("earth", "landcover", "landuse", "water", "roads")
+# 圖磚只留地圖頁會畫的圖層和屬性（文字、地名、建築、POI 都不畫），點也不要：一張約小一半。
+# boundaries 只留第一級行政區界，地圖頁不畫，給旅行手冊的地圖用（booklet/kit/maps.py）
+KEEP_LAYERS = ("earth", "landcover", "landuse", "water", "roads", "boundaries")
 KEEP_KEYS = ("kind", "kind_detail", "is_tunnel", "service")
 # 預覽圖的配色：和 template.html 標準版型淺色的 glStyle 一樣
 PREVIEW_COLORS = {"water": (211, 225, 235), "earth": (245, 243, 238), "wood": (230, 236, 220), "park": (225, 234, 216),
@@ -308,7 +309,7 @@ class PMTiles(Remote):
 
 
 def slim(data):
-    """只留地圖頁會畫的圖層、屬性和線、面，壓成 gzip；什麼都不剩回傳 None。直接改 protobuf，幾何不動。"""
+    """只留 KEEP_LAYERS 的圖層、屬性和線、面，壓成 gzip；什麼都不剩回傳 None。直接改 protobuf，幾何不動。"""
     from mapbox_vector_tile.Mapbox import vector_tile_pb2 as pb
     if not data: return None
     t = pb.tile(); t.ParseFromString(data); out = pb.tile()
@@ -319,6 +320,8 @@ def slim(data):
         kmap, vmap = {}, {}
         for f in L.features:
             if f.type not in (pb.tile.LineString, pb.tile.Polygon): continue
+            if L.name == "boundaries" and not any(L.keys[k] == "kind" and L.values[v].string_value == "region"
+                                                  for k, v in zip(f.tags[::2], f.tags[1::2])): continue
             nf = n.features.add(); nf.type = f.type; nf.geometry.extend(f.geometry)
             for k, v in zip(f.tags[::2], f.tags[1::2]):
                 if k not in keep: continue
