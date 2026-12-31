@@ -36,17 +36,26 @@ exif = Image.Exif(); exif[274] = 6
 Image.new("RGB", (80, 40)).save(photos / "phone.jpg", exif=exif)
 assert parts.open_photo("phone").size == (40, 80)
 
-# 車程保留分鐘；好幾個分鐘數、沒有小時時不猜
+# 車程：只取第一個里程和緊接在後面的時間，別種交通的時間不算
 def drive(text):
     (parts.TRIP / "itinerary.json").write_text(json.dumps({"days": [{"date": "2099-01-15", "travel": text}]}), encoding="utf-8")
     return maps.drive_text("2099-01-15")
-assert drive("開車 120 km，約 3 小時 40 分") == "開 120 km，約 3 小時 40 分"
-assert drive("巴士約 45 分鐘") == "約 45 分鐘"
-assert drive("巴士 45 分鐘，再走 5 分鐘") == ""
-assert drive("開車 120 km，渡輪 45 分鐘") == "開 120 km"
-assert drive("開車 49 km，約 40–45 分鐘，渡輪 20 分鐘") == "開 49 km，約 40–45 分鐘"
-assert drive("巴士 1–2 小時") == "約 1–2 小時"
-assert drive("49 km、0.7 小時") == "開 49 km，約 0.7 小時"
+for text, want in {
+    "開車 120 km，約 3 小時 40 分": "開 120 km，約 3 小時 40 分",
+    "49 km、0.7 小時": "開 49 km，約 0.7 小時",
+    "開車 49 km，約 40–45 分鐘，渡輪 20 分鐘": "開 49 km，約 40–45 分鐘",
+    "49 km，約 45 分鐘，渡輪 1 小時": "開 49 km，約 45 分鐘",
+    "49 km（車程：大約 45 分鐘）": "開 49 km，約 45 分鐘",
+    "120 km，渡輪 1 小時": "開 120 km",
+    "開車 120 km，渡輪 45 分鐘，步行 1 km，約 15 分鐘": "開 120 km",
+    "巴士約 45 分鐘": "約 45 分鐘",
+    "巴士 1–2 小時": "約 1–2 小時",
+    "搭 09:10 - 40 分鐘": "約 40 分鐘",
+    "巴士 45 分鐘，再走 5 分鐘": "",
+    "巴士 1 小時，再走 5 分鐘": "",
+    "": "",
+}.items():
+    assert drive(text) == want, (text, drive(text))
 
 # 補字的字型：沒有這些字（400）就略過，連不上要停下來
 def font(code):
