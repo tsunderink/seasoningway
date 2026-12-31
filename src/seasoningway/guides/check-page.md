@@ -15,7 +15,7 @@
 5. 版面用 [Impeccable](https://github.com/pbakaus/impeccable) 再掃一次，找被蓋住的字、對比不足、超出容器的字這類截圖容易看漏的問題：
    - `chromium.launch({ args: ['--remote-debugging-port=9333'] })`，用 Playwright 把頁面切到要查的狀態（尺寸、深淺色、版型、分頁、展開的卡片），一次只留一個分頁，再執行 `npx --yes impeccable@4.13.22 detect --cdp 9333 --json --no-config`，環境變數設 `DO_NOT_TRACK=1`。每個狀態約 4 秒，只掃這次改動碰到的狀態；程式下載後，掃描在本機進行、不需要網路。
    - 在同一個 Node 腳本裡呼叫時用非同步的 `execFile`：`execFileSync`、`spawnSync` 會卡住 Playwright，掃描等不到結果。
-   - 結束碼 0 是沒有發現，2 是有發現（結果在 stdout），1 是沒掃成。裝不了或沒掃成時略過這步，在回報寫明，其他檢查照做。
+   - 結果是 stdout 的 JSON 陣列，空的才是沒有發現：只有建議等級（`advisory`）的發現時，結束碼也是 0。結束碼 2 是有其他等級的發現，1 是沒掃成。裝不了或沒掃成時略過這步，在回報寫明，其他檢查照做。
    - 只看 `category` 是 `quality` 的，`slop`（例如左側色條 `side-tab`）是風格意見，略過。每項都打開截圖核對，確認真的看不清楚或被擋住才算問題；行長、字級的標準以英文網頁為準，和[介面規格](https://github.com/tsunderink/seasoningway/blob/main/docs/tripmap-ui.md)衝突時以規格為準。
    - 它會漏掉部分疊字（實測抓得到標題，漏了卡片內文），沒有發現不代表沒有問題，截圖照樣要看。
 6. 在 claude.ai 以外打開時沒有 artifact 資料庫（`window.claude`），同步功能不動是正常的。
