@@ -773,6 +773,10 @@ class MapTest(unittest.TestCase):
         self.assertEqual(search["composing"], [[], ["temple"]])
         self.assertGreaterEqual(search["size"], 16)
         self.assertEqual(search["esc"], "")
+        self.assertEqual(len(search["helpSize"]), 3)
+        for width, height, title in search["helpSize"]:
+            self.assertEqual(width, height)
+            self.assertLessEqual(height, title * 1.5, "「？」的圓圈比標題字大太多")
         for view, got in search["help"].items():
             self.assertEqual(got, ["false,false", "true,true", "false,false", "false,false"], view)
         self.assertTrue(search["lodgingNote"])
