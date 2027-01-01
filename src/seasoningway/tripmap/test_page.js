@@ -295,7 +295,7 @@ async function phoneHeader(browser, url) {
     try {
       await routeLibs(ctx);
       const page = await ctx.newPage();
-      await page.clock.setFixedTime(new Date(today + 'T10:00:00'));
+      await page.clock.setFixedTime(new Date(today + 'T10:00:00+09:00'));
       await page.goto(url, { waitUntil: 'domcontentloaded' });
       if (roads) await page.evaluate(d => remoteRoads(d), roads);
       const state = () => page.evaluate(() => { const box = s => document.querySelector(s).getBoundingClientRect(), on = e => !!e.offsetParent, more = document.getElementById('sum-more');
