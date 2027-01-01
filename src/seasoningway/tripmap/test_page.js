@@ -291,7 +291,7 @@ async function headerCards(browser, url) {
 // 窄畫面的頁首：收成一行摘要，點開（滑鼠、鍵盤）才有卡片；旅途中按左邊跳到那天；封路和今明到期的免費取消收起時也寫出來。寬畫面沒有摘要
 async function phoneHeader(browser, url) {
   const run = async (today, size, roads) => {
-    const ctx = await browser.newContext({ viewport: size });
+    const ctx = await browser.newContext({ viewport: size, timezoneId: 'Asia/Tokyo' });  // 路況過了多久照時區算：固定時區
     try {
       await routeLibs(ctx);
       const page = await ctx.newPage();
@@ -317,8 +317,8 @@ async function phoneHeader(browser, url) {
     }
   };
   const phone = { width: 390, height: 664 }, road = { road: '甲道', points: [[35, 135], [35, 135.01]] };
-  const roads = { checked: '2098-12-29T09:00:00Z', items: [{ ...road, state: 'closed' }, { ...road, state: 'restricted' }] };
-  return { stale: await run('2098-12-29', phone, { checked: '2098-12-26T09:00:00Z', items: [] }), before: await run('2098-12-10', phone), due: await run('2098-12-29', phone, roads), during: await run('2099-01-02', phone), after: await run('2099-02-10', phone),
+  const roads = { checked: '2098-12-29T09:00:00+09:00', items: [{ ...road, state: 'closed' }, { ...road, state: 'restricted' }] };
+  return { stale: await run('2098-12-29', phone, { checked: '2098-12-26T09:00:00+09:00', items: [] }), before: await run('2098-12-10', phone), due: await run('2098-12-29', phone, roads), during: await run('2099-01-02', phone), after: await run('2099-02-10', phone),
     se: await run('2098-12-29', { width: 375, height: 667 }), wide: await run('2098-12-29', SIZES.desktop) };
 }
 
