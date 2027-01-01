@@ -229,8 +229,36 @@ h1 { padding-right: 96px; font-family: var(--font-display); font-size: 26px; lin
   .todo li { grid-template-columns: 1fr; }
   .todo .by { font-size: 13px; line-height: 1.5; }
 }
-.notes { margin: 0; padding-left: 20px; color: var(--ink); }
-.notes li { margin: 2px 0; }
+.top-more { display: grid; gap: 10px; }
+/* 窄畫面（地圖在上、清單在下的版面）：頁首收成一行摘要，點開才看卡片。旅途中左邊是今天（跳到那天）、右邊打開卡片；右邊的字多時換到下一行 */
+.sumline { display: none; }
+@media (max-width: 959px) {
+  .sumline:not([hidden]) { display: flex; flex-wrap: wrap; background: var(--surface); border: 1px solid var(--rule); border-radius: 12px; overflow: hidden; }
+  .sumline:not([hidden]) + .top-more:not(.open) { display: none; }
+}
+.sumline button { font: inherit; font-size: 14px; line-height: 1.45; min-height: 44px; padding: 7px 12px; border: 0; background: none; color: var(--ink); text-align: left; cursor: pointer; display: flex; align-items: center; gap: 8px; }
+.sumline button[hidden] { display: none; }
+.sumline button:active { background: color-mix(in srgb, var(--ink) 6%, transparent); }
+.sumline button:focus-visible { outline-offset: -3px; }
+.sum-day { flex: 1 1 200px; min-width: 0; font-weight: 600; }
+.sum-more { flex: 1 1 auto; min-width: 0; }
+/* 兩個按鈕之間的線：各在左邊和上面畫一條，外框外的被裁掉；換行時也剛好一條 */
+.sum-day:not([hidden]) + .sum-more { box-shadow: -1px 0 0 var(--rule), 0 -1px 0 var(--rule); }
+.sum-more > span { flex: 1; min-width: 0; }
+.sum-more .row { display: block; }
+.sum-more .seg1 { white-space: nowrap; }
+.sum-more .late { color: var(--warn); font-weight: 600; }
+.sum-more .closed { color: var(--closed); font-weight: 600; }
+.sumline .chev { width: 18px; height: 18px; color: var(--muted); transition: transform .2s ease; }
+.sum-more[aria-expanded="true"] .chev { transform: rotate(180deg); }
+@media (prefers-reduced-motion: reduce) { .sumline .chev { transition: none; } }
+/* 操作說明：標題旁的「？」，點開才列 */
+.helpbtn { position: relative; align-self: center; flex: none; width: 26px; height: 26px; margin: -3px 0; padding: 0; border: 1px solid var(--muted); border-radius: 50%; background: var(--surface); color: var(--ink); font: 700 14px/1 var(--font-body); cursor: pointer; }
+.helpbtn[aria-expanded="true"] { background: var(--ink); border-color: var(--ink); color: var(--surface); }
+.helpbtn:active { background: color-mix(in srgb, var(--ink) 12%, var(--surface)); color: var(--ink); }
+.help { margin: 6px 0 0; padding-left: 1.2em; font-size: 14px; }
+.help li { margin: 3px 0; }
+.help[hidden] { display: none; }
 
 /* ── 頂端列：只有檢視分頁一行，三個分頁高度一樣，切換時地圖不跳；放不下就左右滑 ── */
 .toolbar { position: sticky; top: 0; z-index: 1100; background: var(--bg); background: color-mix(in srgb, var(--bg) 80%, transparent);
@@ -282,6 +310,18 @@ h1 { padding-right: 96px; font-family: var(--font-display); font-size: 26px; lin
 .selwrap .ic { position: absolute; right: 9px; top: 50%; width: 12px; height: 12px; transform: translateY(-50%); pointer-events: none; color: var(--muted); }
 .tiersel.on .ic { color: inherit; }  /* 選中時外框可能是深底，箭頭跟著文字的顏色 */
 .cats { display: flex; gap: 6px; align-items: center; }
+/* 搜尋景點：外觀畫在外框上，輸入框本身透明、高 44px（和推薦度下拉同一個做法）。字至少 16px，iPhone 點進去才不會自動放大頁面 */
+.qbox { position: relative; display: inline-flex; align-items: center; height: 34px; width: clamp(150px, 44vw, 210px); border: 1px solid var(--rule); border-radius: 999px; background: var(--surface); }
+.qbox > .ic { position: absolute; left: 10px; width: 15px; height: 15px; color: var(--muted); pointer-events: none; }
+#q { appearance: none; -webkit-appearance: none; font: inherit; font-size: 16px; color: inherit; background: none; border: 0; border-radius: 999px; outline: none; width: 100%; height: 44px; margin: -6px 0; padding: 0 10px 0 31px; }
+#q::placeholder { color: var(--muted); opacity: 1; }
+#q::-webkit-search-cancel-button { display: none; }
+.qbox.on #q { padding-right: 36px; }
+.qbox.on { border-color: color-mix(in srgb, var(--accent) 50%, var(--rule)); }
+.qbox:focus-within { outline: 2px solid var(--accent); outline-offset: 1px; }
+#q-x { position: absolute; right: -2px; top: 50%; transform: translateY(-50%); width: 44px; height: 44px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--muted); cursor: pointer; display: grid; place-items: center; }
+#q-x[hidden] { display: none; }
+#q-x .ic { width: 14px; height: 14px; }
 .maptoggle { display: none; }
 
 /* ── 主畫面 ── */
@@ -404,6 +444,8 @@ main { padding: 0 12px 40px; display: grid; grid-template-columns: minmax(0, 1fr
 .badge { border: 1px solid var(--accent); color: var(--accent); border-radius: 999px; padding: 0 6px; font-size: 11px; white-space: nowrap; }
 .day-note { margin: 4px 0 0; font-size: 14px; }
 .again { margin: 0; font-size: 13px; color: var(--muted); padding: 6px 12px; border: 1px dashed var(--rule); border-radius: 10px; }
+.near-empty p { margin: 0; }
+.near-empty .lv-actions { margin-top: 12px; }
 .near-empty { font-size: 13px; color: var(--muted); border: 1px dashed var(--rule); border-radius: 10px; padding: 14px 16px; }
 .near-head { font-size: 13px; color: var(--muted); margin: 4px 0 -4px 4px; scroll-margin-top: calc(var(--lt, 96px) + var(--pin-h) + 8px); }
 .mini { background: var(--surface); border: 1px solid var(--rule); border-radius: 10px; scroll-margin-top: calc(var(--lt, 96px) + var(--pin-h) + 8px); overflow: hidden; position: relative; }
@@ -676,7 +718,7 @@ path.dayline.dim { stroke-opacity: .55; }  /* 其他天淡一點但看得到全�
 
 /* ── 可以按的範圍：至少 44×44，看起來的大小不變（蘋果設計指南，docs/tripmap-hig.md）── */
 .tab, .chipbtn, .chips .jump, .gdir, .sc .go, .star, .addbtn, .morebtn, .grp-h, .tchip, .toast button, .sh-x, .sheet button.sb, .maplegend > button, .mapinfo > button { position: relative; }
-.tab::after, .maptoggle::after, .appear-btn::after, .chipbtn::after, .chips .jump::after, .gdir::after, .morebtn::after, .grp-h::after, .tchip::after, .toast button::after, .sh-x::after, .sheet button.sb::after, .maplegend > button::after {
+.tab::after, .maptoggle::after, .appear-btn::after, .chipbtn::after, .chips .jump::after, .gdir::after, .morebtn::after, .grp-h::after, .helpbtn::after, .tchip::after, .toast button::after, .sh-x::after, .sheet button.sb::after, .maplegend > button::after {
   content: ""; position: absolute; top: 50%; left: 50%; width: max(100%, 44px); height: max(100%, 44px); transform: translate(-50%, -50%); }
 /* 兩個相鄰的按鈕各往外側加大，不蓋到對方，也不蓋到展開箭頭（.mini .chev 的左邊距留給 ＋、⋯） */
 .addbtn, .morebtn { z-index: 1; }  /* 展開時箭頭有 transform，會蓋到這兩個按鈕 */
@@ -735,6 +777,8 @@ path.dayline.dim { stroke-opacity: .55; }  /* 其他天淡一點但看得到全�
 [data-template="town"] .mini.stay, [data-template="town"] .pempty, [data-template="town"] .pstay-empty { border-style: dashed; }
 [data-template="town"] .mini .mbody, [data-template="town"] .detail .sec, [data-template="town"] .detail hr, [data-template="town"] .kv, [data-template="town"] .rate .r { border-color: var(--hair) !important; }
 [data-template="town"] .sc.when, [data-template="town"] .lv-head { background: var(--field); }
+[data-template="town"] .sumline { border: 1.5px solid var(--rule); border-radius: 16px; background: var(--field); --warn: #744200; }
+[data-template="town"] .qbox, [data-template="town"] .helpbtn { border: 1.5px solid var(--rule); }
 [data-template="town"] .sc h2 { color: var(--ink); font-weight: 700; }
 [data-template="town"] .sc .big { font-family: var(--font-display); font-weight: 900; }
 [data-template="town"] .toolbar, [data-template="town"] .fbar { border-bottom: 1.5px solid var(--rule); }
@@ -772,6 +816,8 @@ path.dayline.dim { stroke-opacity: .55; }  /* 其他天淡一點但看得到全�
 /* 卡片之間的分隔線：每張卡片在左邊和上面畫一條，外框外的被裁掉；不論換不換行，兩張之間都剛好一條 */
 [data-template="index"] .summary { gap: 0; border: 1px solid var(--rule); overflow: hidden; }
 [data-template="index"] .sc { border: 0; border-radius: 0; box-shadow: -1px 0 0 var(--rule), 0 -1px 0 var(--rule); }
+[data-template="index"] .sumline { border-radius: 0; background: var(--d5); --warn: #6b3a00; --closed: #9b0016; --muted: #212121; }
+[data-template="index"] .qbox, [data-template="index"] .helpbtn { border: 1px solid var(--rule); }
 [data-template="index"] .sc.when { background: var(--d5); }
 [data-template="index"] .sc.when h2, [data-template="index"] .sc.when .sub { color: #212121; }
 [data-template="index"] .sc .big, [data-template="index"] .day-title, [data-template="index"] .day-bar .pt { font-family: var(--font-display); font-weight: 900; }
@@ -840,9 +886,12 @@ path.dayline.dim { stroke-opacity: .55; }  /* 其他天淡一點但看得到全�
     </div>
     <p id="look-note">記在這台裝置的瀏覽器裡。</p>
   </div>
-  <p class="lede"><!--__DATES__-->從「景點清單」「住宿清單」把想去的地方拖進日期，在「我的行程」排出每一天。</p>
+  <!-- 窄畫面的頁首只留這一行摘要，點開才看下面的日期和卡片（summaryUI） -->
+  <div class="sumline" id="sumline" hidden><button type="button" class="sum-day" id="sum-day" data-act="today" hidden></button><button type="button" class="sum-more" id="sum-more" aria-expanded="false" aria-controls="top-more"><span id="sum-text"></span><svg class="ic chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button></div>
+  <div class="top-more" id="top-more">
+  <p class="lede"><!--__DATES__--></p>
   <div class="summary" id="summary"></div>
-  <ul class="notes" id="notes"></ul>
+  </div>
 </header>
 <div class="toolbar" id="toolbar">
   <div class="toolbar-inner">
@@ -857,6 +906,7 @@ path.dayline.dim { stroke-opacity: .55; }  /* 其他天淡一點但看得到全�
   <div class="listcol">
     <div class="fbar" id="fbar" hidden>
       <div class="tb-row" role="group" aria-label="篩選景點">
+        <span class="qbox" id="qbox"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg><input type="search" id="q" placeholder="搜尋景點" aria-label="搜尋景點" enterkeyhint="search" autocomplete="off" autocapitalize="off" spellcheck="false"><button type="button" id="q-x" aria-label="清除搜尋" hidden><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button></span>
         <span class="selwrap tiersel"><select id="tiersel" aria-label="推薦度"></select><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></span>
         <span id="shown" aria-live="polite" hidden></span>
         <span class="tb-sep" aria-hidden="true"></span>
@@ -1214,9 +1264,23 @@ const LegendCtl = toggleCtl("maplegend", "圖例" + CHEV_UP, '<div class="lg-pan
 const InfoCtl = toggleCtl("mapinfo", BASE.blank && !BASE.roads ? "出處" : "© OpenStreetMap", '<div class="attr">' + (BASE.blank ? "這個地區還沒有底圖" + (BASE.roads ? '｜路網：<a href="https://www.openstreetmap.org/copyright">© OpenStreetMap 貢獻者</a>' : "") : '底圖：<a href="https://www.openstreetmap.org/copyright">© OpenStreetMap 貢獻者</a>（經 <a href="https://protomaps.com/">Protomaps</a>）｜山影：Terrain Tiles on AWS') + DATA.page.credits.map(c => "｜" + esc(c.what) + "：" + esc(c.source)).join("") + "。詳見頁尾。</div>", null, false);
 map.addControl(new MapCtl()); map.addControl(new LegendCtl()); map.addControl(new InfoCtl());
 
+// 操作說明：標題旁的「？」，預設收起；行程還是空的時候直接顯示（第一次用才需要）。helpOn 只記按過的分頁
+const helpOn = {};
+const planEmpty = () => !PI.n && !PI.stays;
+const helpShown = () => helpOn[view] ?? planEmpty();
+const helpBtn = () => '<button type="button" class="helpbtn" data-help aria-label="操作說明" title="操作說明" aria-expanded="' + helpShown() + '" aria-controls="help">?</button>';
+const helpHTML = items => '<ul class="help" id="help"' + (helpShown() ? "" : " hidden") + ">" + items.map(t => "<li>" + t + "</li>").join("") + "</ul>";
+function setHelp(on) {
+  helpOn[view] = on;
+  const b = document.querySelector("#list [data-help]"); if (!b) return;
+  b.setAttribute("aria-expanded", String(on)); document.getElementById("help").hidden = !on; dayPins();
+}
 let activeDay = null;  // 我的行程「目前這天」：只有點選才換（點景點、大標題、精簡列、路線、「這天」），捲動不換
 // 星號＝使用者想去的點。存在 localStorage，在 claude.ai 上也同步到 artifact 資料庫（plan/stars）
 const STAR_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3.3 2.65 5.4 5.95.86-4.3 4.2 1.02 5.92L12 16.9l-5.32 2.78 1.02-5.92-4.3-4.2 5.95-.86z"/></svg>';
+// 搜尋時有結果的地區都展開；搜尋途中收合的只記在 qFolded，清除搜尋後恢復原本的收合
+let qFolded = new Set();
+const folds = () => view === "list" && qTerms.length ? qFolded : folded;
 let starSet = new Set(), starAt = "", starOnly = false, view = "days", folded = new Set();
 // 三個檢視：我的行程、景點清單、住宿清單
 const VIEWS = ["days", "list", "hotels"], VIEW_NAME = { days: "我的行程", list: "景點清單", hotels: "住宿清單" };
@@ -1509,7 +1573,7 @@ function dayRouteHTML(i) {
   const url = "https://www.google.com/maps/dir/?api=1&travelmode=driving&origin=" + q(a) + (pid(a) ? "&origin_place_id=" + pid(a) : "") +
     "&destination=" + q(b) + (pid(b) ? "&destination_place_id=" + pid(b) : "") +
     (wp.length ? "&waypoints=" + wp.map(q).join("%7C") + (wp.every(pid) ? "&waypoint_place_ids=" + wp.map(pid).join("%7C") : "") : "");
-  // 中途點的限制只放在滑鼠提示，頁首說明寫一次
+  // 中途點的限制只放在滑鼠提示，頁尾說明寫一次
   const hint = extra ? "中途點太多，Google 地圖只帶前 " + GMAP_MAX + " 個" : mid.length > 3 ? mid.length + " 個中途點：手機要用 Google 地圖 App 開，瀏覽器只帶 3 個" : "實際路線和開車時間";
   return '<a class="gdir" href="' + url + '" title="在 Google 地圖看這天路線（' + hint + '）">Google 地圖 ↗</a>';
 }
@@ -1735,7 +1799,16 @@ function jumpHTML(to, planned) {
 
 // 推薦度篩選：沒評推薦度的租車點一律顯示
 const tierOk = s => isCar(s) || (s.tier || 0) >= minTier;
-const visible = s => tierOk(s) && (!catOn.size || s.cats.some(k => catOn.has(k))) && (!starOnly || starSet.has(s.id));
+// 搜尋：比對中文名、簡稱、原文名、地區、類別，空白隔開的每個詞都要有。比對前先統一寫法：全形半形、大小寫、片假名平假名、重音符號，
+// 去掉空白和標點；繁體和日文漢字寫法不同的字（HAN，render.py 的 HAN_VARIANTS：前面的換成後面的）也當成同一個字
+const HAN = new Map(Object.entries(/*__HAN__*/{}));
+const foldText = t => String(t || "").normalize("NFKD").replace(/[\u0300-\u036f]/g, "").normalize("NFKC").toLowerCase().replace(/[\u30a1-\u30f6]/g, c => String.fromCharCode(c.charCodeAt(0) - 0x60))
+  .replace(/[\s\p{P}\p{S}]/gu, "").replace(/ゖ/g, "け").replace(/ゕ/g, "か").replace(/./gu, c => HAN.get(c) || c);
+const searchKeys = new Map(DATA.spots.map(s => [s.id, [s.name, s.label, s.local, s.region].concat(s.cats.map(k => CAT[k][2])).map(foldText).join("\n")]));
+let qTerms = [], qText = "";  // qText：搜尋框裡的字（去頭尾空白），顯示用
+const hitQ = s => qTerms.every(t => searchKeys.get(s.id).includes(t));
+const passFilters = s => tierOk(s) && (!catOn.size || s.cats.some(k => catOn.has(k))) && (!starOnly || starSet.has(s.id));
+const visible = s => passFilters(s) && hitQ(s);
 
 // 地圖上的點：每個點記下它屬於哪幾天、順序，排版時（layoutMap）依優先順序決定顯示成哪一種
 let marks = [], markOf = {}, layoutQueued = false;
@@ -1982,7 +2055,7 @@ function leadOf(mk) {
 const cardEl = id => id ? document.querySelector('#list [data-id="' + id + '"]') : null;
 function select(id, fromMap, card) {
   // 景點清單：地圖上點的點在收合的縣裡，先展開那一縣
-  if (fromMap && view !== "days" && byId[id] && folded.has(grpKey(byId[id]))) setFold([grpKey(byId[id])], false);
+  if (fromMap && view !== "days" && byId[id] && folds().has(grpKey(byId[id]))) setFold([grpKey(byId[id])], false);
   card = card || cardEl(id);
   // 我的行程：在地圖上點還沒排的點，直接問要排進哪一天；兩個清單裡沒有的點（另一個清單的、被篩掉的）也一樣
   if (!card && fromMap) { focusSpot(id, false); openSheet(id, null); return; }
@@ -2056,19 +2129,23 @@ function whenCard(today) {
     (first ? '<small style="margin:0 6px 0 0">第一站</small>' + esc(short(byId[first])) : "還沒排景點") + '</b><p class="sub">' + esc(sub) + "</p>" +
     '<button type="button" class="chipbtn go" data-act="today" data-day="' + i + '">看今天的行程</button></section>';
 }
-// 快到免費取消期限的（已訂、期限在 CANCEL_DAYS 天內）排最前面，今天、明天到期的用警示色，過了就不列；
-// 接著是還沒訂的（bookings.json 的待訂、看需要），使用日（跨好幾天的看最後一天）已過的不列。兩種都沒有就不顯示
+// 已訂、免費取消期限在 CANCEL_DAYS 天內的（過了就不列），和還沒訂的（bookings.json 的待訂、看需要；使用日已過的不列，跨好幾天的看最後一天）。
+// 順序照急迫程度：過了 book_on 還沒訂 → 今天、明天到期的免費取消 → 其餘依日期混排（沒寫 book_on 的待訂是「盡早」，排最前面）→ 看需要
 const CANCEL_DAYS = 7;
+function todoItems(today) {
+  const cancels = TRIP.cancel.map(b => ({ b, cancel: true, n: daysBetween(today, b.c), at: b.c })).filter(x => x.n >= 0 && x.n <= CANCEL_DAYS);
+  const books = TRIP.todo.filter(b => !b.d || (b.e || b.d) >= today).map(b => ({ b, must: b.k === "待訂", late: b.k === "待訂" && !!b.b && b.b < today, at: b.b || "" }));
+  const rank = x => x.late ? 0 : x.cancel && x.n < 2 ? 1 : x.cancel || x.must ? 2 : 3;
+  return cancels.concat(books).map(x => ({ ...x, rank: rank(x) })).sort((a, b) => a.rank - b.rank || (a.rank < 3 && a.at !== b.at ? (a.at < b.at ? -1 : 1) : 0));
+}
 function todoCard(today) {
   const line = (by, late, item, why) => '<li><span class="by' + (late ? " late" : "") + '">' + esc(by) + '</span><span class="it">' + mdHTML(item) +
     (why.some(Boolean) ? '<span class="why">' + why.filter(Boolean).join("・") + "</span>" : "") + "</span></li>";
-  const cancels = TRIP.cancel.map(b => ({ ...b, n: daysBetween(today, b.c) })).filter(b => b.n >= 0 && b.n <= CANCEL_DAYS);
-  const cancelRow = b => line(mdOf(b.c), b.n < 2, b.i, ["免費取消到" + (["今天", "明天"][b.n] || "這天") + "為止", mdHTML(b.p || "")]);
-  const items = TRIP.todo.filter(b => !b.d || (b.e || b.d) >= today);
-  if (!items.length && !cancels.length) return "";
-  const must = items.filter(b => b.k === "待訂").length;
-  const row = b => {
-    const late = b.k === "待訂" && b.b && b.b < today;
+  const cancelRow = ({ b, n }) => line(mdOf(b.c), n < 2, b.i, ["免費取消到" + (["今天", "明天"][n] || "這天") + "為止", mdHTML(b.p || "")]);
+  const items = todoItems(today);
+  if (!items.length) return "";
+  const must = items.filter(x => x.must).length;
+  const row = ({ b, late }) => {
     // 左欄是打算訂的那天；book_on 也可以是開賣日，所以只有 when 以「<book_on> 前」開頭時左欄才寫「前」。
     // 待訂的建議預訂時間裡和左欄重複的開頭日期拿掉（看需要的左欄不寫日期，照留），其他日期寫成 11/20
     const lead = b.k === "待訂" && b.b && b.w ? b.w.match(new RegExp("^" + b.b + "\\s*(前?)[，、；]?\\s*")) : null;
@@ -2077,7 +2154,7 @@ function todoCard(today) {
     return line(by, late, b.i, [when, mdHTML(b.p || "")]);
   };
   return '<section class="sc"><h2>下一個要做的事' + (must ? "・還有 " + must + " 件要訂" : "") + '</h2><ul class="todo">' +
-    cancels.map(cancelRow).join("") + items.map(row).join("") + "</ul></section>";
+    items.map(x => x.cancel ? cancelRow(x) : row(x)).join("") + "</ul></section>";
 }
 // 路況（資料庫 live/roads，規劃助理查公告後寫入，格式見 docs/tripmap.md「路況」）。頁面連不到外部網站，不是即時的：
 // 一定寫出查詢時間和「沒標紅不代表能走」。內容抄自網頁，欄位逐一檢查，文字都跳脫、連結只收 https
@@ -2098,17 +2175,18 @@ const roadWord = x => x.closed ? "封閉" : "管制";
 const roadWhy = x => [x.reason, x.period, x.days.length ? "影響 " + x.days.map(i => DAYS[i].md).join("、") : ""].filter(Boolean).map(esc).concat(x.source ? [extLink(x.source.url, x.source.title)] : []).join("・");
 // 出發前 ROAD_DAYS 天起才列連結；有查到的資料時更早也列，旅程結束後不列
 const ROAD_DAYS = 7, ROAD_STALE_H = 18;
+const roadStale = () => { const h = Math.floor((Date.now() - roadDoc.at) / 36e5); return h < ROAD_STALE_H ? "" : (h < 48 ? h + " 小時" : Math.floor(h / 24) + " 天") + "沒更新"; };
 function roadCard(today) {
   if (!ROAD_INFO || today > TRIP.end || (!roadDoc && daysBetween(today, TRIP.start) > ROAD_DAYS)) return "";
   const links = ROAD_INFO.links.map(l => extLink(l.url, l.name)).join("、");
   if (!roadDoc) return links ? '<section class="sc roads"><h2>路況</h2><p class="rc-note">開車前看即時路況：' + links + "</p></section>" : "";
-  const d = new Date(roadDoc.at), h = Math.floor((Date.now() - roadDoc.at) / 36e5);
+  const d = new Date(roadDoc.at), stale = roadStale();
   const when = mdOf(isoOf(d)) + String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0") + " 查";
   return '<section class="sc roads"><h2>路況・' + esc(when) + "</h2>" +
     (roadDoc.items.length ? '<ul class="todo">' + roadDoc.items.map(x => '<li><span class="by' + (x.closed ? " closed" : "") + '">' + roadWord(x) + '</span><span class="it">' + esc([x.road, x.section].filter(Boolean).join(" ")) +
       '<span class="why">' + roadWhy(x) + "</span></span></li>").join("") + "</ul>" : '<p class="sub">查到的公告裡，行程的路線上沒有封路。</p>') +
     (roadDoc.note ? '<p class="rc-note">' + esc(roadDoc.note) + "</p>" : "") +
-    (h >= ROAD_STALE_H ? '<p class="rc-note late">已經 ' + (h < 48 ? h + " 小時" : Math.floor(h / 24) + " 天") + "沒更新，封路可能已經變了</p>" : "") +
+    (stale ? '<p class="rc-note late">已經 ' + stale + "，封路可能已經變了</p>" : "") +
     '<p class="rc-note">不是即時路況，沒標紅不代表能走。' + (links ? "開車前看 " + links : "") + "</p></section>";
 }
 function drawClosures() {
@@ -2129,10 +2207,39 @@ function summaryUI() {
   const today = summaryDay = isoOf(new Date()), el = document.getElementById("summary");
   el.innerHTML = whenCard(today) + roadCard(today) + todoCard(today);
   el.hidden = !el.innerHTML;
-  // 跳過去會重畫頁首，按鈕不見了：焦點移到那天的標題，不掉到 body
-  const go = el.querySelector('[data-act="today"]'); if (go) go.addEventListener("click", () => { const i = Number(go.dataset.day); gotoDay(i);
-    const h = document.getElementById("dayhead-" + i); if (h) h.focus({ preventScroll: true }); });
+  sumlineUI(today, !el.hidden);
+  const go = el.querySelector('[data-act="today"]'); if (go) go.addEventListener("click", goToday);
 }
+// 跳過去會重畫頁首，按鈕不見了：焦點移到那天的標題，不掉到 body
+function goToday(e) {
+  const i = Number(e.currentTarget.dataset.day); gotoDay(i);
+  const h = document.getElementById("dayhead-" + i); if (h) h.focus({ preventScroll: true });
+}
+// 窄畫面的一行摘要。出發前整行打開卡片；旅途中左邊寫今天、按了跳到那天，右邊打開卡片。
+// 要當天處理的（封路、今天明天到期的免費取消）收起時也寫出來。按鈕固定在 HTML 裡、只換內容，重畫時焦點才不會掉
+function sumlineUI(today, any) {
+  const line = document.getElementById("sumline"), day = document.getElementById("sum-day"), i = DAYS.findIndex(d => d.iso === today);
+  line.hidden = !any; day.hidden = i < 0;
+  const segs = [], urgent = [], add = (t, cls, to = segs) => to.push('<span class="seg1' + (cls ? " " + cls : "") + '">' + t + "</span>");
+  if (i >= 0) {
+    const x = PI.days[i]; day.dataset.day = i;
+    day.textContent = ["第 " + (i + 1) + " 天", x.ids.length ? "第一站 " + short(byId[x.ids[0]]) : "還沒排景點", i === LAST ? "最後一天" : x.stay ? "今晚住 " + short(byId[x.stay]) : "還沒定今晚住哪"].join("・");
+  } else if (today < TRIP.start) { const n = daysBetween(today, TRIP.start); add(n === 1 ? "明天出發" : "還有 " + n + " 天"); }
+  const known = ROAD_INFO && roadDoc && today <= TRIP.end, roads = known ? roadDoc.items : [], items = todoItems(today), count = f => items.filter(f).length;
+  const shut = roads.filter(x => x.closed).length, part = roads.length - shut, late = count(x => x.late);
+  if (shut) add("封閉 " + shut + " 處", "closed", urgent);
+  if (part) add("管制 " + part + " 處", "late", urgent);
+  if (known && roadStale()) add("路況 " + roadStale(), "late", urgent);  // 舊的公告不能看起來像現況
+  const due = ["今天", "明天"].map((t, n) => [t, count(x => x.cancel && x.n === n)]).filter(x => x[1]).map(x => x[0] + " " + x[1] + " 件").join("、");
+  if (due) add("免費取消到期：" + due, "late", urgent);
+  if (late) add(late + " 件逾期未訂", "late");
+  if (items.length) add("共 " + items.length + " 件待辦");
+  document.getElementById("sum-text").innerHTML = [segs, urgent].filter(x => x.length).map(x => '<span class="row">' + x.join("・") + "</span>").join("") || "詳細";
+}
+document.getElementById("sum-day").addEventListener("click", goToday);
+document.getElementById("sum-more").addEventListener("click", e => {
+  const on = document.getElementById("top-more").classList.toggle("open"); e.currentTarget.setAttribute("aria-expanded", String(on));
+});
 // 頁面開著過夜：回到頁面時日期變了就重算頁首卡片
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && PI && (roadDoc || isoOf(new Date()) !== summaryDay)) { summaryUI(); drawClosures(); legend(); } });
 // 地圖：每天一段線（前一晚住的地方 → 景點 → 今晚住，路網載入後沿路畫，之前和接不上路網的段落是直線）、排進行程的景點（編號）、住宿、還沒排的點（類別符號；我的行程不畫）
@@ -2171,9 +2278,9 @@ function render() {
 // 我的行程：每天一段（景點照順序、今晚住），可以拖曳調整
 function renderPlan() {
   const list = document.getElementById("list"), sights = DATA.spots.filter(s => s.id !== HOME && !isLodging(s)), allN = sights.length;
-  let html = '<header class="day-head lv-head" id="planhead"><div class="dn">我的行程</div><h2 class="day-title">' + esc(DAYS[0].date) + "–" + esc(DAYS[LAST].date) + "・" + DAYS.length + " 天</h2>" +
+  let html = '<header class="day-head lv-head" id="planhead"><div class="dn">我的行程' + helpBtn() + '</div><h2 class="day-title">' + esc(DAYS[0].date) + "–" + esc(DAYS[LAST].date) + "・" + DAYS.length + " 天</h2>" +
     '<div class="day-meta">共 ' + PI.n + " 個景點・住宿已定 " + PI.stays + " / " + LAST + " 晚" + (DRIVES ? "・開車合計約 " + PI.h + " 小時（粗估）" : "") + (DRIVES && PI.over ? '・<span class="warn">⚠️ ' + PI.over + " 天超過 " + DATA.max_h + " 小時</span>" : "") + "</div>" +
-    '<p class="day-note">到「景點清單」按住每列左邊的 ⠿ 拖到下面的日期，或按 ＋ 選日期；住宿到「住宿清單」選。這裡按住 ⠿ 可以調整順序、移到別天，拖到「今晚住哪」就是住宿；按 ⋯ 可以上下移、移除，或跳到它在景點清單的位置。</p>' +
+    helpHTML(["到「景點清單」按住每列左邊的 ⠿ 拖到下面的日期，或按 ＋ 選日期。", "住宿到「住宿清單」選。", "在這裡按住 ⠿ 可以調整順序、移到別天，拖到「今晚住哪」就是住宿。", "按 ⋯ 可以上下移、移除，或跳到它在景點清單的位置。"]) +
     '<div class="lv-actions"><button type="button" class="chipbtn" data-act="copy-plan">複製行程文字</button>' +
     '<button type="button" class="chipbtn" data-act="export-plan">匯出行程</button><button type="button" class="chipbtn" data-act="import-plan">匯入行程</button>' +
     '<span class="lv-sync" id="plansync">' + esc(planSyncText) + "</span></div>" +
@@ -2237,27 +2344,40 @@ function renderList() {
   const all = DATA.spots.filter(s => s.id !== HOME && !isLodging(s)), vis = all.filter(visible);
   const prefs = PREF_ORDER.concat([...new Set(all.map(pf1))].filter(x => !PREF_ORDER.includes(x)));
   let html = '<section class="lv" id="lv"><header class="day-head lv-head" id="lvhead">' +
-    '<div class="dn">景點清單</div><h2 class="day-title">全部 ' + all.length + " 個景點</h2>" +
+    '<div class="dn">景點清單' + helpBtn() + '</div><h2 class="day-title">全部 ' + all.length + " 個景點</h2>" +
     '<div class="day-meta">顯示 ' + vis.length + " 個・已排進行程 " + PI.n + " 個・已加星號 <b data-starcount>" + starSet.size + "</b> 個</div>" +
-    '<p class="day-note">按住每列左邊的 ⠿，拖到下面的日期就排進那天；或按 ＋ 選日期。住宿在「住宿清單」。排好的 ＋ 會變成 ✓，按它可以移到別天、移除，或跳到它在我的行程的位置。☆ 星號只是「想去」的記號，可以用上面的「已加星號」篩出來。</p>' +
+    helpHTML(["按住每列左邊的 ⠿，拖到下面的日期就排進那天；或按 ＋ 選日期。", "住宿在「住宿清單」。", "排好的 ＋ 會變成 ✓，按它可以移到別天、移除，或跳到它在我的行程的位置。", "☆ 星號只是「想去」的記號，可以用上面的「已加星號」篩出來。"]) +
     '<div class="lv-actions"><button type="button" class="chipbtn" data-act="fold-all"></button><button type="button" class="chipbtn" data-act="copy-stars">複製星號清單</button><span class="lv-sync" id="starsync">' + esc(syncText) + "</span></div>" +
     '<textarea class="lv-copy" id="starcopy" readonly hidden aria-label="星號清單"></textarea></header>';
   prefs.forEach((pf, gi) => {
     const ids = vis.filter(s => pf1(s) === pf).sort((a, b) => (b.tier || 0) - (a.tier || 0) || reviewsOf(b) - reviewsOf(a)).map(s => s.id);
     if (!ids.length) return;
-    const f = folded.has(pf);
+    const f = folds().has(pf);
     html += '<button type="button" class="near-head grp-h" id="grp-' + gi + '" data-grp="' + esc(pf) + '" aria-expanded="' + !f + '" aria-controls="grpb-' + gi + '">' + CHEV +
       '<span class="gn">' + esc(pf) + "</span>" + ids.length + ' 個<span class="gs" data-grpstar="' + esc(pf) + '"></span><span class="gp" data-grpplan="' + esc(pf) + '"></span></button>' +
       '<div class="grp-b" id="grpb-' + gi + '"' + (f ? " hidden" : "") + ">" + ids.map(id => miniHTML(byId[id], "list")).join("") + "</div>";
   });
-  if (!vis.length) html += '<div class="near-empty">沒有符合篩選的景點</div>';
+  if (!vis.length) html += noHitHTML(all);
   list.innerHTML = html + "</section>" + trayHTML();
   catsUI(); shownUI(vis.length, all.length); paintStars(); trayUI(); grpPlanUI(); foldAllUI();
   bindRows(list);
   list.querySelector('[data-act="fold-all"]').addEventListener("click", () => { const hs = [...list.querySelectorAll(".grp-h")]; setFold(hs.map(h => h.dataset.grp), hs.some(h => h.getAttribute("aria-expanded") === "true")); });
+  list.querySelectorAll("[data-clear]").forEach(b => b.addEventListener("click", () => {
+    if (b.dataset.clear === "q") { setQuery(""); qIn.focus({ preventScroll: true }); return; }
+    clearOthers(); render(); qPos ? toResults() : dayPins();
+  }));
   list.querySelector('[data-act="copy-stars"]').addEventListener("click", e => copyText(e.currentTarget, starText(), document.getElementById("starcopy"), "複製星號清單"));
   list.querySelectorAll(".tchip").forEach(c => c.addEventListener("click", () => gotoDay(Number(c.dataset.day))));
   listItems(); dayPins();
+}
+// 沒有結果：說明是搜尋的字找不到，還是被其他篩選藏起來，並給清除的按鈕
+function noHitHTML(all) {
+  const btn = (k, t) => '<button type="button" class="chipbtn" data-clear="' + k + '">' + t + "</button>";
+  const box = (t, b) => '<div class="near-empty"><p>' + t + '</p><div class="lv-actions">' + b + "</div></div>";
+  if (!qTerms.length) return box("沒有符合篩選的景點。", btn("others", "清除篩選"));
+  const q = "「" + esc(qText) + "」", n = all.filter(hitQ).length, h = DATA.spots.filter(s => s.id !== HOME && isLodging(s) && hitQ(s)).length;
+  if (n) return box("有 " + n + " 個景點符合" + q + "，但被其他篩選條件（推薦度、類別或已加星號）藏起來了。", btn("others", "清除其他篩選") + btn("q", "清除搜尋"));
+  return box("景點裡找不到" + q + "。搜尋會比對中文名、原文名、" + esc(RW) + "和類別，可以換個寫法或少打幾個字。" + (h ? "「住宿清單」裡有 " + h + " 個符合。" : ""), btn("q", "清除搜尋"));
 }
 // 住宿清單：依地區分組，旅館在前（依第一個評分網站的評論數）、住宿地區在後；不套用景點的篩選
 function stayMeta() {
@@ -2269,9 +2389,10 @@ function renderHotels() {
   const all = DATA.spots.filter(s => s.id !== HOME && isLodging(s)), nH = all.filter(s => s.lodging).length;
   const prefs = PREF_ORDER.concat([...new Set(all.map(pf1))].filter(x => !PREF_ORDER.includes(x)));
   let html = '<section class="lv" id="lv"><header class="day-head lv-head" id="lvhead">' +
-    '<div class="dn">住宿清單</div><h2 class="day-title">旅館 ' + nH + " 家・住宿地區 " + (all.length - nH) + " 個</h2>" +
+    '<div class="dn">住宿清單' + helpBtn() + '</div><h2 class="day-title">旅館 ' + nH + " 家・住宿地區 " + (all.length - nH) + " 個</h2>" +
     '<div class="day-meta" data-staymeta>' + esc(stayMeta()) + "</div>" +
-    '<p class="day-note">' + esc(PAGE.texts.lodging_note) + '按住每列左邊的 ⠿ 拖到下面的日期，或按 ＋ 選「住這晚」，就設成那晚的住宿（可以連住）。「住宿地區」是還沒選旅館時先佔位用的城市或溫泉鄉，也可以排進行程當景點。</p>' +
+    '<p class="day-note">' + esc(PAGE.texts.lodging_note) + "</p>" +
+    helpHTML(["按住每列左邊的 ⠿ 拖到下面的日期，或按 ＋ 選「住這晚」，就設成那晚的住宿（可以連住）。", "「住宿地區」是還沒選旅館時先佔位用的城市或溫泉鄉，也可以排進行程當景點。"]) +
     '<div class="lv-actions"><button type="button" class="chipbtn" data-act="fold-all"></button></div></header>';
   prefs.forEach((pf, gi) => {
     const g = all.filter(s => pf1(s) === pf); if (!g.length) return;
@@ -2292,10 +2413,11 @@ function renderHotels() {
 // 收合的縣裡的列不算進「捲到哪一張」
 function listItems() { scrollItems = [...document.querySelectorAll("#list .lv-head, #list .near-head, #list .near-empty, #list .grp-b:not([hidden]) .mini")]; }
 function setFold(pfs, on) {
-  pfs.forEach(pf => { if (on) folded.add(pf); else folded.delete(pf); });
-  try { localStorage.setItem(SK + "folded", JSON.stringify([...folded])); } catch (e) {}
+  const set = folds();
+  pfs.forEach(pf => { if (on) set.add(pf); else set.delete(pf); });
+  if (set === folded) try { localStorage.setItem(SK + "folded", JSON.stringify([...folded])); } catch (e) {}
   document.querySelectorAll("#list .grp-h").forEach(h => {
-    const f = folded.has(h.dataset.grp); if (h.getAttribute("aria-expanded") === String(!f)) return;
+    const f = set.has(h.dataset.grp); if (h.getAttribute("aria-expanded") === String(!f)) return;
     h.setAttribute("aria-expanded", String(!f)); document.getElementById(h.getAttribute("aria-controls")).hidden = f;
   });
   foldAllUI(); listItems(); dayPins();
@@ -2338,6 +2460,7 @@ function refreshListStatus() {
   trayUI(); grpPlanUI();
 }
 function gotoDay(i) {
+  flushQuery();
   if (view !== "days") savePos();
   view = "days"; try { localStorage.setItem(SK + "view", "days"); } catch (e) {}
   render(); activateDay(i); panDay(i);
@@ -2758,7 +2881,7 @@ document.getElementById("tiersel").addEventListener("change", e => keepPlace(() 
 function catsUI() {
   const box = document.getElementById("cats");
   const base = DATA.spots.filter(s => s.id !== HOME && !isLodging(s));
-  const pool = base.filter(s => tierOk(s) && (!starOnly || starSet.has(s.id)));
+  const pool = base.filter(s => tierOk(s) && hitQ(s) && (!starOnly || starSet.has(s.id)));
   const n = k => pool.filter(s => s.cats.includes(k)).length;
   box.innerHTML = '<button type="button" class="chipbtn starchip" data-staronly aria-pressed="' + starOnly + '"' + (starSet.size || starOnly ? "" : " disabled") + ">" + STAR_SVG.replace("<svg", '<svg class="ic"') + '已加星號<span class="n" data-starcount>' + starSet.size + "</span></button>" +
     '<span class="tb-sep" aria-hidden="true"></span><button type="button" class="chipbtn" data-cat="" aria-pressed="' + (!catOn.size) + '">全部<span class="n">' + pool.length + "</span></button>" +
@@ -2811,7 +2934,7 @@ function jumpTo(id, to) {
   savePos();
   view = to; try { localStorage.setItem(SK + "view", to); } catch (e) {}
   render();
-  if (to !== "days" && folded.has(grpKey(s))) setFold([grpKey(s)], false);
+  if (to !== "days" && folds().has(grpKey(s))) setFold([grpKey(s)], false);
   const el = to !== "days" ? document.getElementById("card-" + id)
     : PI.dayOf[id] !== undefined ? document.querySelector('#list .mini[data-kind="plan"][data-id="' + id + '"]') : document.getElementById("stay-" + PI.stayDays[id][0]);
   if (!el) return;
@@ -2841,18 +2964,63 @@ function restorePos(y0) {  // y0＝切換前的捲動位置
 // 有篩選時，篩選列開頭多一顆「清除」，順便顯示剩幾個
 const XICON = '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>';
 function shownUI(n, total) {
-  const active = minTier > 1 || catOn.size || starOnly;
+  const active = minTier > 1 || catOn.size || starOnly || qTerms.length;
   const box = document.getElementById("shown");
   box.hidden = !active;
   box.innerHTML = active ? '<button type="button" class="chipbtn clear">' + XICON + "清除（顯示 " + n + " / " + total + "）</button>" : "";
   const b = box.querySelector("button");
-  if (b) b.addEventListener("click", () => keepPlace(() => { clearFilters(); render(); }));
+  if (b) b.addEventListener("click", clearAll);
 }
-function clearFilters() {
+// 清掉搜尋時回到搜尋前看的位置；只有篩選時正在看的卡片原地不動
+function clearAll() {
+  const back = qPos;
+  const fn = () => { clearFilters(); render(); };
+  if (back) { fn(); restoreSearch(back); } else keepPlace(fn);
+}
+function clearFilters() { resetQuery(); clearOthers(); }
+function clearOthers() {
   catOn.clear(); starOnly = false; minTier = 1;
   try { localStorage.setItem(SK + "cats", "[]"); localStorage.setItem(SK + "star-only", "0"); localStorage.setItem(SK + "min-tier", "1"); } catch (e) {}
   filters();
 }
+// 搜尋框：打字停一下才重算；輸入法組字時（注音、拼音、日文）不算，選好字才算
+const qIn = document.getElementById("q"), qClear = document.getElementById("q-x");
+let qTimer = 0, qComposing = false, qPos = null;  // qPos：開始搜尋前看到哪裡，清除後回到那裡
+const qBox = () => { const on = !!qIn.value; qClear.hidden = !on; qIn.parentElement.classList.toggle("on", on); };
+const stopQuery = () => { clearTimeout(qTimer); qTimer = 0; };
+const flushQuery = () => { if (qTimer) setQuery(qIn.value); };  // 換分頁前先套用還在等的字
+function resetQuery() { stopQuery(); qIn.value = ""; qText = ""; qTerms = []; qFolded = new Set(); qPos = null; qBox(); }
+function setQuery(v) {
+  stopQuery();
+  if (qIn.value !== v) qIn.value = v;
+  qBox();
+  const terms = v.split(/\s+/).map(foldText).filter(Boolean), same = terms.join(" ") === qTerms.join(" ");
+  if (same) { qText = v.trim(); return; }
+  if (view !== "list") { qTerms = terms; qText = v.trim(); qFolded = new Set(); return; }  // 組字到一半就換了分頁：回到景點清單時才畫
+  if (!terms.length) { const back = qPos; resetQuery(); qIn.value = v; qBox(); render(); if (back) restoreSearch(back); return; }
+  if (!qTerms.length) { savePos(); qPos = viewPos.list; }
+  qTerms = terms; qText = v.trim(); qFolded = new Set();
+  render(); toResults();
+}
+// 結果從篩選列下面開始看：原本捲在清單中間時，少了很多列，結果會在畫面外
+function toResults() {
+  const el = document.querySelector("#list .near-head, #list .near-empty"); if (!el) return;
+  for (let k = 0; k < 3; k++) { const d = el.getBoundingClientRect().top - (listTop() + 8); if (Math.abs(d) < 1) break; scrollBy({ top: d, behavior: "instant" }); }
+}
+function restoreSearch(p) {
+  viewPos.list = p; restorePos(p.y);
+  if (!p.id || p.y <= listStartY()) scrollTo({ top: p.y, behavior: "instant" });  // 原本還在頁首：restorePos 只對齊清單，直接捲回去
+}
+const queueQuery = () => { qBox(); stopQuery(); qTimer = setTimeout(() => setQuery(qIn.value), 150); };
+qIn.addEventListener("compositionstart", () => { qComposing = true; stopQuery(); });
+qIn.addEventListener("compositionend", () => { qComposing = false; queueQuery(); });
+qIn.addEventListener("input", e => { if (!qComposing && !e.isComposing) queueQuery(); });
+qIn.addEventListener("keydown", e => {
+  if (e.isComposing || qComposing || e.keyCode === 229) return;  // 229：Safari 選字的 Enter 在 compositionend 之後才來
+  if (e.key === "Enter") { setQuery(qIn.value); qIn.blur(); }  // 收起手機鍵盤，才看得到結果
+  else if (e.key === "Escape" && qIn.value) { e.preventDefault(); setQuery(""); }
+});
+qClear.addEventListener("click", () => { setQuery(""); qIn.focus({ preventScroll: true }); });
 function setTier(v) {
   minTier = v;
   try { localStorage.setItem(SK + "min-tier", String(v)); } catch (e) {}
@@ -2878,6 +3046,7 @@ document.getElementById("list").addEventListener("click", e => {
   if (g) { e.preventDefault(); e.stopPropagation(); if (e.detail === 0) { const r = g.closest(".mini"); openSheet(r.dataset.id, r.dataset.kind === "list" ? null : { day: Number(r.dataset.day), zone: r.dataset.kind === "stay" ? "stay" : "stops" }, g); } return; }
   const jb = e.target.closest("[data-jump]");
   if (jb) { e.preventDefault(); e.stopPropagation(); jumpTo(jb.closest(".mini").dataset.id, jb.dataset.jump); return; }
+  if (e.target.closest("[data-help]")) { setHelp(document.getElementById("help").hidden); return; }
   const gh = e.target.closest(".grp-h");
   if (gh) { setFold([gh.dataset.grp], gh.getAttribute("aria-expanded") === "true"); return; }
   const m = e.target.closest("[data-menu]");
@@ -2886,9 +3055,16 @@ document.getElementById("list").addEventListener("click", e => {
   e.preventDefault(); e.stopPropagation();
   setStars([b.dataset.star], !starSet.has(b.dataset.star));
 }, true);
+// Esc 關掉操作說明；外觀選單、排進哪一天、匯入行程開著時先關它們，在搜尋框裡是清除搜尋
+document.addEventListener("keydown", e => {
+  if (e.key !== "Escape" || e.defaultPrevented || e.target === qIn || !document.querySelector("#help:not([hidden])") || document.querySelector("#sheetbg, dialog[open], #appear-pop:not([hidden])")) return;
+  const inside = document.activeElement && document.activeElement.closest("#help"); setHelp(false);
+  if (inside) document.querySelector("#list [data-help]").focus({ preventScroll: true });
+});
 // 檢視：我的行程／景點清單／住宿清單（各自記住上次看到哪裡）
 VIEWS.forEach(v => document.getElementById("view-" + v).addEventListener("click", () => {
   if (view === v) return;
+  flushQuery();
   const y0 = scrollY; savePos();
   view = v; try { localStorage.setItem(SK + "view", v); } catch (e) {}
   render(); restorePos(y0);
