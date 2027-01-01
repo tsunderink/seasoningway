@@ -553,6 +553,7 @@ class MapTest(unittest.TestCase):
         self.assertTrue(all(len(c) <= render.FONT_CHUNK for c in chunks))
         for ch in "測試地圖名稱縣第天住麓囍AZ09":  # 標題、地點名稱與簡稱、每天的備註、地名、模板固定的字、ASCII
             self.assertIn(ch, text)
+        self.assertNotIn("縦", text)  # 搜尋用的漢字表不算
         self.assertNotIn("★", text)  # 符號由下一個字體補上
         self.assertNotIn("Noto+Sans+TC", page)
         links = re.findall(r'<link href="(https://fonts\.googleapis\.com/css2\?family=Noto\+Serif[^"]*)"', page)
@@ -687,13 +688,16 @@ class MapTest(unittest.TestCase):
         self.assertIn("售票網 ↗或筆記，<b>現場</b>", before)
         for day, r in cards.items():
             self.assertNotIn("](", r["text"], day)
-        # 免費取消期限：7 天內才列，排在待訂前面；今天、明天到期用警示色，過了就不列
+        # 順序：過了 book_on 還沒訂 → 今天、明天到期的免費取消 → 沒寫 book_on 的、其餘依日期混排 → 看需要
+        self.assertEqual(cards["2098-12-29"]["order"], ["已過 12/1（一）", "已過 12/5（五）", "12/29（一）", "12/30（二）", "盡早", "看需要", "看需要"])
+        self.assertEqual(cards["2098-12-23"]["order"], ["已過 12/1（一）", "已過 12/5（五）", "盡早", "12/29（一）", "12/30（二）", "看需要", "看需要"])
+        # 免費取消期限：7 天內才列；今天、明天到期用警示色，過了就不列
         self.assertNotIn("免費取消", cards["2098-12-22"]["text"].replace("12/29（一）機票免費取消到這天為止", ""))
         week = " ".join(cards["2098-12-23"]["text"].split())
-        self.assertIn("件要訂12/29（一）機票免費取消到這天為止12/30（二）inn 兩晚（條款 ↗）免費取消到這天為止・訂房網 ↗盡早還沒訂的", week)
+        self.assertIn("盡早還沒訂的12/29（一）機票免費取消到這天為止12/30（二）inn 兩晚（條款 ↗）免費取消到這天為止・訂房網 ↗", week)
         self.assertIn(["條款\u00a0↗", "https://example.com/terms_(a)?d=2098-12-01&x=1"], cards["2098-12-23"]["links"])
         self.assertFalse([t for t in cards["2098-12-23"]["late"] if not t.startswith("已過")])
-        self.assertEqual(cards["2098-12-29"]["late"][:2], ["12/29（一）", "12/30（二）"])
+        self.assertEqual(cards["2098-12-29"]["late"][2:], ["12/29（一）", "12/30（二）"])
         self.assertIn("機票免費取消到今天為止", cards["2098-12-29"]["text"])
         self.assertIn("免費取消到明天為止", cards["2098-12-29"]["text"])
         self.assertNotIn("機票", cards["2098-12-30"]["text"])
@@ -733,6 +737,45 @@ class MapTest(unittest.TestCase):
         self.assertIn("路線上沒有封路", road["stale"]["text"])
         self.assertIn("已經 25 小時沒更新", road["stale"]["text"])
         self.assertEqual(result["phone"]["preload"], {"read": [3], "zoom": 3})  # 範圍極大的行程：預讀的縮放和地圖的最小縮放一致
+        header = result["phone"]["header"]  # 窄畫面的頁首收成一行摘要
+        self.assertEqual(header["before"]["closed"]["rows"], ["還有 22 天・2 件逾期未訂・共 5 件待辦"])
+        self.assertEqual(header["due"]["closed"]["rows"], ["還有 3 天・2 件逾期未訂・共 7 件待辦", "封閉 1 處・管制 1 處・免費取消到期：今天 1 件、明天 1 件"])
+        self.assertEqual((header["during"]["closed"]["day"], header["during"]["closed"]["rows"]),
+                         ("第 2 天・第一站 temple 名稱・今晚住 inn 名稱", ["1 件逾期未訂・共 4 件待辦"]))
+        self.assertEqual(header["during"]["jumped"], [1, "dayhead-1"])
+        self.assertEqual(header["after"]["closed"]["rows"], ["共 2 件待辦"])
+        for name in ("before", "due", "during", "se"):
+            r = header[name]
+            with self.subTest(header=name):
+                self.assertEqual([r[k]["expanded"] for k in ("closed", "open", "again")], ["false", "true", "false"])  # 鍵盤 Enter、空白鍵
+                self.assertEqual([r[k]["cards"] for k in ("closed", "open", "again")], [False, True, False])
+                self.assertEqual(r["kept"], "sum-more true")
+                self.assertGreaterEqual(r["closed"]["height"], 44)
+                self.assertTrue(all(r["closed"][k] for k in ("tabs", "map", "plan")), r["closed"])  # 不用滑就看得到分頁、整張地圖、行程開頭
+        self.assertEqual((header["wide"]["closed"]["line"], header["wide"]["closed"]["cards"]), (False, True))
+        search = result["phone"]["search"]
+        self.assertEqual(search["errors"], [])
+        both = ["garden", "temple"]
+        self.assertEqual((search["all"]["rows"], search["all"]["pool"]), (both, both))
+        self.assertEqual((search["folded"]["rows"], search["folded"]["saved"]), ([], '["測試縣"]'))
+        for key, ids in (("name", ["garden"]), ("local", ["temple"]), ("region", both), ("cat", both), ("both", ["garden"]), ("none", []), ("hotel", [])):
+            self.assertEqual((search[key]["rows"], search[key]["pool"]), (ids, ids), key)  # 全形、縣／県；收合的地區有結果就展開，地圖跟著篩
+            self.assertEqual(search[key]["saved"], '["測試縣"]', key)
+        self.assertIn("景點裡找不到「查無此地」", search["none"]["empty"])
+        self.assertNotIn("住宿清單", search["none"]["empty"])
+        self.assertIn("「住宿清單」裡有 1 個符合", search["hotel"]["empty"])
+        self.assertEqual((search["searchFold"]["rows"], search["searchFold"]["saved"]), ([], '["測試縣"]'))
+        self.assertEqual({k: search["cleared"][k] for k in ("rows", "pool", "clear", "focus")}, {"rows": [], "pool": both, "clear": False, "focus": "q"})  # 恢復收合
+        self.assertIn("有 1 個景點符合「temple」，但被其他篩選條件", search["filtered"]["empty"])
+        self.assertEqual(search["othersCleared"]["rows"], ["temple"])
+        self.assertEqual((search["allCleared"]["rows"], search["allCleared"]["q"]), (both, ""))
+        self.assertEqual(search["composing"], [[], ["temple"]])
+        self.assertGreaterEqual(search["size"], 16)
+        self.assertEqual(search["esc"], "")
+        for view, got in search["help"].items():
+            self.assertEqual(got, ["false,false", "true,true", "false,false", "false,false"], view)
+        self.assertTrue(search["lodgingNote"])
+        self.assertTrue(search["emptyPlan"])
         offline = result["phone"]["offline"]  # 外部網站都連不到：行程和圖釘照樣看得到
         self.assertEqual((offline["plan"], offline["errors"]), (result["phone"]["plan"], []))
         self.assertGreater(offline["pins"], 0)
@@ -803,7 +846,7 @@ class MapTest(unittest.TestCase):
         self.assertEqual((looks["numeric"]["attr"], looks["numeric"]["writes"]), ("light", [["light", ""]]))
         hit = result["phone"]["hit"]  # 按鈕按得到的範圍（docs/tripmap-hig.md）
         self.assertEqual(hit["small"], [])
-        for key in ("#tiersel", "#view-list", "chipbtn", "star", "addbtn", "morebtn", "mc-group all", "sb", "jump", "toast", "#plan-import-cancel", "chipbtn.clear"):
+        for key in ("#tiersel", "#view-list", "chipbtn", "star", "addbtn", "morebtn", "mc-group all", "sb", "jump", "toast", "#plan-import-cancel", "chipbtn.clear", "#sum-more", "helpbtn", "#q", "#q-x"):
             self.assertIn(key, " ".join(hit["seen"]))  # 真的量到，不是全被略過
         self.assertEqual(hit["edges"], [[True, True]] * 10)
         self.assertLessEqual(hit["wide"], 0)
@@ -852,6 +895,15 @@ class MapTest(unittest.TestCase):
                                                     "stays": [["3", "inn"], ["4", "inn"]]})
         for restored in ("imported", "reloaded"):
             self.assertEqual(transfer[restored], transfer["sourceCards"])
+
+    def test_han_variants(self):
+        """搜尋用的漢字表：兩字一組、不重複，換過去的字不會又被換成別的。"""
+        table = render.HAN_VARIANTS
+        self.assertEqual(len(table) % 2, 0)
+        old, new = table[::2], table[1::2]
+        self.assertEqual(len(set(old)), len(old))
+        self.assertFalse(set(old) & set(new))
+        self.assertIn(("縣", "県"), set(zip(old, new)))
 
     def test_dates_text(self):
         self.assertEqual(render.dates_text("2099-01-03", "2099-01-08"), "2099 年 1 月 3 日至 8 日，共 6 天。")

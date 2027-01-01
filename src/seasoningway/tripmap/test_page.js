@@ -274,6 +274,7 @@ async function headerCards(browser, url) {
     await page.goto(url, { waitUntil: 'domcontentloaded' });
     const r = await page.evaluate(() => ({ text: document.getElementById('summary').textContent, hidden: document.getElementById('summary').hidden,
       links: Array.from(document.querySelectorAll('#summary .todo a'), a => [a.textContent, a.getAttribute('href')]),
+      order: Array.from(document.querySelectorAll('#summary .sc:not(.roads) .todo .by'), e => e.textContent),
       late: Array.from(document.querySelectorAll('#summary .late'), e => e.textContent) }));
     const go = page.getByRole('button', { name: '看今天的行程' });
     if (await go.count()) { await go.click(); Object.assign(r, await page.evaluate(() => ({ activeDay, focused: document.activeElement.id }))); }
@@ -285,6 +286,99 @@ async function headerCards(browser, url) {
     await ctx.close();
   }
   return out;
+}
+
+// 窄畫面的頁首：收成一行摘要，點開（滑鼠、鍵盤）才有卡片；旅途中按左邊跳到那天；封路和今明到期的免費取消收起時也寫出來。寬畫面沒有摘要
+async function phoneHeader(browser, url) {
+  const run = async (today, size, roads) => {
+    const ctx = await browser.newContext({ viewport: size });
+    try {
+      await routeLibs(ctx);
+      const page = await ctx.newPage();
+      await page.clock.setFixedTime(new Date(today + 'T10:00:00'));
+      await page.goto(url, { waitUntil: 'domcontentloaded' });
+      if (roads) await page.evaluate(d => remoteRoads(d), roads);
+      const state = () => page.evaluate(() => { const box = s => document.querySelector(s).getBoundingClientRect(), on = e => !!e.offsetParent, more = document.getElementById('sum-more');
+        return { line: on(document.getElementById('sumline')), day: on(document.getElementById('sum-day')) ? document.getElementById('sum-day').textContent : '', rows: [...document.querySelectorAll('#sum-text .row')].map(e => e.textContent),
+          cards: on(document.getElementById('summary')), expanded: more.getAttribute('aria-expanded'), height: more.getBoundingClientRect().height,
+          tabs: box('#views').bottom <= innerHeight, map: box('#map').bottom <= innerHeight, plan: box('#planhead .day-title').bottom <= innerHeight }; });
+      const r = { closed: await state() };
+      if (!r.closed.line) return r;
+      await page.focus('#sum-more'); await page.keyboard.press('Enter');
+      r.open = await state();
+      await page.evaluate(() => summaryUI());  // 重畫卡片：焦點、展開都留著
+      r.kept = await page.evaluate(() => document.activeElement.id + ' ' + document.getElementById('top-more').classList.contains('open'));
+      await page.keyboard.press('Space');
+      r.again = await state();
+      if (r.closed.day) { await page.click('#sum-day'); r.jumped = await page.evaluate(() => [activeDay, document.activeElement.id]); }
+      return r;
+    } finally {
+      await ctx.close();
+    }
+  };
+  const phone = { width: 390, height: 664 }, road = { road: '甲道', points: [[35, 135], [35, 135.01]] };
+  const roads = { checked: '2098-12-29T09:00:00Z', items: [{ ...road, state: 'closed' }, { ...road, state: 'restricted' }] };
+  return { before: await run('2098-12-10', phone), due: await run('2098-12-29', phone, roads), during: await run('2099-01-02', phone), after: await run('2099-02-10', phone),
+    se: await run('2098-12-29', { width: 375, height: 667 }), wide: await run('2098-12-29', SIZES.desktop) };
+}
+
+// 搜尋景點：和篩選一起生效、地圖跟著篩、收合的地區展開又恢復、組字時不算、沒結果的說明；操作說明的「？」
+async function searchAndHelp(browser, url) {
+  const ctx = await browser.newContext({ viewport: SIZES.phone });
+  try {
+    await routeLibs(ctx);
+    const page = await ctx.newPage(), r = {}, errors = [];
+    page.on('pageerror', e => errors.push(String(e)));
+    await page.addInitScript(() => localStorage.setItem('test-plan', JSON.stringify({ updated: '2099-01-01T00:00:00Z', days: { '2099-01-02': { ids: [], stay: 'inn' } } })));
+    await page.goto(url, { waitUntil: 'domcontentloaded' });
+    await page.click('#view-list');
+    const state = () => page.evaluate(() => ({ rows: [...document.querySelectorAll('#list .mini')].filter(e => e.offsetParent).map(e => e.dataset.id).sort(), pool: marks.filter(m => m.kind === 'near').map(m => m.id).sort(),
+      saved: localStorage.getItem('test-folded'), empty: (document.querySelector('.near-empty') || {}).textContent || '', clear: !document.getElementById('q-x').hidden }));
+    const search = async v => { await page.fill('#q', v); await page.waitForTimeout(250); return state(); };
+    r.all = await state();
+    await page.click('.grp-h');
+    r.folded = await state();
+    for (const [k, v] of Object.entries({ name: 'ｓｈｉｎｓｅｋａｉ', local: '寺 本堂', region: '測試県', cat: '景点', both: '測試 observatory', none: '查無此地', hotel: 'inn' })) r[k] = await search(v);
+    await search('temple');
+    await page.click('.grp-h');  // 搜尋途中收合：不存
+    r.searchFold = await state();
+    await page.click('#q-x');
+    r.cleared = { ...await state(), focus: await page.evaluate(() => document.activeElement.id) };
+    await page.click('.grp-h');
+    await page.evaluate(() => setTier(5));
+    r.filtered = await search('temple');
+    await page.click('[data-clear="others"]');
+    r.othersCleared = await state();
+    await page.evaluate(() => setTier(3));
+    await page.click('#shown button');
+    r.allCleared = { ...await state(), q: await page.inputValue('#q') };
+    // 組字中的字不算，選好字才算
+    r.composing = await page.evaluate(async () => {
+      const q = document.getElementById('q'), wait = () => new Promise(f => setTimeout(f, 250)), type = (v, isComposing) => { q.value = v; q.dispatchEvent(new InputEvent('input', { isComposing, bubbles: true })); };
+      q.dispatchEvent(new CompositionEvent('compositionstart')); type('ㄇ', true); await wait();
+      const during = [...qTerms]; type('temple', true); q.dispatchEvent(new CompositionEvent('compositionend')); await wait();
+      return [during, qTerms];
+    });
+    r.size = await page.evaluate(() => parseFloat(getComputedStyle(document.getElementById('q')).fontSize));
+    await page.focus('#q'); await page.keyboard.press('Escape');
+    r.esc = await page.inputValue('#q');
+    // 說明：排過行程時收起，按一下打開、再按或 Esc 關；住宿的說明照樣顯示
+    r.help = {};
+    for (const v of ['view-days', 'view-list', 'view-hotels']) {
+      await page.click('#' + v);
+      const b = page.getByRole('button', { name: '操作說明' }), shown = () => page.evaluate(() => [!document.getElementById('help').hidden, document.querySelector('[data-help]').getAttribute('aria-expanded')].join());
+      const got = [await shown()];
+      await b.click(); got.push(await shown()); await b.click(); got.push(await shown());
+      await b.click(); await page.keyboard.press('Escape'); got.push(await shown());
+      r.help[v] = got;
+    }
+    r.lodgingNote = await page.evaluate(() => document.querySelector('#lvhead .day-note').textContent === PAGE.texts.lodging_note);
+    r.emptyPlan = await page.evaluate(() => { delete helpOn[view]; plan = cleanPlan({ days: {} }); render(); return !document.getElementById('help').hidden; });
+    r.errors = errors;
+    return r;
+  } finally {
+    await ctx.close();
+  }
 }
 
 // 路況：沒有資料時只列連結；有資料時列封路、畫線，壞掉的欄位略過、文字跳脫；太久沒更新、旅程結束後
@@ -614,8 +708,8 @@ async function hitAreas(browser, url) {
       const measure = async where => {
         const got = await page.evaluate(() => {
           const out = { all: [], small: [] };
-          const scope = document.querySelector('dialog[open], .sheet') || document;
-          for (const el of scope.querySelectorAll('button:not(:disabled), select, .gdir, .acts a')) {
+          const scope = document.querySelector('dialog[open], .sheet, .appear-pop:not([hidden])') || document;
+          for (const el of scope.querySelectorAll('button:not(:disabled), select, input, .gdir, .acts a')) {
             if (el.matches('.grip') || !el.getClientRects().length) continue;  // 拖曳把手刻意較窄（tripmap-ui.md）
             el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
             if (!el.closest('.toolbar, .fbar, .mapwrap')) scrollBy(0, -90);  // iPhone SE 的畫面正中間剛好是篩選列下緣
@@ -646,8 +740,9 @@ async function hitAreas(browser, url) {
       await page.evaluate(() => document.getElementById('plan-import-cancel').click());
       for (const id of ['view-list', 'view-hotels']) { await page.evaluate(i => document.getElementById(i).click(), id); await measure(id); }
       await page.evaluate(() => { document.getElementById('view-list').click(); setTier(5); });
+      await page.evaluate(() => setQuery('查無此地'));
       await measure('清除篩選');
-      await page.evaluate(() => setTier(1));
+      await page.evaluate(() => { setQuery(''); setTier(1); });
       // 按鈕加大的範圍不蓋到展開箭頭；按在星號範圍的最外緣也按得住
       const star = await page.evaluate(() => { const s = document.querySelector('#card-temple .star'), c = s.closest('summary').querySelector('.chev');
         s.scrollIntoView({ block: 'center' }); scrollBy(0, -90);
@@ -786,6 +881,8 @@ async function hitAreas(browser, url) {
   out.desktop.transfer = await transferPlan(browser, url);
   out.desktop.cards = await headerCards(browser, url);
   if (out.phone.roadInfo) out.phone.roads = await roadStatus(browser, url);
+  out.phone.header = await phoneHeader(browser, url);
+  out.phone.search = await searchAndHelp(browser, url);
   out.phone.offline = await offlineCdn(browser, url);
   out.phone.narrow = await narrowNames(browser, url);
   out.phone.appearance = await appearance(browser, url);
