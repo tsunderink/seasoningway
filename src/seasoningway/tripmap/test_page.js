@@ -379,7 +379,7 @@ async function searchAndHelp(browser, url) {
     r.esc = await page.inputValue('#q');
     // 說明：排過行程時收起，按一下打開、再按或 Esc 關；住宿的說明照樣顯示
     r.help = {};
-    // 「？」看得見的圓圈要和標題字相稱：三種版型各量一次（直接改屬性，量完還原）
+    // 「？」連框線要比標題字小：三種版型各量一次（直接改屬性，量完還原）
     r.helpSize = await page.evaluate(() => { const root = document.documentElement, was = root.getAttribute('data-template');
       const got = ['', 'town', 'index'].map(t => { if (t) root.setAttribute('data-template', t); else root.removeAttribute('data-template');
         const b = document.querySelector('.helpbtn'), q = b.getBoundingClientRect(); return [q.width, q.height, parseFloat(getComputedStyle(b.parentElement).fontSize)]; });

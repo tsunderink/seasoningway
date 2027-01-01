@@ -253,9 +253,11 @@ h1 { padding-right: 96px; font-family: var(--font-display); font-size: 26px; lin
 .sum-more[aria-expanded="true"] .chev { transform: rotate(180deg); }
 @media (prefers-reduced-motion: reduce) { .sumline .chev { transition: none; } }
 /* 操作說明：標題旁的「？」，點開才列 */
-.helpbtn { position: relative; align-self: center; flex: none; width: 18px; height: 18px; margin: 0 0 0 -2px; padding: 0; border: 1px solid color-mix(in srgb, var(--muted) 45%, transparent); border-radius: 50%; background: none; color: var(--muted); font: 600 11px/1 var(--font-body); cursor: pointer; }
-.helpbtn[aria-expanded="true"] { background: var(--muted); border-color: var(--muted); color: var(--surface); }
-.helpbtn:active { background: color-mix(in srgb, var(--ink) 12%, var(--surface)); color: var(--ink); }
+/* 圖示連框線比標題字略小；對齊字的基線再往下 1px，換字型也和字上下置中 */
+.helpbtn { position: relative; top: 1px; align-self: baseline; flex: none; width: 11px; height: 11px; margin: 0 0 0 -3px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--muted); cursor: pointer; }
+.helpbtn svg { display: block; width: 11px; height: 11px; }
+.helpbtn[aria-expanded="true"] { background: var(--muted); color: var(--surface); }
+.helpbtn:active { color: var(--ink); }
 .help { margin: 6px 0 0; padding-left: 1.2em; font-size: 14px; }
 .help li { margin: 3px 0; }
 .help[hidden] { display: none; }
@@ -1268,7 +1270,7 @@ map.addControl(new MapCtl()); map.addControl(new LegendCtl()); map.addControl(ne
 const helpOn = {};
 const planEmpty = () => !PI.n && !PI.stays;
 const helpShown = () => helpOn[view] ?? planEmpty();
-const helpBtn = () => '<button type="button" class="helpbtn" data-help aria-label="操作說明" title="操作說明" aria-expanded="' + helpShown() + '" aria-controls="help">?</button>';
+const helpBtn = () => '<button type="button" class="helpbtn" data-help aria-label="操作說明" title="操作說明" aria-expanded="' + helpShown() + '" aria-controls="help"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="11" stroke-width="1.6" opacity=".6"/><path d="M8.6 9.4a3.5 3.5 0 1 1 5.2 3.1c-1.1.6-1.8 1.2-1.8 2.3" stroke-width="2.4"/><path d="M12 18.2v.1" stroke-width="2.8"/></svg></button>';
 const helpHTML = items => '<ul class="help" id="help"' + (helpShown() ? "" : " hidden") + ">" + items.map(t => "<li>" + t + "</li>").join("") + "</ul>";
 function setHelp(on) {
   helpOn[view] = on;
