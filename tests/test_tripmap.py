@@ -743,6 +743,7 @@ class MapTest(unittest.TestCase):
         self.assertEqual((header["during"]["closed"]["day"], header["during"]["closed"]["rows"]),
                          ("第 2 天・第一站 temple 名稱・今晚住 inn 名稱", ["1 件逾期未訂・共 4 件待辦"]))
         self.assertEqual(header["during"]["jumped"], [1, "dayhead-1"])
+        self.assertEqual(header["stale"]["closed"]["rows"][1], "路況 3 天沒更新・免費取消到期：今天 1 件、明天 1 件")
         self.assertEqual(header["after"]["closed"]["rows"], ["共 2 件待辦"])
         for name in ("before", "due", "during", "se"):
             r = header[name]
@@ -776,6 +777,10 @@ class MapTest(unittest.TestCase):
             self.assertEqual(got, ["false,false", "true,true", "false,false", "false,false"], view)
         self.assertTrue(search["lodgingNote"])
         self.assertTrue(search["emptyPlan"])
+        self.assertTrue(search["firstStop"])
+        self.assertEqual(search["switched"], [True, True, ["temple"]])
+        self.assertEqual(search["top"], [True, 0])
+        self.assertTrue(search["same"])
         offline = result["phone"]["offline"]  # 外部網站都連不到：行程和圖釘照樣看得到
         self.assertEqual((offline["plan"], offline["errors"]), (result["phone"]["plan"], []))
         self.assertGreater(offline["pins"], 0)

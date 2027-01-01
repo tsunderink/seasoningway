@@ -318,7 +318,7 @@ async function phoneHeader(browser, url) {
   };
   const phone = { width: 390, height: 664 }, road = { road: '甲道', points: [[35, 135], [35, 135.01]] };
   const roads = { checked: '2098-12-29T09:00:00Z', items: [{ ...road, state: 'closed' }, { ...road, state: 'restricted' }] };
-  return { before: await run('2098-12-10', phone), due: await run('2098-12-29', phone, roads), during: await run('2099-01-02', phone), after: await run('2099-02-10', phone),
+  return { stale: await run('2098-12-29', phone, { checked: '2098-12-26T09:00:00Z', items: [] }), before: await run('2098-12-10', phone), due: await run('2098-12-29', phone, roads), during: await run('2099-01-02', phone), after: await run('2099-02-10', phone),
     se: await run('2098-12-29', { width: 375, height: 667 }), wide: await run('2098-12-29', SIZES.desktop) };
 }
 
@@ -359,6 +359,21 @@ async function searchAndHelp(browser, url) {
       const during = [...qTerms]; type('temple', true); q.dispatchEvent(new CompositionEvent('compositionend')); await wait();
       return [during, qTerms];
     });
+    // 打完字馬上換分頁：字照樣套用，新的分頁不重畫、不跳走
+    await page.evaluate(() => setQuery(''));
+    r.switched = await page.evaluate(async () => {
+      const q = document.getElementById('q'); q.value = 'temple'; q.dispatchEvent(new InputEvent('input', { bubbles: true }));
+      document.getElementById('view-hotels').click();
+      const el = document.getElementById('lvhead'), y = scrollY; await new Promise(f => setTimeout(f, 300));
+      const same = el.isConnected && scrollY === y;
+      q.value = 'x'; q.dispatchEvent(new CompositionEvent('compositionend')); await new Promise(f => setTimeout(f, 300));  // 換了分頁才選好字
+      const still = el.isConnected && scrollY === y; setQuery('temple'); document.getElementById('view-list').click();
+      return [same, still, [...document.querySelectorAll('#list .mini')].map(e => e.dataset.id)];
+    });
+    // 從頁首開始搜尋：清除後回到頁首
+    r.top = await page.evaluate(() => { setQuery(''); document.getElementById('list').style.minHeight = '3000px'; scrollTo(0, 0); setQuery('temple'); const down = scrollY > 0; setQuery(''); return [down, scrollY]; });
+    await page.evaluate(() => { document.getElementById('list').style.minHeight = ''; });
+    r.same = await page.evaluate(() => [['稻荷', '稲荷'], ['姬路', '姫路'], ['関ヶ原', '関ケ原'], ['樹冰', '樹氷']].every(([a, b]) => foldText(a) === foldText(b)));
     r.size = await page.evaluate(() => parseFloat(getComputedStyle(document.getElementById('q')).fontSize));
     await page.focus('#q'); await page.keyboard.press('Escape');
     r.esc = await page.inputValue('#q');
@@ -374,6 +389,8 @@ async function searchAndHelp(browser, url) {
     }
     r.lodgingNote = await page.evaluate(() => document.querySelector('#lvhead .day-note').textContent === PAGE.texts.lodging_note);
     r.emptyPlan = await page.evaluate(() => { delete helpOn[view]; plan = cleanPlan({ days: {} }); render(); return !document.getElementById('help').hidden; });
+    // 空行程排進第一個點：說明還開著，按一下就關
+    r.firstStop = await page.evaluate(() => { const snap = JSON.stringify(plan); addStop('temple', 1, null); commitPlan('改', snap); document.querySelector('[data-help]').click(); return document.getElementById('help').hidden; });
     r.errors = errors;
     return r;
   } finally {

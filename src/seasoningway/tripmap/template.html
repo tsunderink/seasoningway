@@ -1803,7 +1803,7 @@ const tierOk = s => isCar(s) || (s.tier || 0) >= minTier;
 // 去掉空白和標點；繁體和日文漢字寫法不同的字（HAN，render.py 的 HAN_VARIANTS：前面的換成後面的）也當成同一個字
 const HAN = new Map(Object.entries(/*__HAN__*/{}));
 const foldText = t => String(t || "").normalize("NFKD").replace(/[\u0300-\u036f]/g, "").normalize("NFKC").toLowerCase().replace(/[\u30a1-\u30f6]/g, c => String.fromCharCode(c.charCodeAt(0) - 0x60))
-  .replace(/[\s\p{P}\p{S}]/gu, "").replace(/./gu, c => HAN.get(c) || c);
+  .replace(/[\s\p{P}\p{S}]/gu, "").replace(/ゖ/g, "け").replace(/./gu, c => HAN.get(c) || c);
 const searchKeys = new Map(DATA.spots.map(s => [s.id, [s.name, s.label, s.local, s.region].concat(s.cats.map(k => CAT[k][2])).map(foldText).join("\n")]));
 let qTerms = [], qText = "";  // qText：搜尋框裡的字（去頭尾空白），顯示用
 const hitQ = s => qTerms.every(t => searchKeys.get(s.id).includes(t));
@@ -2175,17 +2175,18 @@ const roadWord = x => x.closed ? "封閉" : "管制";
 const roadWhy = x => [x.reason, x.period, x.days.length ? "影響 " + x.days.map(i => DAYS[i].md).join("、") : ""].filter(Boolean).map(esc).concat(x.source ? [extLink(x.source.url, x.source.title)] : []).join("・");
 // 出發前 ROAD_DAYS 天起才列連結；有查到的資料時更早也列，旅程結束後不列
 const ROAD_DAYS = 7, ROAD_STALE_H = 18;
+const roadStale = () => { const h = Math.floor((Date.now() - roadDoc.at) / 36e5); return h < ROAD_STALE_H ? "" : (h < 48 ? h + " 小時" : Math.floor(h / 24) + " 天") + "沒更新"; };
 function roadCard(today) {
   if (!ROAD_INFO || today > TRIP.end || (!roadDoc && daysBetween(today, TRIP.start) > ROAD_DAYS)) return "";
   const links = ROAD_INFO.links.map(l => extLink(l.url, l.name)).join("、");
   if (!roadDoc) return links ? '<section class="sc roads"><h2>路況</h2><p class="rc-note">開車前看即時路況：' + links + "</p></section>" : "";
-  const d = new Date(roadDoc.at), h = Math.floor((Date.now() - roadDoc.at) / 36e5);
+  const d = new Date(roadDoc.at), stale = roadStale();
   const when = mdOf(isoOf(d)) + String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0") + " 查";
   return '<section class="sc roads"><h2>路況・' + esc(when) + "</h2>" +
     (roadDoc.items.length ? '<ul class="todo">' + roadDoc.items.map(x => '<li><span class="by' + (x.closed ? " closed" : "") + '">' + roadWord(x) + '</span><span class="it">' + esc([x.road, x.section].filter(Boolean).join(" ")) +
       '<span class="why">' + roadWhy(x) + "</span></span></li>").join("") + "</ul>" : '<p class="sub">查到的公告裡，行程的路線上沒有封路。</p>') +
     (roadDoc.note ? '<p class="rc-note">' + esc(roadDoc.note) + "</p>" : "") +
-    (h >= ROAD_STALE_H ? '<p class="rc-note late">已經 ' + (h < 48 ? h + " 小時" : Math.floor(h / 24) + " 天") + "沒更新，封路可能已經變了</p>" : "") +
+    (stale ? '<p class="rc-note late">已經 ' + stale + "，封路可能已經變了</p>" : "") +
     '<p class="rc-note">不是即時路況，沒標紅不代表能走。' + (links ? "開車前看 " + links : "") + "</p></section>";
 }
 function drawClosures() {
@@ -2224,10 +2225,11 @@ function sumlineUI(today, any) {
     const x = PI.days[i]; day.dataset.day = i;
     day.textContent = ["第 " + (i + 1) + " 天", x.ids.length ? "第一站 " + short(byId[x.ids[0]]) : "還沒排景點", i === LAST ? "最後一天" : x.stay ? "今晚住 " + short(byId[x.stay]) : "還沒定今晚住哪"].join("・");
   } else if (today < TRIP.start) { const n = daysBetween(today, TRIP.start); add(n === 1 ? "明天出發" : "還有 " + n + " 天"); }
-  const roads = ROAD_INFO && roadDoc && today <= TRIP.end ? roadDoc.items : [], items = todoItems(today), count = f => items.filter(f).length;
+  const known = ROAD_INFO && roadDoc && today <= TRIP.end, roads = known ? roadDoc.items : [], items = todoItems(today), count = f => items.filter(f).length;
   const shut = roads.filter(x => x.closed).length, part = roads.length - shut, late = count(x => x.late);
   if (shut) add("封閉 " + shut + " 處", "closed", urgent);
   if (part) add("管制 " + part + " 處", "late", urgent);
+  if (known && roadStale()) add("路況 " + roadStale(), "late", urgent);  // 舊的公告不能看起來像現況
   const due = ["今天", "明天"].map((t, n) => [t, count(x => x.cancel && x.n === n)]).filter(x => x[1]).map(x => x[0] + " " + x[1] + " 件").join("、");
   if (due) add("免費取消到期：" + due, "late", urgent);
   if (late) add(late + " 件逾期未訂", "late");
@@ -2458,6 +2460,7 @@ function refreshListStatus() {
   trayUI(); grpPlanUI();
 }
 function gotoDay(i) {
+  flushQuery();
   if (view !== "days") savePos();
   view = "days"; try { localStorage.setItem(SK + "view", "days"); } catch (e) {}
   render(); activateDay(i); panDay(i);
@@ -2984,13 +2987,16 @@ function clearOthers() {
 const qIn = document.getElementById("q"), qClear = document.getElementById("q-x");
 let qTimer = 0, qComposing = false, qPos = null;  // qPos：開始搜尋前看到哪裡，清除後回到那裡
 const qBox = () => { const on = !!qIn.value; qClear.hidden = !on; qIn.parentElement.classList.toggle("on", on); };
-function resetQuery() { clearTimeout(qTimer); qIn.value = ""; qText = ""; qTerms = []; qFolded = new Set(); qPos = null; qBox(); }
+const stopQuery = () => { clearTimeout(qTimer); qTimer = 0; };
+const flushQuery = () => { if (qTimer) setQuery(qIn.value); };  // 換分頁前先套用還在等的字
+function resetQuery() { stopQuery(); qIn.value = ""; qText = ""; qTerms = []; qFolded = new Set(); qPos = null; qBox(); }
 function setQuery(v) {
-  clearTimeout(qTimer);
+  stopQuery();
   if (qIn.value !== v) qIn.value = v;
   qBox();
   const terms = v.split(/\s+/).map(foldText).filter(Boolean), same = terms.join(" ") === qTerms.join(" ");
   if (same) { qText = v.trim(); return; }
+  if (view !== "list") { qTerms = terms; qText = v.trim(); qFolded = new Set(); return; }  // 組字到一半就換了分頁：回到景點清單時才畫
   if (!terms.length) { const back = qPos; resetQuery(); qIn.value = v; qBox(); render(); if (back) restoreSearch(back); return; }
   if (!qTerms.length) { savePos(); qPos = viewPos.list; }
   qTerms = terms; qText = v.trim(); qFolded = new Set();
@@ -3001,13 +3007,16 @@ function toResults() {
   const el = document.querySelector("#list .near-head, #list .near-empty"); if (!el) return;
   for (let k = 0; k < 3; k++) { const d = el.getBoundingClientRect().top - (listTop() + 8); if (Math.abs(d) < 1) break; scrollBy({ top: d, behavior: "instant" }); }
 }
-function restoreSearch(p) { viewPos.list = p; restorePos(p.y); }
-const queueQuery = () => { qBox(); clearTimeout(qTimer); qTimer = setTimeout(() => setQuery(qIn.value), 150); };
-qIn.addEventListener("compositionstart", () => { qComposing = true; clearTimeout(qTimer); });
+function restoreSearch(p) {
+  viewPos.list = p; restorePos(p.y);
+  if (!p.id || p.y <= listStartY()) scrollTo({ top: p.y, behavior: "instant" });  // 原本還在頁首：restorePos 只對齊清單，直接捲回去
+}
+const queueQuery = () => { qBox(); stopQuery(); qTimer = setTimeout(() => setQuery(qIn.value), 150); };
+qIn.addEventListener("compositionstart", () => { qComposing = true; stopQuery(); });
 qIn.addEventListener("compositionend", () => { qComposing = false; queueQuery(); });
 qIn.addEventListener("input", e => { if (!qComposing && !e.isComposing) queueQuery(); });
 qIn.addEventListener("keydown", e => {
-  if (e.isComposing || qComposing) return;
+  if (e.isComposing || qComposing || e.keyCode === 229) return;  // 229：Safari 選字的 Enter 在 compositionend 之後才來
   if (e.key === "Enter") { setQuery(qIn.value); qIn.blur(); }  // 收起手機鍵盤，才看得到結果
   else if (e.key === "Escape" && qIn.value) { e.preventDefault(); setQuery(""); }
 });
@@ -3037,7 +3046,7 @@ document.getElementById("list").addEventListener("click", e => {
   if (g) { e.preventDefault(); e.stopPropagation(); if (e.detail === 0) { const r = g.closest(".mini"); openSheet(r.dataset.id, r.dataset.kind === "list" ? null : { day: Number(r.dataset.day), zone: r.dataset.kind === "stay" ? "stay" : "stops" }, g); } return; }
   const jb = e.target.closest("[data-jump]");
   if (jb) { e.preventDefault(); e.stopPropagation(); jumpTo(jb.closest(".mini").dataset.id, jb.dataset.jump); return; }
-  if (e.target.closest("[data-help]")) { setHelp(!helpShown()); return; }
+  if (e.target.closest("[data-help]")) { setHelp(document.getElementById("help").hidden); return; }
   const gh = e.target.closest(".grp-h");
   if (gh) { setFold([gh.dataset.grp], gh.getAttribute("aria-expanded") === "true"); return; }
   const m = e.target.closest("[data-menu]");
@@ -3048,13 +3057,14 @@ document.getElementById("list").addEventListener("click", e => {
 }, true);
 // Esc 關掉操作說明；外觀選單、排進哪一天、匯入行程開著時先關它們，在搜尋框裡是清除搜尋
 document.addEventListener("keydown", e => {
-  if (e.key !== "Escape" || e.defaultPrevented || e.target === qIn || !helpShown() || document.querySelector("#sheetbg, dialog[open], #appear-pop:not([hidden])")) return;
+  if (e.key !== "Escape" || e.defaultPrevented || e.target === qIn || !document.querySelector("#help:not([hidden])") || document.querySelector("#sheetbg, dialog[open], #appear-pop:not([hidden])")) return;
   const inside = document.activeElement && document.activeElement.closest("#help"); setHelp(false);
   if (inside) document.querySelector("#list [data-help]").focus({ preventScroll: true });
 });
 // 檢視：我的行程／景點清單／住宿清單（各自記住上次看到哪裡）
 VIEWS.forEach(v => document.getElementById("view-" + v).addEventListener("click", () => {
   if (view === v) return;
+  flushQuery();
   const y0 = scrollY; savePos();
   view = v; try { localStorage.setItem(SK + "view", v); } catch (e) {}
   render(); restorePos(y0);

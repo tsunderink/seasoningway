@@ -208,7 +208,7 @@
       "description": "覆寫頁面上的說明文字",
       "properties": {
         "drive_note": {"type": "string", "minLength": 1, "description": "頁尾第一段：開車時數怎麼估"},
-        "lodging_note": {"type": "string", "minLength": 1, "description": "住宿清單開頭的說明（後面接引擎固定的操作說明）"},
+        "lodging_note": {"type": "string", "minLength": 1, "description": "住宿清單開頭的說明，自成一段、一直顯示（引擎的操作說明另外收在「？」裡）"},
         "region_word": {"type": "string", "minLength": 1, "description": "一級行政區的叫法，例如「縣」「州」；用在「全部縣收合」，沒寫＝「地區」"}
       }
     }
