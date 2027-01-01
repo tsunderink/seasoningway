@@ -253,8 +253,8 @@ h1 { padding-right: 96px; font-family: var(--font-display); font-size: 26px; lin
 .sum-more[aria-expanded="true"] .chev { transform: rotate(180deg); }
 @media (prefers-reduced-motion: reduce) { .sumline .chev { transition: none; } }
 /* 操作說明：標題旁的「？」，點開才列 */
-.helpbtn { position: relative; align-self: center; flex: none; width: 26px; height: 26px; margin: -3px 0; padding: 0; border: 1px solid var(--muted); border-radius: 50%; background: var(--surface); color: var(--ink); font: 700 14px/1 var(--font-body); cursor: pointer; }
-.helpbtn[aria-expanded="true"] { background: var(--ink); border-color: var(--ink); color: var(--surface); }
+.helpbtn { position: relative; align-self: center; flex: none; width: 18px; height: 18px; margin: 0 0 0 -2px; padding: 0; border: 1px solid color-mix(in srgb, var(--muted) 45%, transparent); border-radius: 50%; background: none; color: var(--muted); font: 600 11px/1 var(--font-body); cursor: pointer; }
+.helpbtn[aria-expanded="true"] { background: var(--muted); border-color: var(--muted); color: var(--surface); }
 .helpbtn:active { background: color-mix(in srgb, var(--ink) 12%, var(--surface)); color: var(--ink); }
 .help { margin: 6px 0 0; padding-left: 1.2em; font-size: 14px; }
 .help li { margin: 3px 0; }
@@ -778,7 +778,7 @@ path.dayline.dim { stroke-opacity: .55; }  /* 其他天淡一點但看得到全�
 [data-template="town"] .mini .mbody, [data-template="town"] .detail .sec, [data-template="town"] .detail hr, [data-template="town"] .kv, [data-template="town"] .rate .r { border-color: var(--hair) !important; }
 [data-template="town"] .sc.when, [data-template="town"] .lv-head { background: var(--field); }
 [data-template="town"] .sumline { border: 1.5px solid var(--rule); border-radius: 16px; background: var(--field); --warn: #744200; }
-[data-template="town"] .qbox, [data-template="town"] .helpbtn { border: 1.5px solid var(--rule); }
+[data-template="town"] .qbox { border: 1.5px solid var(--rule); }
 [data-template="town"] .sc h2 { color: var(--ink); font-weight: 700; }
 [data-template="town"] .sc .big { font-family: var(--font-display); font-weight: 900; }
 [data-template="town"] .toolbar, [data-template="town"] .fbar { border-bottom: 1.5px solid var(--rule); }
@@ -817,7 +817,7 @@ path.dayline.dim { stroke-opacity: .55; }  /* 其他天淡一點但看得到全�
 [data-template="index"] .summary { gap: 0; border: 1px solid var(--rule); overflow: hidden; }
 [data-template="index"] .sc { border: 0; border-radius: 0; box-shadow: -1px 0 0 var(--rule), 0 -1px 0 var(--rule); }
 [data-template="index"] .sumline { border-radius: 0; background: var(--d5); --warn: #6b3a00; --closed: #9b0016; --muted: #212121; }
-[data-template="index"] .qbox, [data-template="index"] .helpbtn { border: 1px solid var(--rule); }
+[data-template="index"] .qbox { border: 1px solid var(--rule); }
 [data-template="index"] .sc.when { background: var(--d5); }
 [data-template="index"] .sc.when h2, [data-template="index"] .sc.when .sub { color: #212121; }
 [data-template="index"] .sc .big, [data-template="index"] .day-title, [data-template="index"] .day-bar .pt { font-family: var(--font-display); font-weight: 900; }
