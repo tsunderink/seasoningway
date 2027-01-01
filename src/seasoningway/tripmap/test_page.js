@@ -373,7 +373,7 @@ async function searchAndHelp(browser, url) {
     // 從頁首開始搜尋：清除後回到頁首
     r.top = await page.evaluate(() => { setQuery(''); document.getElementById('list').style.minHeight = '3000px'; scrollTo(0, 0); setQuery('temple'); const down = scrollY > 0; setQuery(''); return [down, scrollY]; });
     await page.evaluate(() => { document.getElementById('list').style.minHeight = ''; });
-    r.same = await page.evaluate(() => [['稻荷', '稲荷'], ['姬路', '姫路'], ['関ヶ原', '関ケ原'], ['樹冰', '樹氷']].every(([a, b]) => foldText(a) === foldText(b)));
+    r.same = await page.evaluate(() => [['稻荷', '稲荷'], ['姬路', '姫路'], ['関ヶ原', '関ケ原'], ['樹冰', '樹氷'], ['豬鼻', '猪鼻'], ['五ヵ所', '五カ所'], ['貓', '猫']].every(([a, b]) => foldText(a) === foldText(b)));
     r.size = await page.evaluate(() => parseFloat(getComputedStyle(document.getElementById('q')).fontSize));
     await page.focus('#q'); await page.keyboard.press('Escape');
     r.esc = await page.inputValue('#q');

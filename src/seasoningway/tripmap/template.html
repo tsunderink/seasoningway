@@ -1803,7 +1803,7 @@ const tierOk = s => isCar(s) || (s.tier || 0) >= minTier;
 // 去掉空白和標點；繁體和日文漢字寫法不同的字（HAN，render.py 的 HAN_VARIANTS：前面的換成後面的）也當成同一個字
 const HAN = new Map(Object.entries(/*__HAN__*/{}));
 const foldText = t => String(t || "").normalize("NFKD").replace(/[\u0300-\u036f]/g, "").normalize("NFKC").toLowerCase().replace(/[\u30a1-\u30f6]/g, c => String.fromCharCode(c.charCodeAt(0) - 0x60))
-  .replace(/[\s\p{P}\p{S}]/gu, "").replace(/ゖ/g, "け").replace(/./gu, c => HAN.get(c) || c);
+  .replace(/[\s\p{P}\p{S}]/gu, "").replace(/ゖ/g, "け").replace(/ゕ/g, "か").replace(/./gu, c => HAN.get(c) || c);
 const searchKeys = new Map(DATA.spots.map(s => [s.id, [s.name, s.label, s.local, s.region].concat(s.cats.map(k => CAT[k][2])).map(foldText).join("\n")]));
 let qTerms = [], qText = "";  // qText：搜尋框裡的字（去頭尾空白），顯示用
 const hitQ = s => qTerms.every(t => searchKeys.get(s.id).includes(t));
