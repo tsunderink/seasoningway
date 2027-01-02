@@ -253,9 +253,11 @@ h1 { padding-right: 96px; font-family: var(--font-display); font-size: 26px; lin
 .sum-more[aria-expanded="true"] .chev { transform: rotate(180deg); }
 @media (prefers-reduced-motion: reduce) { .sumline .chev { transition: none; } }
 /* 操作說明：標題旁的「？」，點開才列 */
-.helpbtn { position: relative; align-self: center; flex: none; width: 26px; height: 26px; margin: -3px 0; padding: 0; border: 1px solid var(--muted); border-radius: 50%; background: var(--surface); color: var(--ink); font: 700 14px/1 var(--font-body); cursor: pointer; }
-.helpbtn[aria-expanded="true"] { background: var(--ink); border-color: var(--ink); color: var(--surface); }
-.helpbtn:active { background: color-mix(in srgb, var(--ink) 12%, var(--surface)); color: var(--ink); }
+/* 圖示連框線比標題字略小；對齊字的基線再往下 1px，換字型也和字上下置中 */
+.helpbtn { position: relative; top: 1px; align-self: baseline; flex: none; width: 11px; height: 11px; margin: 0 0 0 -3px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--muted); cursor: pointer; }
+.helpbtn svg { display: block; width: 11px; height: 11px; }
+.helpbtn[aria-expanded="true"] { background: var(--muted); color: var(--surface); }
+.helpbtn:active { color: var(--ink); }
 .help { margin: 6px 0 0; padding-left: 1.2em; font-size: 14px; }
 .help li { margin: 3px 0; }
 .help[hidden] { display: none; }
@@ -778,7 +780,7 @@ path.dayline.dim { stroke-opacity: .55; }  /* 其他天淡一點但看得到全�
 [data-template="town"] .mini .mbody, [data-template="town"] .detail .sec, [data-template="town"] .detail hr, [data-template="town"] .kv, [data-template="town"] .rate .r { border-color: var(--hair) !important; }
 [data-template="town"] .sc.when, [data-template="town"] .lv-head { background: var(--field); }
 [data-template="town"] .sumline { border: 1.5px solid var(--rule); border-radius: 16px; background: var(--field); --warn: #744200; }
-[data-template="town"] .qbox, [data-template="town"] .helpbtn { border: 1.5px solid var(--rule); }
+[data-template="town"] .qbox { border: 1.5px solid var(--rule); }
 [data-template="town"] .sc h2 { color: var(--ink); font-weight: 700; }
 [data-template="town"] .sc .big { font-family: var(--font-display); font-weight: 900; }
 [data-template="town"] .toolbar, [data-template="town"] .fbar { border-bottom: 1.5px solid var(--rule); }
@@ -817,7 +819,7 @@ path.dayline.dim { stroke-opacity: .55; }  /* 其他天淡一點但看得到全�
 [data-template="index"] .summary { gap: 0; border: 1px solid var(--rule); overflow: hidden; }
 [data-template="index"] .sc { border: 0; border-radius: 0; box-shadow: -1px 0 0 var(--rule), 0 -1px 0 var(--rule); }
 [data-template="index"] .sumline { border-radius: 0; background: var(--d5); --warn: #6b3a00; --closed: #9b0016; --muted: #212121; }
-[data-template="index"] .qbox, [data-template="index"] .helpbtn { border: 1px solid var(--rule); }
+[data-template="index"] .qbox { border: 1px solid var(--rule); }
 [data-template="index"] .sc.when { background: var(--d5); }
 [data-template="index"] .sc.when h2, [data-template="index"] .sc.when .sub { color: #212121; }
 [data-template="index"] .sc .big, [data-template="index"] .day-title, [data-template="index"] .day-bar .pt { font-family: var(--font-display); font-weight: 900; }
@@ -1268,7 +1270,7 @@ map.addControl(new MapCtl()); map.addControl(new LegendCtl()); map.addControl(ne
 const helpOn = {};
 const planEmpty = () => !PI.n && !PI.stays;
 const helpShown = () => helpOn[view] ?? planEmpty();
-const helpBtn = () => '<button type="button" class="helpbtn" data-help aria-label="操作說明" title="操作說明" aria-expanded="' + helpShown() + '" aria-controls="help">?</button>';
+const helpBtn = () => '<button type="button" class="helpbtn" data-help aria-label="操作說明" title="操作說明" aria-expanded="' + helpShown() + '" aria-controls="help"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="11" stroke-width="1.6" opacity=".6"/><path d="M8.6 9.4a3.5 3.5 0 1 1 5.2 3.1c-1.1.6-1.8 1.2-1.8 2.3" stroke-width="2.4"/><path d="M12 18.2v.1" stroke-width="2.8"/></svg></button>';
 const helpHTML = items => '<ul class="help" id="help"' + (helpShown() ? "" : " hidden") + ">" + items.map(t => "<li>" + t + "</li>").join("") + "</ul>";
 function setHelp(on) {
   helpOn[view] = on;
